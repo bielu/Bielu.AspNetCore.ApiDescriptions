@@ -121,7 +121,9 @@ internal static class StepTargetFingerprint
     private sealed class Writer(JsonNode document)
     {
         private readonly StringBuilder _builder = new();
-        private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
+        // Keyed by the definition itself, not the reference's text: "#Item", "#It%65m" and a pointer to the same
+        // schema are one definition, and one written in two modes is two.
+        private readonly Dictionary<(JsonNode Node, Mode Mode), int> _ids = new(DefinitionComparer.Instance);
         private readonly List<(JsonNode Node, Mode Mode)> _definitions = [];
 
         // In OpenAPI, a Response's or an Encoding's headers map header names, which may well start with x-, to
@@ -226,18 +228,16 @@ internal static class StepTargetFingerprint
 
             // In a JSON Schema resource, one that declares an $id, a fragment is relative to that resource, not
             // to the document, so the same "#/$defs/Value" in two resources means two definitions.
-            var resource = ResourceOf(obj);
-            var key = resource is null ? reference : resource.GetPath() + reference;
-            if (!_ids.TryGetValue(key, out var id))
+            // Any node: a boolean JSON Schema such as true is a definition too.
+            if (Resolve(reference[1..], ResourceOf(obj)) is not { } resolved)
             {
-                // Any node: a boolean JSON Schema such as true is a definition too.
-                if (Resolve(reference[1..], resource) is not { } resolved)
-                {
-                    return null;
-                }
+                return null;
+            }
 
+            if (!_ids.TryGetValue((resolved, mode), out var id))
+            {
                 id = _definitions.Count;
-                _ids[key] = id;
+                _ids[(resolved, mode)] = id;
                 // Written as the reference's context would write it, such as a Link Object reached from links.
                 _definitions.Add((resolved, mode));
             }
@@ -252,14 +252,18 @@ internal static class StepTargetFingerprint
         /// </summary>
         private JsonNode? Resolve(string fragment, JsonObject? resource)
         {
+            // A fragment is URI-encoded: "#It%65m" names the anchor "Item", and "#%2Fdefs%2FItem" is a pointer.
+            var decoded = Uri.UnescapeDataString(fragment);
+
             // "#" in a schema resource is the resource itself, as in a recursive schema.
-            if (fragment.Length == 0 && resource is not null)
+            if (decoded.Length == 0 && resource is not null)
             {
                 return resource;
             }
 
-            if (fragment.Length == 0 || fragment[0] == '/')
+            if (decoded.Length == 0 || decoded[0] == '/')
             {
+                // The pointer helper decodes it itself, so it gets the fragment as written.
                 var resolved = JsonDocumentPointer.Evaluate(resource ?? document, fragment);
 
                 // A pointer that addresses nothing in the document is written as it stands, as validate reports it.
@@ -274,8 +278,7 @@ internal static class StepTargetFingerprint
             }
 
             var anchors = new List<JsonObject>();
-            // A fragment is URI-encoded: "#It%65m" names the anchor "Item". A pointer is decoded where it's evaluated.
-            FindAnchors(resource ?? document, Uri.UnescapeDataString(fragment), anchors, resource ?? document);
+            FindAnchors(resource ?? document, decoded, anchors, resource ?? document);
             if (anchors.Count == 1)
             {
                 return anchors[0];
@@ -285,6 +288,18 @@ internal static class StepTargetFingerprint
             // so the fingerprint can't vouch it is unchanged.
             Complete = false;
             return null;
+        }
+
+        /// <summary>Compares definitions by identity, as two equal-looking schemas are still two definitions.</summary>
+        private sealed class DefinitionComparer : IEqualityComparer<(JsonNode Node, Mode Mode)>
+        {
+            public static readonly DefinitionComparer Instance = new();
+
+            public bool Equals((JsonNode Node, Mode Mode) x, (JsonNode Node, Mode Mode) y) =>
+                ReferenceEquals(x.Node, y.Node) && x.Mode == y.Mode;
+
+            public int GetHashCode((JsonNode Node, Mode Mode) obj) =>
+                HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Node), obj.Mode);
         }
 
         /// <summary>The closest schema resource, one that declares an <c>$id</c>, that <paramref name="node"/> is in.</summary>

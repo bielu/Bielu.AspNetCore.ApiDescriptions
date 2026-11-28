@@ -323,6 +323,26 @@ public class StepTargetFingerprintTests
     }
 
     [Theory]
+    [InlineData("#It%65m")]
+    [InlineData("#/defs/Item")]
+    [InlineData("#%2Fdefs%2FItem")]
+    public void Of_EquivalentReferences_AreOneDefinition(string other)
+    {
+        // Arrange: two properties reference the same schema; the second may spell the reference differently.
+        static string With(string second) => $$"""
+            {
+                "target": { "properties": { "a": { "$ref": "#Item" }, "b": { "$ref": "{{second}}" } } },
+                "defs": { "Item": { "$anchor": "Item", "type": "string" } }
+            }
+            """;
+        var document = JsonNode.Parse(With(other))!;
+
+        // Act & Assert
+        StepTargetFingerprint.Of(document["target"], document).Complete.ShouldBeTrue();
+        Of(With(other)).ShouldBe(Of(With("#Item")));
+    }
+
+    [Theory]
     [InlineData("""{ "target": { "schema": { "$ref": "#Missing" } } }""")]
     [InlineData("""{ "target": { "schema": { "$ref": "#Item" } }, "a": { "$anchor": "Item" }, "b": { "$anchor": "Item" } }""")]
     public void Of_AnchorThatCannotBeFollowed_IsIncomplete(string json)
