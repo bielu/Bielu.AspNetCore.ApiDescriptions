@@ -1,3 +1,5 @@
+import type { Point, SequenceFrame, SequenceLane, SequenceLayout, SequenceMessage } from '@bielu/scalar-graph'
+
 import type { LikeC4Box, LikeC4Edge, LikeC4SequenceActor, LikeC4SequenceLayout, LikeC4View } from '../types'
 import { stepNumber } from './view-layout'
 
@@ -10,31 +12,20 @@ const LOOP_WIDTH = 44
 /** How wide a step's label may grow before it wraps. */
 export const STEP_LABEL_WIDTH = 260
 
-/** A lane: an actor's box at the top, and its lifeline down to the bottom of the view. */
-export type SequenceLane = { id: string; box: LikeC4Box; lifeline: { x: number; top: number; bottom: number } }
-
-/** A step, drawn from one lane's activation bar to another's (or back to its own). */
-export type SequenceStep = {
-  id: string
+/** A step, drawn from one lane's activation bar to another's (or back to its own): a message with its edge. */
+export type SequenceStep = SequenceMessage & {
   number: string
   edge: LikeC4Edge
-  /** The arrow's route. */
-  points: [number, number][]
-  /** Whether the step starts and ends on the same lane. */
-  self: boolean
-  /** Where the label goes: its anchor point, and how the text is anchored to it. */
-  label: { x: number; y: number; anchor: 'middle' | 'start' }
 }
 
-/** What a sequence view is drawn from: the lanes, the activation bars, the steps, and any frames around them. */
-export type SequenceDiagram = {
-  bounds: LikeC4Box
-  lanes: SequenceLane[]
-  activations: LikeC4Box[]
-  steps: SequenceStep[]
-  /** Elements grouping lanes (an element shown with its children), and `parallel` blocks of steps. */
-  frames: (LikeC4Box & { id: string; kind: 'compound' | 'parallel' })[]
-}
+/** An element grouping lanes (an element shown with its children), or a `parallel` block of steps. */
+export type SequenceDiagramFrame = SequenceFrame & { kind: 'compound' | 'parallel' }
+
+/**
+ * What a sequence view is drawn from, as @bielu/scalar-graph's `SequenceLayout`: the lanes, the activation bars, the
+ * steps (its messages), and any frames around them.
+ */
+export type SequenceDiagram = SequenceLayout<SequenceStep, SequenceDiagramFrame>
 
 const isBox = (value: unknown): value is LikeC4Box => {
   const box = value as Partial<LikeC4Box> | undefined
@@ -59,9 +50,9 @@ const drawnExtent = (
       : [step.label.x - STEP_LABEL_WIDTH / 2, step.label.x + STEP_LABEL_WIDTH / 2]
   const xs = [
     ...boxes.flatMap((box) => [box.x, box.x + box.width]),
-    ...steps.flatMap((step) => [...step.points.map((point) => point[0]), ...labelSpan(step)]),
+    ...steps.flatMap((step) => [...step.points.map((point) => point.x), ...labelSpan(step)]),
   ]
-  const ys = [...boxes.flatMap((box) => [box.y, box.y + box.height]), ...steps.flatMap((step) => step.points.map((point) => point[1]))]
+  const ys = [...boxes.flatMap((box) => [box.y, box.y + box.height]), ...steps.flatMap((step) => step.points.map((point) => point.y))]
   const left = Math.min(...xs)
   const top = Math.min(...ys)
   return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
@@ -109,28 +100,28 @@ export const sequenceDiagram = (view: LikeC4View): SequenceDiagram | undefined =
         edge,
         self: true,
         points: [
-          [out, source.y],
-          [loop, source.y],
-          [loop, target.y],
-          [out, target.y],
+          { x: out, y: source.y },
+          { x: loop, y: source.y },
+          { x: loop, y: target.y },
+          { x: out, y: target.y },
         ],
         label: { x: loop + 8, y: (source.y + target.y) / 2 + 4, anchor: 'start' },
       })
       return
     }
     const direction = target.x > source.x ? 1 : -1
-    const from: [number, number] = [source.x + half * direction, source.y]
-    const to: [number, number] = [target.x - half * direction, target.y]
+    const from: Point = { x: source.x + half * direction, y: source.y }
+    const to: Point = { x: target.x - half * direction, y: target.y }
     steps.push({
       id: step.id,
       number,
       edge,
       self: false,
       points: [from, to],
-      label: { x: (from[0] + to[0]) / 2, y: Math.min(from[1], to[1]) - 8, anchor: 'middle' },
+      label: { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 8, anchor: 'middle' },
     })
   })
-  const frames: SequenceDiagram['frames'] = [
+  const frames: SequenceDiagramFrame[] = [
     ...(layout.compounds ?? [])
       .filter((compound): compound is LikeC4Box & { id: string; origin?: string; depth?: number } => isBox(compound))
       .sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0))
@@ -151,5 +142,5 @@ export const sequenceDiagram = (view: LikeC4View): SequenceDiagram | undefined =
     box: { x: actor.x, y: actor.y, width: actor.width, height: actor.height },
     lifeline: { x: actor.x + actor.width / 2, top: actor.y + actor.height, bottom },
   }))
-  return { bounds, lanes, activations, steps, frames }
+  return { bounds, lanes, activations, messages: steps, frames }
 }
