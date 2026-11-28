@@ -274,7 +274,8 @@ internal static class StepTargetFingerprint
             }
 
             var anchors = new List<JsonObject>();
-            FindAnchors(resource ?? document, fragment, anchors, resource ?? document);
+            // A fragment is URI-encoded: "#It%65m" names the anchor "Item". A pointer is decoded where it's evaluated.
+            FindAnchors(resource ?? document, Uri.UnescapeDataString(fragment), anchors, resource ?? document);
             if (anchors.Count == 1)
             {
                 return anchors[0];

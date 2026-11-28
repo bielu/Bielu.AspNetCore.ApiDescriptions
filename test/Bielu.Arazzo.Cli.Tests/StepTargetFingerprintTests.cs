@@ -308,6 +308,20 @@ public class StepTargetFingerprintTests
         StepTargetFingerprint.Of(document["target"], document).Complete.ShouldBeTrue();
     }
 
+    [Fact]
+    public void Of_FollowsPercentEncodedAnchors()
+    {
+        // Arrange
+        static string With(string reference) => $$"""
+            { "target": { "schema": { "$ref": "{{reference}}" } }, "a": { "$anchor": "Item", "type": "string" } }
+            """;
+        var document = JsonNode.Parse(With("#It%65m"))!;
+
+        // Act & Assert
+        StepTargetFingerprint.Of(document["target"], document).Complete.ShouldBeTrue();
+        Of(With("#It%65m")).ShouldBe(Of(With("#Item")));
+    }
+
     [Theory]
     [InlineData("""{ "target": { "schema": { "$ref": "#Missing" } } }""")]
     [InlineData("""{ "target": { "schema": { "$ref": "#Item" } }, "a": { "$anchor": "Item" }, "b": { "$anchor": "Item" } }""")]
