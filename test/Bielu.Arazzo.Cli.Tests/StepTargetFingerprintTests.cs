@@ -264,12 +264,13 @@ public class StepTargetFingerprintTests
         // Arrange
         static string Schema(string type) => $$"""
             {
-                "target": { "schema": { "$ref": "#/defs/List" } },
+                "target": { "schema": { "$ref": "#/defs/List/$defs/Entry" } },
                 "defs": { "List": {
                     "$id": "https://example.com/list",
-                    "type": "array",
-                    "items": { "$dynamicRef": "#item" },
-                    "$defs": { "Item": { "$dynamicAnchor": "item", "type": "{{type}}" } }
+                    "$defs": {
+                        "Entry": { "type": "array", "items": { "$dynamicRef": "#item" } },
+                        "Item": { "$dynamicAnchor": "item", "type": "{{type}}" }
+                    }
                 } }
             }
             """;
@@ -278,6 +279,18 @@ public class StepTargetFingerprintTests
         // Act & Assert
         Of(Schema("string")).ShouldNotBe(Of(Schema("integer")));
         StepTargetFingerprint.Of(document["target"], document).Complete.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("""{ "asyncapi": "3.0.0", "target": { "security": [ { "type": "oauth2", "flows": { "clientCredentials": { "availableScopes": { "description": "Read access" } } } } ] } }""")]
+    [InlineData("""{ "openapi": "3.1.0", "target": { "flows": { "clientCredentials": { "scopes": { "description": "Read access" } } } } }""")]
+    public void Of_KeepsOAuthScopesNamedLikeDocumentationKeywords(string json)
+    {
+        // Arrange: the same document with the scope called "description" removed.
+        var removed = json.Replace("""{ "description": "Read access" }""", "{ }");
+
+        // Act & Assert
+        Of(json).ShouldNotBe(Of(removed));
     }
 
     [Fact]

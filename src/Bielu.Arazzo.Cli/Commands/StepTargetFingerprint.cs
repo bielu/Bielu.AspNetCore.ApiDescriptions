@@ -43,6 +43,9 @@ internal static class StepTargetFingerprint
     {
         "properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies",
         "messages", "parameters", "callbacks", "encoding", "variables",
+
+        // OAuth flows: scope names to their descriptions, in OpenAPI and AsyncAPI 2 (scopes) and AsyncAPI 3.
+        "scopes", "availableScopes",
     };
 
     private const string Responses = "responses";
