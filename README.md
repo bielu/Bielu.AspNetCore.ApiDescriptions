@@ -146,6 +146,8 @@ Run the app and open `/asyncapi/v1.json` for the document or `/scalar` for the U
 | [`Bielu.AspNetCore.AsyncApi.OpenApiSchema`](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.OpenApiSchema/) | `AddOpenApiSchemaPayloads()`: describes message payloads as OpenAPI 3.0 Schema Objects |
 | [`Bielu.AspNetCore.AsyncApi.Protobuf`](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.Protobuf/) | `AddProtobufPayloads()`: describes Protocol Buffers payloads by their `.proto` source |
 | [`Bielu.AspNetCore.AsyncApi.LikeC4`](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.LikeC4/) | Generates a LikeC4 architecture model (`.c4`) from AsyncAPI documents |
+| [`Bielu.AspNetCore.LikeC4.Scalar`](https://www.nuget.org/packages/Bielu.AspNetCore.LikeC4.Scalar/) | Draws the views of a LikeC4 model (`likec4 export json`) in the Scalar API Reference, next to the API documents they describe |
+| [`Bielu.AspNetCore.LikeC4.Scalar.Aspire`](https://www.nuget.org/packages/Bielu.AspNetCore.LikeC4.Scalar.Aspire/) | The same for a .NET Aspire AppHost's Scalar resource (`WithLikeC4`, `AddLikeC4Document`) |
 | [`Bielu.AspNetCore.XRegistry`](https://www.nuget.org/packages/Bielu.AspNetCore.XRegistry/) | Serves the messages and payload schemas as a read-only CNCF xRegistry (`MapXRegistry`) |
 | [`Bielu.AspNetCore.AsyncApi.Overlay`](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.Overlay/) | `AddOverlay(...)` for AsyncAPI documents |
 | [`Bielu.AspNetCore.AsyncApi.Merger`](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.Merger/) | Merges several AsyncAPI documents, for example behind a gateway |

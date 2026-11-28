@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <IsAspireHost>false</IsAspireHost>
+        <RootNamespace>Bielu.AspNetCore.LikeC4.Scalar.Aspire</RootNamespace>
+        <Description>Aspire hosting helper that draws LikeC4 architecture models in a Scalar.Aspire API Reference resource by pointing it at the @bielu/scalar-likec4 bundle.</Description>
+        <PackageTags>scalar;likec4;c4;architecture;aspire;api-reference</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Scalar.Aspire" />
+        <PackageReference Include="MessagePack" />
+    </ItemGroup>
+
+    <!-- Generates the ScalarPluginBundleVersion constant from the npm package's version, so
+         DefaultPluginUrl pins the @bielu/scalar-likec4 version released from this commit. -->
+    <PropertyGroup>
+        <ScalarPluginPackageJsonPath>$(MSBuildProjectDirectory)/../Bielu.AspNetCore.LikeC4.Scalar/assets/package.json</ScalarPluginPackageJsonPath>
+    </PropertyGroup>
+    <Import Project="..\Bielu.AspNetCore.AsyncApi.Scalar\build\ScalarPluginBundleVersion.targets" />
+
+</Project>

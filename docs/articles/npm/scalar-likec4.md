@@ -69,6 +69,39 @@ source goes to Scalar as before.
 - **Step list.** Under a dynamic view, each step is listed with its source, its target and its `notes`
   (Markdown). A step with `navigateTo` links to the view it opens.
 
+## In ASP.NET Core
+
+`Bielu.AspNetCore.LikeC4.Scalar` embeds the `<script>` bundle and adds it to a Scalar API Reference served by
+`Scalar.AspNetCore` (3.0.1 or later, the first release bundling `@scalar/api-reference` 1.80.0):
+
+```bash
+dotnet add package Bielu.AspNetCore.LikeC4.Scalar
+npx likec4 export json -o wwwroot/architecture.likec4.json architecture
+```
+
+```csharp
+app.MapStaticAssets();                                          // serves wwwroot/architecture.likec4.json
+app.MapScalarLikeC4Assets();                                    // serves the bundle at /bielu/scalar/likec4/plugin.js
+
+app.MapScalarApiReference(options => options
+    .AddAsyncApiDocument("v1", "Events")
+    .AddLikeC4Document("architecture", "Architecture")          // /{documentName}.likec4.json by default
+    .WithLikeC4());
+```
+
+The model is a file the app serves; pass `routePattern:` to `AddLikeC4Document` when it lives somewhere else.
+
+For the Scalar resource of a .NET Aspire AppHost, `Bielu.AspNetCore.LikeC4.Scalar.Aspire` loads
+`dist/scalar-plugin.mjs` from jsDelivr, pinned to the npm version released with it:
+
+```csharp
+builder.AddScalarApiReference()
+    .WithLikeC4()
+    .WithApiReference(api, options => options
+        .AddDocument("v1")
+        .AddLikeC4Document("architecture", "Architecture"));
+```
+
 ## Other ways to load the plugin
 
 ### `<script>` tag

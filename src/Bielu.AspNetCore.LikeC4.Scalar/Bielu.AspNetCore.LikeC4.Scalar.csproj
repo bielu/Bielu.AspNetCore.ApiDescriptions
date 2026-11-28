@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <RootNamespace>Bielu.AspNetCore.LikeC4.Scalar</RootNamespace>
+        <Description>LikeC4 architecture models in the Scalar API Reference for ASP.NET Core. Serves a Scalar plugin that draws the views of a LikeC4 model, from the JSON likec4 export json writes, next to the API documents they describe.</Description>
+        <PackageTags>scalar;likec4;c4;architecture;diagrams;asyncapi;aspnetcore;api-reference</PackageTags>
+        <DefaultItemExcludes>$(DefaultItemExcludes);assets/node_modules/**;assets/dist/**</DefaultItemExcludes>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="Scalar.AspNetCore" />
+        <ProjectReference Include="..\Bielu.AspNetCore.AsyncApi.Scalar\Bielu.AspNetCore.AsyncApi.Scalar.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Bielu.AspNetCore.LikeC4.Scalar.Tests" />
+    </ItemGroup>
+
+    <!-- The document view lives in the assets/ npm package (@bielu/scalar-likec4). The shared
+         targets rebuild and embed the IIFE bundle incrementally; see ScalarPluginBundle.targets. -->
+    <Import Project="..\Bielu.AspNetCore.AsyncApi.Scalar\build\ScalarPluginBundle.targets" />
+
+</Project>
