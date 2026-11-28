@@ -9,7 +9,9 @@
  */
 .bielu-graph-canvas {
   display: flex;
+  /* Centred while it fits; a drawing wider than the box (held at `minScale`) starts at its left edge, to be panned. */
   justify-content: center;
+  justify-content: safe center;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
