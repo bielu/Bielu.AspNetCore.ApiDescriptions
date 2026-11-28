@@ -10,12 +10,19 @@ for LikeC4); this package draws and handles what they have in common:
   same on the page and in an exported file.
 - **`pan-zoom.ts`**: pan and zoom state, zooming around a pivot, and the keyboard equivalents.
 - **`export.ts`**: `standaloneSvg`, `svgToPng`, `downloadBlob`, `safeName`.
+- **`use-diagram-export.ts`**: `useDiagramExport`, the SVG and PNG download actions of a diagram's export menu,
+  with a status line for screen readers. The menu itself stays the plugin's (Arazzo's adds Copy as Mermaid).
+- **`GraphCanvas.vue`** (`@bielu/scalar-graph/GraphCanvas.vue`): the box a diagram is drawn in. It fits the
+  drawing to the box (`shrink`, with a `minScale` floor, or `fill` for a full-window view) and lets the reader
+  drag, wheel and use the keyboard to pan and zoom. Its styles are `@bielu/scalar-graph/canvas.css`, plain CSS
+  with `bielu-graph-*` classes, which each plugin's `style.css` imports.
 
 ## This package is private
 
 Like `@bielu/scalar-core`, it is **not published to npm**. The plugin packages depend on it with a `file:` link
 in their `devDependencies`, and their Vite builds inline it. Unlike core it has no build step: it ships its
-TypeScript source through `exports`, so it can hold Vue components later, which `tsc` cannot compile.
+TypeScript and Vue source through `exports`, which `tsc` could not compile. It imports `vue`, which every plugin
+already has.
 
 Do not re-export its types from a plugin package's public API: the published `dist/types` would then reference
 a module consumers cannot resolve.

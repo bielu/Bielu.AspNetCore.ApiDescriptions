@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ScalarDropdown, ScalarDropdownItem } from '@scalar/components/dropdown'
-import { ref } from 'vue'
 
-import { downloadBlob, standaloneSvg, svgToPng } from '@bielu/scalar-graph'
+import { downloadBlob, useDiagramExport } from '@bielu/scalar-graph'
 import { safeName, toMermaid } from '../helpers/diagram-export'
 import type { WorkflowLayout } from '../helpers/workflow-graph'
 
@@ -18,48 +17,15 @@ const props = defineProps<{
   name: string
 }>()
 
-/** What the last action did, read out to screen readers and shown for a moment. */
-const status = ref('')
-let clear: ReturnType<typeof setTimeout> | undefined
-const say = (message: string) => {
-  status.value = message
-  clearTimeout(clear)
-  clear = setTimeout(() => (status.value = ''), 2500)
-}
-
 const fileName = (extension: string) =>
   `${safeName(props.name)}-overview.${extension}`
 
-const downloadSvg = () => {
-  const svg = props.svg()
-  if (svg) {
-    downloadBlob(
-      new Blob([standaloneSvg(svg, props.layout)], { type: 'image/svg+xml' }),
-      fileName('svg'),
-    )
-    say('SVG downloaded')
-  }
-}
-
-const downloadPng = async () => {
-  const svg = props.svg()
-  if (!svg) {
-    return
-  }
-  try {
-    downloadBlob(
-      await svgToPng(
-        standaloneSvg(svg, props.layout),
-        props.layout.width,
-        props.layout.height,
-      ),
-      fileName('png'),
-    )
-    say('PNG downloaded')
-  } catch {
-    say('The PNG could not be made; try SVG')
-  }
-}
+/** SVG and PNG come from @bielu/scalar-graph; `status` says what the last action did, for screen readers. */
+const { status, say, downloadSvg, downloadPng } = useDiagramExport({
+  svg: () => props.svg(),
+  size: () => props.layout,
+  fileName,
+})
 
 const copyMermaid = async () => {
   try {

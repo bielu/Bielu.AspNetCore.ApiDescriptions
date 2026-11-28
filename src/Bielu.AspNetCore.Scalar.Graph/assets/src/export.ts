@@ -24,7 +24,8 @@ const STYLE_PROPERTIES = [
 /**
  * A standalone copy of a rendered diagram: every element's computed presentation written onto it (the live
  * diagram is styled by the page's CSS and Scalar's theme variables, which a file doesn't have), at the graph's
- * natural size, on the page's background colour.
+ * natural size, on the page's background colour. A diagram drawn in its own coordinates (a `viewBox` not starting at
+ * 0,0) keeps its `viewBox`; the live drawing's inline style (its on-screen size) is not copied.
  */
 export const standaloneSvg = (svg: SVGSVGElement, size: { width: number; height: number }): string => {
   const copy = svg.cloneNode(true) as SVGSVGElement
@@ -32,9 +33,14 @@ export const standaloneSvg = (svg: SVGSVGElement, size: { width: number; height:
   const copies = [copy, ...Array.from(copy.querySelectorAll('*'))]
   live.forEach((element, index) => {
     const target = copies[index] as SVGElement | undefined
-    if (!target || typeof getComputedStyle === 'undefined') {
+    if (!target) {
       return
     }
+    if (typeof getComputedStyle === 'undefined') {
+      target.removeAttribute('style')
+      return
+    }
+    target.removeAttribute('style')
     const computed = getComputedStyle(element)
     const style = STYLE_PROPERTIES.map((property) => [property, computed.getPropertyValue(property)] as const)
       .filter(([, value]) => value && value !== 'normal' && value !== 'auto')
@@ -52,7 +58,9 @@ export const standaloneSvg = (svg: SVGSVGElement, size: { width: number; height:
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   copy.setAttribute('width', String(width))
   copy.setAttribute('height', String(height))
-  copy.setAttribute('viewBox', `0 0 ${width} ${height}`)
+  if (!copy.getAttribute('viewBox')) {
+    copy.setAttribute('viewBox', `0 0 ${width} ${height}`)
+  }
   const background = backgroundOf(svg)
   if (background) {
     const rect = copy.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'rect')

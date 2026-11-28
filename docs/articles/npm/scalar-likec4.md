@@ -55,8 +55,10 @@ source goes to Scalar as before.
   colours, with `primary` following Scalar's accent colour. Relationships are drawn solid, dashed or dotted,
   as the model says.
 - **Containers.** An element shown with its children is drawn as a tinted frame around them.
-- **Size.** A view wider than the page is fitted to the page's width, and never shrunk below 70 %. **Actual
-  size** shows it at full size, scrolling sideways.
+- **Size, pan and zoom.** A view wider than the page is fitted to the page's width, and never shrunk below
+  70 %; from there it is panned. Drag or use the arrow keys to pan, the wheel or `+`/`-` to zoom, and double-click,
+  `0` or **Reset view** to go back.
+- **Export.** **SVG** and **PNG** download the view as drawn, at its natural size, in the current theme.
 - **Tooltips.** Hovering over an element shows its kind, technology and description.
 
 ![The Place an order sequence in Scalar's dark theme: the shopper's lane calls payments, sends OrderCreated, receives InventoryReserved, and runs the Notify the shopper workflow](../../images/likec4/scalar-likec4-sequence-dark.jpg)

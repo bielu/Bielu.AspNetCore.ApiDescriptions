@@ -41,7 +41,7 @@
   list-style: none;
 }
 .bielu-likec4 .bl-canvas-toolbar {
-  @apply flex justify-end mt-4 mb-2;
+  @apply flex justify-end items-center gap-2 mt-4 mb-2;
 }
 .bielu-likec4 .bl-button,
 .bielu-likec4 .bl-link-button {
@@ -57,20 +57,13 @@
 .bielu-likec4 .bl-link-button {
   @apply mt-1 text-c-accent;
 }
+/* The box a view is drawn in, @bielu/scalar-graph's GraphCanvas (canvas.css): it sizes, pans and zooms the view. */
 .bielu-likec4 .bl-canvas {
-  @apply rounded-lg border border-border bg-b-1 overflow-auto;
+  @apply rounded-lg border border-border bg-b-1;
 }
-.bielu-likec4 .bl-canvas > svg {
-  @apply block;
-}
-/* Fitted: never wider than the page, never stretched past the natural size. */
-.bielu-likec4 .bl-canvas-fitted > svg {
-  width: 100%;
-  max-width: var(--bl-natural-width);
-  /* A view much wider than the page would shrink past reading: below 70 % it scrolls instead. */
-  min-width: calc(var(--bl-natural-width) * 0.7);
-  height: auto;
-  margin: 0 auto;
+.bielu-likec4 .bl-canvas:focus-visible {
+  @apply outline-2 outline-c-accent;
+  outline-offset: 2px;
 }
 .bielu-likec4 .bl-steps {
   @apply p-0 mt-4 mb-0;

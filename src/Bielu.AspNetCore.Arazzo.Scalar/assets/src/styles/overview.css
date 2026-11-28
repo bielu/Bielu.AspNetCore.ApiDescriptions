@@ -1,18 +1,14 @@
-/* The workflow overview diagram: layout, nodes, edges, bands, legend and the pages view. */
+/*
+ * The workflow overview diagram: layout, nodes, edges, bands, legend and the pages view. The box it is drawn in,
+ * with its panning and zooming, is @bielu/scalar-graph's GraphCanvas (canvas.css); here it only gets its height.
+ */
 .bielu-arazzo .ba-diagram {
-  @apply flex justify-center overflow-hidden;
   max-height: min(560px, calc(var(--refs-viewport-height, 100vh) - 140px));
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
 }
 /* With a workflow expanded, the inline overview may grow to the height of the window (then it pans), so the
    expanded steps are not cut off at the usual height. */
 .bielu-arazzo .ba-diagram.ba-diagram-grown {
   max-height: calc(var(--refs-viewport-height, 100vh) - 140px);
-}
-.bielu-arazzo .ba-diagram-dragging {
-  cursor: grabbing;
 }
 .bielu-arazzo .ba-diagram-node rect.ba-diagram-spec {
   @apply stroke-none;
@@ -31,16 +27,6 @@
   @apply w-1.5 h-3.5;
   border-radius: 3px;
   background: var(--ba-spec-color);
-}
-.bielu-arazzo .ba-diagram-canvas {
-  transform-origin: 0 0;
-  will-change: transform;
-}
-.bielu-arazzo .ba-diagram svg {
-  @apply block;
-  /* Sized by the diagram itself (its scale is kept across expanding and collapsing workflows). */
-  max-width: none;
-  overflow: visible;
 }
 .bielu-arazzo .ba-diagram-node rect {
   @apply fill-b-2 stroke-border stroke-1;

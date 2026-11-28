@@ -52,7 +52,7 @@ const expand = async (workflow: VueWrapper) => {
 const placeToggle = (workflow: VueWrapper, inDialog: boolean) => find(workflow, inDialog, '[data-node-id="place"] .ba-diagram-toggle')
 
 const transformOf = (workflow: VueWrapper, inDialog: boolean) =>
-  (find(workflow, inDialog, '.ba-diagram-canvas').element as HTMLElement).style.transform
+  (find(workflow, inDialog, '.bielu-graph-canvas-content').element as HTMLElement).style.transform
 
 const zoomIn = async (workflow: VueWrapper, inDialog: boolean) =>
   find(workflow, inDialog, '.ba-diagram').trigger('wheel', { deltaY: -100, clientX: 10, clientY: 10 })

@@ -70,7 +70,7 @@ describe('scaling the overview to its box', () => {
 
     // Assert: drawn a little larger than its natural size, top-aligned, for the reader to pan down.
     expect(svgHeight()).toBeCloseTo(layout.height * 1.25, 0)
-    expect(wrapper.find('.ba-diagram-canvas').classes()).toContain('ba-diagram-canvas-top')
+    expect(wrapper.find('.bielu-graph-canvas-content').classes()).toContain('bielu-graph-canvas-top')
   })
 
   it('still narrows a full-window overview to a narrow window', async () => {

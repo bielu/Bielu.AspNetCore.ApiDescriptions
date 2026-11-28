@@ -87,7 +87,7 @@ describe('the Technical | Pages toggle', () => {
     // Arrange
     const wrapper = mountWorkflow()
     await wrapper.find('.ba-overview .ba-diagram').trigger('wheel', { deltaY: -100, clientX: 10, clientY: 10 })
-    const canvas = () => (wrapper.find('.ba-overview .ba-diagram-canvas').element as HTMLElement).style.transform
+    const canvas = () => (wrapper.find('.ba-overview .bielu-graph-canvas-content').element as HTMLElement).style.transform
     const zoomed = canvas()
 
     // Act

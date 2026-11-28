@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { safeName, useDiagramExport } from '@bielu/scalar-graph'
+import GraphCanvas from '@bielu/scalar-graph/GraphCanvas.vue'
 import { computed, ref } from 'vue'
 
 import { renderMarkdown } from '../helpers/markdown'
@@ -39,13 +41,30 @@ const kind = computed(() => {
   }
 })
 
+/** Room the diagrams leave around the view's bounds, so outlines and arrowheads at its edge are not clipped. */
+const MARGIN = 16
+
 /**
- * Whether the drawing is fitted to the page's width or drawn at its natural size. A view narrower than the
- * page is drawn at its natural size either way; a wider one starts fitted, and can be shown at full size to
- * read it, scrolling sideways.
+ * The drawing's natural size. In its canvas a view narrower than the page is drawn at that size, and a wider one
+ * is shrunk to the page's width, but never below 70 %, where its text would be too small to read: from there it
+ * is panned. The reader can zoom and pan any view.
  */
-const fitted = ref(true)
-const width = computed(() => viewBounds(props.view).width)
+const size = computed(() => {
+  const bounds = viewBounds(props.view)
+  return {
+    width: bounds.width + MARGIN * 2,
+    height: bounds.height + MARGIN * 2,
+  }
+})
+
+const canvas = ref<InstanceType<typeof GraphCanvas>>()
+
+/** The export buttons' actions: the view as drawn, at its natural size. */
+const { status, downloadSvg, downloadPng } = useDiagramExport({
+  svg: () => canvas.value?.svg(),
+  size: () => size.value,
+  fileName: (extension) => `${safeName(props.view.id, 'view')}.${extension}`,
+})
 
 const opens = (viewId: string | null | undefined) =>
   viewId && viewId !== props.view.id ? props.viewTitles[viewId] : undefined
@@ -80,31 +99,55 @@ const opens = (viewId: string | null | undefined) =>
     </ul>
 
     <div class="bl-canvas-toolbar">
+      <span
+        aria-live="polite"
+        class="bl-muted">
+        {{ status }}
+      </span>
       <button
-        :aria-pressed="!fitted"
         class="bl-button"
         type="button"
-        @click="fitted = !fitted">
-        {{ fitted ? 'Actual size' : 'Fit to width' }}
+        @click="canvas?.resetView()">
+        Reset view
+      </button>
+      <button
+        :aria-label="`Download ${title} as SVG`"
+        class="bl-button"
+        type="button"
+        @click="downloadSvg">
+        SVG
+      </button>
+      <button
+        :aria-label="`Download ${title} as PNG`"
+        class="bl-button"
+        type="button"
+        @click="downloadPng">
+        PNG
       </button>
     </div>
-    <div
+    <GraphCanvas
+      ref="canvas"
+      v-slot="{ sizeStyle }"
       class="bl-canvas"
-      :class="{ 'bl-canvas-fitted': fitted }"
-      :style="{ '--bl-natural-width': `${width + 32}px` }">
+      :height="size.height"
+      :label="title"
+      :minScale="0.7"
+      :width="size.width">
       <LikeC4SequenceDiagram
         v-if="sequence"
         :customColors="customColors"
+        :style="sizeStyle"
         :view="view"
         :viewTitles="viewTitles"
         @navigate="emit('navigate', $event)" />
       <LikeC4Diagram
         v-else
         :customColors="customColors"
+        :style="sizeStyle"
         :view="view"
         :viewTitles="viewTitles"
         @navigate="emit('navigate', $event)" />
-    </div>
+    </GraphCanvas>
 
     <ol
       v-if="steps.length"
