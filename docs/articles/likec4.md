@@ -6,6 +6,9 @@ views, in `.c4` files that its tools render as diagrams, export (PNG, Mermaid, D
 what to whom follows the code instead of being drawn by hand. Arazzo workflows over those services become
 [dynamic views](#arazzo-workflows-as-dynamic-views).
 
+To draw the model in the Scalar API Reference next to the documents it describes, see
+[LikeC4 in Scalar](likec4-scalar.md) (`Bielu.AspNetCore.LikeC4.Scalar`).
+
 ## Generating a model
 
 Write each service's AsyncAPI document (for example with [build-time generation](build-time-generation.md)), then

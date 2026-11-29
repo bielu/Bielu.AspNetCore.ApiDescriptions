@@ -46,6 +46,8 @@
   href: protobuf.md
 - name: LikeC4 Models
   href: likec4.md
+- name: LikeC4 in Scalar
+  href: likec4-scalar.md
 - name: xRegistry
   href: xregistry.md
 - name: MCP Server (experimental)

@@ -11,6 +11,9 @@ documents it describes:
 - a dynamic view with `variant sequence` is drawn as a sequence diagram, and its steps and their notes are
   listed under it.
 
+In an ASP.NET Core app or a .NET Aspire AppHost, use [LikeC4 in Scalar](../likec4-scalar.md) instead: the NuGet
+packages serve this same plugin.
+
 ## Requirements
 
 - `@scalar/api-reference` **1.80.0 or later**, the first release with plugin `documentTypes`.
