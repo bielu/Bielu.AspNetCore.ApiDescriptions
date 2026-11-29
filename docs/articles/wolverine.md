@@ -147,7 +147,7 @@ what Wolverine writes:
 | `specversion` | `const: "1.0"` |
 | `datacontenttype` | `const: "application/json; charset=utf-8"` |
 | `data` | the message payload |
-| `tenantid`, `topic`, `traceid`, `traceparent` | Wolverine's extension attributes, optional |
+| `tenantid`, `topic`, `traceid`, `traceparent`, `tracestate` | Wolverine's extension attributes, optional |
 
 Every other endpoint keeps the plain message, since Wolverine sends it with its own headers there. A message
 routed both ways is copied: the CloudEvents channels list a `{message}.cloudevent` component, while the other

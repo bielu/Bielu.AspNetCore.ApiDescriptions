@@ -46,6 +46,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         ["topic"] = "The topic or group the message was sent to, if any.",
         ["traceid"] = "The Wolverine correlation id of the message.",
         ["traceparent"] = "The W3C trace context of the activity that sent the message.",
+        ["tracestate"] = "The W3C trace state of the activity that sent the message, if any.",
     };
 
     /// <summary>
