@@ -14,7 +14,7 @@ dotnet add package Bielu.AspNetCore.AsyncApi.Wolverine
 The package depends on WolverineFx 6.41.0 or newer and works with both WolverineFx 6 and 7: the same
 package is tested on each, for `net10.0` and `net11.0`. To move to Wolverine 7, upgrade the
 `WolverineFx` packages in your app. Nothing changes in this package or its configuration. Wolverine 7 is
-in preview, and support for it is tested against 7.0.0-alpha.3.
+in preview, and support for it is tested against 7.0.0-rc.1.
 
 ## Configuration
 

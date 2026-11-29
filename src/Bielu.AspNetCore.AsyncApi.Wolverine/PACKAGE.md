@@ -14,7 +14,7 @@ being repeated in `[Channel]`/`[ReceiveOperation]` attributes that can drift fro
 dotnet add package Bielu.AspNetCore.AsyncApi.Wolverine
 ```
 
-Works with WolverineFx 6 (6.41.0 or newer) and WolverineFx 7, which is tested against 7.0.0-alpha.3.
+Works with WolverineFx 6 (6.41.0 or newer) and WolverineFx 7, which is tested against 7.0.0-rc.1.
 
 ## Usage
 
