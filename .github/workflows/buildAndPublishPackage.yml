@@ -159,7 +159,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Require a changeset
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
+          # The Version Packages PR (changesets/action pushes it to changeset-release/<base> in this
+          # repository) consumes the pending changesets, so it deletes them rather than adding one.
+          # Requiring a changeset there would fail every release candidate. A fork's branch of the
+          # same name is not exempt.
+          case "$HEAD_REPO:$HEAD_REF" in
+            "$GITHUB_REPOSITORY":changeset-release/*)
+              echo "Version Packages PR ($HEAD_REF) consumes changesets; none is required."
+              exit 0
+              ;;
+          esac
           # Files added by this PR under .changeset/, excluding README/config. A directory pathspec
           # is used deliberately: the git glob '.changeset/**/*.md' does NOT match top-level files
           # like '.changeset/foo.md' (its '**/' requires an intermediate directory).
