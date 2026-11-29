@@ -6,8 +6,8 @@ import {
   CLIENT_ID,
   type Sequence,
   type SequenceMessage,
-  type SequenceStage,
 } from '../helpers/sequence'
+import { layoutSequence, SELF } from '../helpers/sequence-layout'
 
 /**
  * The workflow as a sequence diagram: a lane for the client and one per service or broker it talks to, and the
@@ -29,19 +29,6 @@ const emit = defineEmits<{
   navigate: [stepId: string]
 }>()
 
-const GUTTER = 120
-const LANE = 210
-const HEADER = 44
-const ROW = 36
-const NOTE = 16
-/** A stage's title row, above its first message. */
-const BAND = 26
-/** A `par` fragment's tag row, above its first message. */
-const PAR_HEAD = 20
-/** How far a frame inside another is inset from it, on each side. */
-const INSET = 8
-/** How far a lane's call to itself loops out to the right. */
-const SELF = 28
 const MAX_LABEL = 28
 /** The smallest the diagram is drawn at (11px labels at about 9px); narrower than that, it scrolls instead. */
 const MIN_SCALE = 0.85
@@ -50,229 +37,19 @@ const markerId = `ba-seq-${useId()}`
 
 const cut = (text: string, length = MAX_LABEL): string => truncate(text, length)
 
-const laneX = computed(
-  () =>
-    new Map(
-      props.sequence.participants.map((participant, index) => [
-        participant.id,
-        GUTTER + index * LANE + LANE / 2,
-      ]),
-    ),
-)
+/** Where every lane, message and frame goes (`helpers/sequence-layout.ts`). */
+const layout = computed(() => layoutSequence(props.sequence))
 
-/** Whether two messages are of one step: the same id, in the same stage (a stage's step ids are its workflow's). */
-const sameStep = (a: SequenceMessage, b: SequenceMessage | undefined) =>
-  !!b && a.stepId === b.stepId && a.stage === b.stage
-
-/**
- * A frame a message is drawn in: a stage's band, or a `par` or `alt` fragment; `branch` is the part it is in
- * (a `par`'s branch, an `alt`'s operand), and `guard` the operand's condition.
- */
-type Frame = {
-  key: string
-  kind: 'stage' | 'par' | 'alt'
-  branch: string
-  stage?: SequenceStage
-  guard?: string
-}
-
-/** A frame as laid out: the rows it spans, how deep it is nested, and where its branches are divided. */
-type Fragment = {
-  key: string
-  kind: 'stage' | 'par' | 'alt'
-  stage?: SequenceStage
-  /** A stage's number, in run order. */
-  number?: number
-  /** An `alt`'s first operand's condition, beside its tag. */
-  guard?: string
-  top: number
-  bottom: number
-  depth: number
-  /** The dashed lines between branches or operands, each with the condition of the operand under it. */
-  separators: { y: number; guard?: string }[]
-}
-
-/**
- * The frames a message is in, outermost first: the `par` its top-level step is a branch of, the stage it is in,
- * the `par` its step is a branch of inside that stage, and the `alt` of the ways its step can end.
- */
-const framesOf = (message: SequenceMessage): Frame[] => {
-  const { stages, parallels } = props.sequence
-  const own = message.stage ?? message.stepId
-  const frames: Frame[] = []
-  const outer = parallels.find(
-    (parallel) => !parallel.scope && parallel.steps.includes(own),
-  )
-  if (outer) {
-    frames.push({ key: `par:${outer.id}`, kind: 'par', branch: own })
-  }
-  const stage = message.stage
-    ? stages.find((candidate) => candidate.id === message.stage)
-    : undefined
-  if (stage) {
-    frames.push({
-      key: `stage:${stage.id}`,
-      kind: 'stage',
-      branch: stage.id,
-      stage,
-    })
-  }
-  const inner = message.stage
-    ? parallels.find(
-        (parallel) =>
-          parallel.scope === message.stage &&
-          parallel.steps.includes(message.stepId),
-      )
-    : undefined
-  if (inner) {
-    frames.push({
-      key: `par:${inner.id}`,
-      kind: 'par',
-      branch: message.stepId,
-    })
-  }
-  // Innermost: the ways the message's step can end.
-  if (message.operand) {
-    frames.push({
-      key: `alt:${message.operand.alt}`,
-      kind: 'alt',
-      branch: String(message.operand.index),
-      guard: message.operand.guard,
-    })
-  }
-  return frames
-}
-
-/**
- * Each message with its row (the first message of a step carries the step's name), and each frame with the rows
- * it spans: a stage has a title row, numbered in run order, and a `par` a row for its tag, with a dashed line
- * between its branches. Frames inside frames are inset, so every edge shows.
- */
-const layout = computed(() => {
-  const { messages } = props.sequence
-  const fragments: Fragment[] = []
-  const open: { fragment: Fragment; branch: string }[] = []
-  let stageNumber = 0
-  let y = HEADER + 24
-  let lastBottom = y
-  /** Closes the innermost open frames down to `depth`, each a little below the one inside it. */
-  const close = (depth: number) => {
-    let below = 12
-    while (open.length > depth) {
-      open.pop()!.fragment.bottom = lastBottom + below
-      below += 8
-      y += 8
-    }
-  }
-  const rows = messages.map((message, index) => {
-    const previous = messages[index - 1]
-    const next = messages[index + 1]
-    const frames = framesOf(message)
-    let kept = 0
-    while (
-      kept < open.length &&
-      kept < frames.length &&
-      open[kept]!.fragment.key === frames[kept]!.key
-    ) {
-      kept++
-    }
-    close(kept)
-    for (let depth = 0; depth < kept; depth++) {
-      const entry = open[depth]!
-      if (entry.branch !== frames[depth]!.branch) {
-        // A new branch of a `par` or operand of an `alt`: a dashed line across it, with the operand's condition.
-        entry.branch = frames[depth]!.branch
-        const guard = frames[depth]!.guard
-        y += guard ? 18 : 10
-        entry.fragment.separators.push({
-          y: y - (guard ? 39 : 31),
-          ...(guard ? { guard } : {}),
-        })
-      }
-    }
-    for (let depth = kept; depth < frames.length; depth++) {
-      const frame = frames[depth]!
-      const fragment: Fragment = {
-        key: frame.key,
-        kind: frame.kind,
-        ...(frame.stage ? { stage: frame.stage, number: ++stageNumber } : {}),
-        ...(frame.guard ? { guard: frame.guard } : {}),
-        top: y - 18,
-        bottom: 0,
-        depth,
-        separators: [],
-      }
-      fragments.push(fragment)
-      open.push({ fragment, branch: frame.branch })
-      y += frame.kind === 'stage' ? BAND : PAR_HEAD
-    }
-    const row = {
-      message,
-      y,
-      first: !sameStep(message, previous),
-      x1: laneX.value.get(message.from) ?? GUTTER,
-      x2: laneX.value.get(message.to) ?? GUTTER,
-    }
-    lastBottom = y + (message.note ? NOTE : 0)
-    y +=
-      ROW +
-      (message.note ? NOTE : 0) +
-      (next && !sameStep(message, next) ? 8 : 0)
-    return row
-  })
-  close(0)
-  return { rows, fragments }
-})
-
-const rows = computed(() => layout.value.rows)
-/** Outermost first, so a frame inside another is drawn over it. */
-const fragments = computed(() =>
-  [...layout.value.fragments].sort((a, b) => a.depth - b.depth),
-)
+const rows = computed(() => layout.value.messages)
 const bands = computed(() =>
-  fragments.value.filter((fragment) => fragment.kind === 'stage'),
+  layout.value.frames.filter((frame) => frame.kind === 'stage'),
 )
 /** The `par` and `alt` fragments. */
 const combined = computed(() =>
-  fragments.value.filter((fragment) => fragment.kind !== 'stage'),
+  layout.value.frames.filter((frame) => frame.kind !== 'stage'),
 )
-
-/** Roughly how wide a self-call's text is drawn: 11px code for the label, 10px sans for the note. */
-const LABEL_CHAR = 6.7
-const NOTE_CHAR = 5.6
-
-/**
- * Wide enough for every lane, and for the text beside a lane's call to itself, which starts right of its loop
- * and so can run past the rightmost lane's edge.
- */
-const width = computed(() =>
-  Math.max(
-    GUTTER + props.sequence.participants.length * LANE,
-    ...rows.value
-      .filter((row) => row.x1 === row.x2)
-      .map(
-        (row) =>
-          row.x1 +
-          SELF +
-          10 +
-          Math.max(
-            cut(row.message.label, 36).length * LABEL_CHAR,
-            row.message.note ? cut(row.message.note, 60).length * NOTE_CHAR : 0,
-          ) +
-          12,
-      ),
-  ),
-)
-const height = computed(() => {
-  const last = rows.value[rows.value.length - 1]
-  return Math.max(
-    last ? last.y + (last.message.note ? NOTE : 0) + 24 : HEADER + 24,
-    ...fragments.value.map((fragment) => fragment.bottom + 12),
-  )
-})
-
-/** Where a frame's left edge is, inset by how deep it is nested. */
-const inset = (fragment: Fragment) => 4 + fragment.depth * INSET
+const width = computed(() => layout.value.bounds.width)
+const height = computed(() => layout.value.bounds.height)
 
 /**
  * The section a step's name opens. A stage's steps are listed inside the step that invokes their workflow, so
@@ -340,7 +117,7 @@ const isClient = (id: string) => id === CLIENT_ID
       <!-- Behind the lifelines and messages: each stage's band, titled with its workflow. -->
       <g
         v-for="band in bands"
-        :key="band.key"
+        :key="band.id"
         class="ba-sequence-stage">
         <title>
           {{ band.number }} · {{ band.stage!.label }} (workflow
@@ -349,11 +126,11 @@ const isClient = (id: string) => id === CLIENT_ID
           }}
         </title>
         <rect
-          :height="band.bottom - band.top"
+          :height="band.height"
           rx="6"
-          :width="width - 2 * inset(band)"
-          :x="inset(band)"
-          :y="band.top" />
+          :width="band.width"
+          :x="band.x"
+          :y="band.y" />
         <g
           :aria-label="`Go to step ${band.stage!.id}`"
           class="ba-sequence-stage-title"
@@ -366,8 +143,8 @@ const isClient = (id: string) => id === CLIENT_ID
           ">
           <text
             dominant-baseline="central"
-            :x="inset(band) + 8"
-            :y="band.top + 13">
+            :x="band.x + 8"
+            :y="band.y + 13">
             {{ band.number }} · {{ cut(band.stage!.label, 60) }}
           </text>
         </g>
@@ -376,8 +153,8 @@ const isClient = (id: string) => id === CLIENT_ID
           class="ba-sequence-note"
           dominant-baseline="central"
           text-anchor="end"
-          :x="width - inset(band) - 10"
-          :y="band.top + 13">
+          :x="band.x + band.width - 10"
+          :y="band.y + 13">
           {{ cut(band.stage!.note, 60) }}
         </text>
       </g>
@@ -388,7 +165,7 @@ const isClient = (id: string) => id === CLIENT_ID
       -->
       <g
         v-for="fragment in combined"
-        :key="fragment.key"
+        :key="fragment.id"
         class="ba-sequence-fragment"
         :class="`ba-sequence-${fragment.kind}`">
         <title>
@@ -399,27 +176,27 @@ const isClient = (id: string) => id === CLIENT_ID
           }}
         </title>
         <rect
-          :height="fragment.bottom - fragment.top"
+          :height="fragment.height"
           rx="4"
-          :width="width - 2 * inset(fragment)"
-          :x="inset(fragment)"
-          :y="fragment.top" />
+          :width="fragment.width"
+          :x="fragment.x"
+          :y="fragment.y" />
         <path
           class="ba-sequence-fragment-tag"
-          :d="`M${inset(fragment)},${fragment.top} h30 v10 l-6,6 h-24 z`" />
+          :d="`M${fragment.x},${fragment.y} h30 v10 l-6,6 h-24 z`" />
         <text
           class="ba-sequence-fragment-label"
           dominant-baseline="central"
-          :x="inset(fragment) + 5"
-          :y="fragment.top + 8">
+          :x="fragment.x + 5"
+          :y="fragment.y + 8">
           {{ fragment.kind }}
         </text>
         <text
           v-if="fragment.guard"
           class="ba-sequence-guard"
           dominant-baseline="central"
-          :x="inset(fragment) + 36"
-          :y="fragment.top + 8">
+          :x="fragment.x + 36"
+          :y="fragment.y + 8">
           [{{ cut(fragment.guard, 60) }}]
           <title v-if="fragment.guard.length > 60">{{ fragment.guard }}</title>
         </text>
@@ -428,15 +205,15 @@ const isClient = (id: string) => id === CLIENT_ID
           :key="separator.y">
           <line
             class="ba-sequence-fragment-separator"
-            :x1="inset(fragment)"
-            :x2="width - inset(fragment)"
+            :x1="fragment.x"
+            :x2="fragment.x + fragment.width"
             :y1="separator.y"
             :y2="separator.y" />
           <text
             v-if="separator.guard"
             class="ba-sequence-guard"
             dominant-baseline="central"
-            :x="inset(fragment) + 6"
+            :x="fragment.x + 6"
             :y="separator.y + 9">
             [{{ cut(separator.guard, 60) }}]
             <title v-if="separator.guard.length > 60">
@@ -447,7 +224,7 @@ const isClient = (id: string) => id === CLIENT_ID
       </g>
 
       <g
-        v-for="participant in sequence.participants"
+        v-for="(participant, index) in sequence.participants"
         :key="participant.id"
         class="ba-sequence-participant"
         :class="{ 'ba-sequence-client': isClient(participant.id) }">
@@ -460,29 +237,33 @@ const isClient = (id: string) => id === CLIENT_ID
         </title>
         <line
           class="ba-sequence-lifeline"
-          :x1="laneX.get(participant.id)"
-          :x2="laneX.get(participant.id)"
-          :y1="HEADER"
-          :y2="height - 8" />
+          :x1="layout.lanes[index]!.lifeline.x"
+          :x2="layout.lanes[index]!.lifeline.x"
+          :y1="layout.lanes[index]!.lifeline.top"
+          :y2="layout.lanes[index]!.lifeline.bottom" />
         <rect
-          :height="HEADER - 10"
+          :height="layout.lanes[index]!.box.height"
           rx="6"
-          :width="LANE - 24"
-          :x="laneX.get(participant.id)! - (LANE - 24) / 2"
-          y="4" />
+          :width="layout.lanes[index]!.box.width"
+          :x="layout.lanes[index]!.box.x"
+          :y="layout.lanes[index]!.box.y" />
         <rect
           v-if="participant.spec"
           :class="`ba-diagram-spec ba-spec-${participant.spec}`"
-          :height="HEADER - 12"
+          :height="layout.lanes[index]!.box.height - 2"
           rx="5"
           width="6"
-          :x="laneX.get(participant.id)! - (LANE - 24) / 2 + 1"
-          y="5" />
+          :x="layout.lanes[index]!.box.x + 1"
+          :y="layout.lanes[index]!.box.y + 1" />
         <text
           dominant-baseline="central"
           text-anchor="middle"
-          :x="laneX.get(participant.id)"
-          :y="participant.detail ? 14 : 4 + (HEADER - 10) / 2">
+          :x="layout.lanes[index]!.lifeline.x"
+          :y="
+            participant.detail
+              ? 14
+              : layout.lanes[index]!.box.y + layout.lanes[index]!.box.height / 2
+          ">
           {{ cut(participant.label, 24) }}
         </text>
         <text
@@ -490,7 +271,7 @@ const isClient = (id: string) => id === CLIENT_ID
           class="ba-sequence-detail"
           dominant-baseline="central"
           text-anchor="middle"
-          :x="laneX.get(participant.id)"
+          :x="layout.lanes[index]!.lifeline.x"
           y="29">
           {{ cut(participant.detail, 30) }}
         </text>
@@ -526,7 +307,7 @@ const isClient = (id: string) => id === CLIENT_ID
         </title>
         <!-- A lane calling itself (an actor that is also the step's target): a loop out to the right and back. -->
         <path
-          v-if="row.x1 === row.x2"
+          v-if="row.self"
           class="ba-sequence-line ba-sequence-self"
           :class="{ 'ba-sequence-dashed': dashed(row.message) }"
           :d="`M${row.x1 + 4},${row.y - 7} h${SELF} v14 h-${SELF - 4}`"
@@ -537,23 +318,23 @@ const isClient = (id: string) => id === CLIENT_ID
           class="ba-sequence-line"
           :class="{ 'ba-sequence-dashed': dashed(row.message) }"
           :marker-end="`url(#${markerId})`"
-          :x1="row.x1 + (row.x2 > row.x1 ? 4 : -4)"
-          :x2="row.x2 + (row.x2 > row.x1 ? -4 : 4)"
+          :x1="row.points[0]!.x"
+          :x2="row.points[1]!.x"
           :y1="row.y"
           :y2="row.y" />
         <text
           class="ba-sequence-label"
-          :text-anchor="row.x1 === row.x2 ? 'start' : 'middle'"
-          :x="row.x1 === row.x2 ? row.x1 + SELF + 10 : (row.x1 + row.x2) / 2"
-          :y="row.x1 === row.x2 ? row.y + 4 : row.y - 6">
+          :text-anchor="row.label.anchor"
+          :x="row.label.x"
+          :y="row.label.y">
           {{ cut(row.message.label, 36) }}
         </text>
         <text
           v-if="row.message.note"
           class="ba-sequence-note"
-          :text-anchor="row.x1 === row.x2 ? 'start' : 'middle'"
-          :x="row.x1 === row.x2 ? row.x1 + SELF + 10 : (row.x1 + row.x2) / 2"
-          :y="row.y + (row.x1 === row.x2 ? 17 : 13)">
+          :text-anchor="row.label.anchor"
+          :x="row.label.x"
+          :y="row.y + (row.self ? 17 : 13)">
           {{ cut(row.message.note, 60) }}
         </text>
       </g>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { edgeArrows } from '@bielu/scalar-graph'
 import { computed } from 'vue'
 
 import { lineColorOf } from '../helpers/colors'
-import { dashArray, edgeArrows, wrapText } from '../helpers/geometry'
+import { dashArray, wrapText } from '../helpers/geometry'
 import { plainText } from '../helpers/markdown'
 import { viewTitle } from '../helpers/navigation'
 import {
@@ -57,7 +58,7 @@ const opens = (viewId: string | null | undefined) =>
 
 /** What each step is drawn with: its colour, arrowhead, label lines and tooltip. */
 const steps = computed(() =>
-  (diagram.value?.steps ?? []).map((step: SequenceStep) => {
+  (diagram.value?.messages ?? []).map((step: SequenceStep) => {
     const color = lineColorOf(step.edge.color, props.customColors)
     const lines = wrapText(
       `${step.number}. ${step.edge.label ?? ''}`.trim(),
@@ -166,7 +167,7 @@ const open = (viewId: string | null | undefined) => {
       <polyline
         class="bl-edge-line"
         fill="none"
-        :points="step.points.map((point) => point.join(',')).join(' ')"
+        :points="step.points.map((point) => `${point.x},${point.y}`).join(' ')"
         :stroke="step.color"
         :stroke-dasharray="dashArray(step.edge.line)" />
       <path

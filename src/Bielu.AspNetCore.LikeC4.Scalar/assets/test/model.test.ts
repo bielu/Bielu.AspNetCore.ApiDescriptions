@@ -214,19 +214,19 @@ describe('sequenceDiagram', () => {
 
     // Assert
     expect(diagram.lanes.map((lane) => lane.id)).toEqual(['shopper', 'payments', 'ordersCreated', 'inventoryReserved', 'inventoryStockChanged', 'warehouse'])
-    expect(diagram.steps.map((step) => step.number)).toEqual(['1', '2', '3', '4', '5'])
-    const pay = diagram.steps[0]!
+    expect(diagram.messages.map((step) => step.number)).toEqual(['1', '2', '3', '4', '5'])
+    const pay = diagram.messages[0]!
     // The shopper's port sits on its lifeline (x 160) at y -4 + 254; the arrow starts at the activation bar's edge.
     expect(pay.points).toEqual([
-      [165, 250],
-      [602, 250],
+      { x: 165, y: 250 },
+      { x: 602, y: 250 },
     ])
     expect(pay.label.anchor).toBe('middle')
   })
 
   it('draws a step back to its own lane as a loop, labelled beside it', () => {
     // Act
-    const notify = sequenceDiagram(placeOrder)!.steps[4]!
+    const notify = sequenceDiagram(placeOrder)!.messages[4]!
 
     // Assert
     expect(notify.self).toBe(true)
@@ -237,10 +237,10 @@ describe('sequenceDiagram', () => {
 
   it('points an arrow left when the target lane is left of the source', () => {
     // Act
-    const delivered = sequenceDiagram(placeOrder)!.steps[2]!
+    const delivered = sequenceDiagram(placeOrder)!.messages[2]!
 
     // Assert
-    expect(delivered.points[0]![0]).toBeGreaterThan(delivered.points[1]![0])
+    expect(delivered.points[0]!.x).toBeGreaterThan(delivered.points[1]!.x)
   })
 
   it('leaves out steps whose ports are missing, and draws frames LikeC4 adds', () => {
@@ -259,7 +259,7 @@ describe('sequenceDiagram', () => {
     const diagram = sequenceDiagram(view)!
 
     // Assert
-    expect(diagram.steps).toEqual([])
+    expect(diagram.messages).toEqual([])
     expect(diagram.frames.map((frame) => [frame.id, frame.kind])).toEqual([
       ['shop', 'compound'],
       ['step-02.', 'parallel'],
@@ -305,9 +305,9 @@ describe('sequenceDiagram', () => {
     const diagram = sequenceDiagram(view)!
 
     // Assert
-    const step = diagram.steps[0]!
+    const step = diagram.messages[0]!
     const right = diagram.bounds.x + diagram.bounds.width
-    expect(Math.max(...step.points.map((point) => point[0]))).toBeLessThanOrEqual(right)
+    expect(Math.max(...step.points.map((point) => point.x))).toBeLessThanOrEqual(right)
     expect(step.label.x + STEP_LABEL_WIDTH).toBeLessThanOrEqual(right)
     expect(diagram.lanes[0]!.lifeline.bottom).toBe(272)
   })
@@ -331,7 +331,7 @@ describe('sequenceDiagram', () => {
     const diagram = sequenceDiagram(view)!
 
     // Assert
-    const label = diagram.steps[0]!.label
+    const label = diagram.messages[0]!.label
     expect(label.anchor).toBe('middle')
     expect(diagram.bounds.x).toBeLessThanOrEqual(label.x - STEP_LABEL_WIDTH / 2)
     expect(diagram.bounds.x + diagram.bounds.width).toBeGreaterThanOrEqual(label.x + STEP_LABEL_WIDTH / 2)
