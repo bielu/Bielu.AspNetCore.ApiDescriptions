@@ -1,10 +1,1 @@
 ﻿#nullable enable
-Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4Defaults
-Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4EndpointRouteBuilderExtensions
-Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4OptionsExtensions
-const Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4Defaults.AssetsPath = "/bielu/scalar/likec4" -> string!
-const Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4Defaults.DocumentName = "architecture" -> string!
-const Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4Defaults.DocumentRoutePattern = "/{documentName}.likec4.json" -> string!
-static Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4EndpointRouteBuilderExtensions.MapScalarLikeC4Assets(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! path = "/bielu/scalar/likec4") -> Microsoft.AspNetCore.Routing.IEndpointRouteBuilder!
-static Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4OptionsExtensions.AddLikeC4Document(this Scalar.AspNetCore.ScalarOptions! options, string! documentName = "architecture", string? title = null, string! routePattern = "/{documentName}.likec4.json", bool isDefault = false) -> Scalar.AspNetCore.ScalarOptions!
-static Bielu.AspNetCore.LikeC4.Scalar.ScalarLikeC4OptionsExtensions.WithLikeC4(this Scalar.AspNetCore.ScalarOptions! options, string! assetsPath = "/bielu/scalar/likec4") -> Scalar.AspNetCore.ScalarOptions!
