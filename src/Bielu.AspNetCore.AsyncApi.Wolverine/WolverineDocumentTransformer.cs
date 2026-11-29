@@ -138,7 +138,8 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
     /// <summary>
     /// The chains that handle what <paramref name="endpoint"/> receives, the way Wolverine picks them: those
     /// bound to the endpoint, otherwise those bound to no endpoint. A listener whose handlers are all bound to
-    /// other endpoints only relays its messages to them, so it has no handler of its own and no reply.
+    /// other endpoints has no handler of its own and no reply: Wolverine relays its messages when those
+    /// endpoints are all local queues, and otherwise rejects them with <c>NoHandlerForEndpointException</c>.
     /// </summary>
     private static IEnumerable<HandlerChain> HandlingChains(Dictionary<Type, HandlerChain[]> chains, Endpoint endpoint)
     {

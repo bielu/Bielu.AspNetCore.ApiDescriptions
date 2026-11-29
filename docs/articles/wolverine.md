@@ -101,7 +101,10 @@ The handlers are the ones Wolverine runs for that listener. A handler bound to t
 `ListenToKafkaTopic("retail-prices").AddStickyHandler(typeof(RetailPriceHandler))` does, answers only
 there, so two listeners for the same message each list their own handler's replies. A listener without
 a bound handler uses the handlers bound to no endpoint. A listener whose handlers are all bound to other
-endpoints, such as local queues, only relays the message to them, so its operation has no reply.
+endpoints has no handler of its own, so its operation has no reply. When those handlers are all on local
+queues, Wolverine relays the message to each queue. Wolverine does not forward a message from one broker
+listener to another: if the handlers are bound to other broker listeners, a message arriving on this
+listener fails with `NoHandlerForEndpointException`.
 
 Only listeners with a default incoming message type have a `receive` operation, so only their handlers
 are covered. AsyncAPI 2.x has no reply object, so a 2.x document is left unchanged.
