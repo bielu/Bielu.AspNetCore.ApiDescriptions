@@ -110,7 +110,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: bielu/bielu.GithubActions.Templates/.github/workflows/buildNugetPackageNoSchema.yml@feat/npm-bundles
+    uses: bielu/bielu.GithubActions.Templates/.github/workflows/buildNugetPackageNoSchema.yml@main
     with:
       suffix: "pr"
       # net10.0 + net11.0: SDK 11 builds both, and the net10.0 test runs need the .NET 10 runtime.
