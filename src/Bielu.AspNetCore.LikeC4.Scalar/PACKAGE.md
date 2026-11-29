@@ -32,6 +32,26 @@ app.MapScalarApiReference(options =>
 });
 ```
 
+### From a custom path
+
+`routePattern:` sets the URL the model is fetched from; `{documentName}` in it is replaced with the model's name.
+Serve the file at that URL however you like, and give `MapScalarLikeC4Assets` and `WithLikeC4` the same path to
+move the plugin bundle:
+
+```csharp
+// architecture/architecture.json, in the project folder, served at /docs/architecture.json
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(Path.Combine(app.Environment.ContentRootPath, "architecture")),
+    RequestPath = "/docs",
+});
+app.MapScalarLikeC4Assets("/assets/likec4");
+
+app.MapScalarApiReference(options => options
+    .AddLikeC4Document("architecture", "Architecture", routePattern: "/docs/{documentName}.json")
+    .WithLikeC4("/assets/likec4"));
+```
+
 > **Requires `Scalar.AspNetCore` 3.0.1 or later**, the first release bundling plugin document types
 > (`@scalar/api-reference` 1.80.0, [scalar/scalar#10816](https://github.com/scalar/scalar/pull/10816)).
 

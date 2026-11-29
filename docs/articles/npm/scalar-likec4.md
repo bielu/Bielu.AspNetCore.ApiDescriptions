@@ -91,6 +91,49 @@ app.MapScalarApiReference(options => options
 
 The model is a file the app serves; pass `routePattern:` to `AddLikeC4Document` when it lives somewhere else.
 
+### From a custom path
+
+**The model at another route.** `routePattern` is the URL Scalar fetches the model from. `{documentName}` in it
+is replaced with the model's name, and a pattern without the placeholder is used as it is:
+
+```csharp
+options
+    .AddLikeC4Document("architecture", "Architecture", routePattern: "/docs/{documentName}.json")   // /docs/architecture.json
+    .AddLikeC4Document("payments", "Payments", routePattern: "/models/payments-c4.json");          // a fixed URL
+```
+
+**The model in a folder outside `wwwroot`.** Serve that folder at the route the pattern names, for example with
+static files:
+
+```csharp
+using Microsoft.Extensions.FileProviders;
+
+// architecture/architecture.json, in the project folder, served at /docs/architecture.json
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(Path.Combine(app.Environment.ContentRootPath, "architecture")),
+    RequestPath = "/docs",
+});
+```
+
+Any endpoint that returns the JSON works as well, for example a `MapGet` that reads the model from storage, as
+long as its URL matches `routePattern`.
+
+**The plugin bundle at another path.** `MapScalarLikeC4Assets` and `WithLikeC4` take the same base path, so give
+both the same value:
+
+```csharp
+app.MapScalarLikeC4Assets("/assets/likec4");                    // serves /assets/likec4/plugin.js
+
+app.MapScalarApiReference(options => options
+    .AddLikeC4Document("architecture", "Architecture", routePattern: "/docs/{documentName}.json")
+    .WithLikeC4("/assets/likec4"));
+```
+
+**The plugin module from your own host (Aspire).** `WithLikeC4(pluginUrl:)` loads `dist/scalar-plugin.mjs` from
+any URL instead of jsDelivr, for example a copy you host where the CDN is unreachable. In the AppHost,
+`routePattern:` on `AddLikeC4Document` works as above, against the API project that serves the model.
+
 For the Scalar resource of a .NET Aspire AppHost, `Bielu.AspNetCore.LikeC4.Scalar.Aspire` loads
 `dist/scalar-plugin.mjs` from jsDelivr, pinned to the npm version released with it:
 

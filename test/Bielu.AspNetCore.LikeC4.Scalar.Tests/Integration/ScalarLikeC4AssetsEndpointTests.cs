@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.FileProviders;
 using Scalar.AspNetCore;
 using Shouldly;
 using Xunit;
@@ -84,6 +85,60 @@ public class ScalarLikeC4AssetsEndpointTests
 
         // Assert
         html.ShouldContain("\"url\":\"models/shop.json\"");
+    }
+
+    [Fact]
+    public async Task ScalarPage_UsesAFixedModelRouteAsItIs()
+    {
+        // Arrange
+        await using var app = await StartAsync(endpoints => endpoints.MapScalarApiReference(options => options
+            .AddLikeC4Document("payments", routePattern: "/models/payments-c4.json", isDefault: true)));
+        var client = app.GetTestClient();
+
+        // Act
+        var html = await client.GetStringAsync("/scalar/");
+
+        // Assert
+        html.ShouldContain("\"url\":\"models/payments-c4.json\"");
+    }
+
+    [Fact]
+    public async Task CustomPaths_ServeTheModelFromAFolderAndThePluginFromTheGivenPath()
+    {
+        // Arrange: the recipe in the docs, with the model in a folder outside wwwroot.
+        var folder = Directory.CreateTempSubdirectory("likec4-model-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "architecture.json"), "{\"_stage\":\"layouted\"}");
+            await using var app = await StartAsync(app =>
+            {
+                app.UseStaticFiles(new StaticFileOptions
+                {
+                    FileProvider = new PhysicalFileProvider(folder.FullName),
+                    RequestPath = "/docs",
+                });
+                app.MapScalarLikeC4Assets("/assets/likec4");
+                app.MapScalarApiReference(options => options
+                    .AddLikeC4Document("architecture", "Architecture", routePattern: "/docs/{documentName}.json")
+                    .WithLikeC4("/assets/likec4"));
+            });
+            var client = app.GetTestClient();
+
+            // Act
+            var html = await client.GetStringAsync("/scalar/");
+            var model = await client.GetStringAsync("/docs/architecture.json");
+            var plugin = await client.GetAsync("/assets/likec4/plugin.js");
+
+            // Assert
+            html.ShouldContain("\"url\":\"docs/architecture.json\"");
+            html.ShouldContain("<script src=\"/assets/likec4/plugin.js\"></script>");
+            model.ShouldContain("layouted");
+            plugin.StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     [Fact]
