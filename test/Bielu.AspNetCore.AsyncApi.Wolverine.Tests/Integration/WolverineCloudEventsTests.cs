@@ -33,6 +33,7 @@ public class WolverineCloudEventsTests
         properties["data"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/orderShipped");
         properties.AsObject().Select(p => p.Key).ShouldContain("traceparent");
         properties.AsObject().Select(p => p.Key).ShouldContain("tenantid");
+        properties.AsObject().Select(p => p.Key).ShouldContain("tracestate");
     }
 
     [Fact]
