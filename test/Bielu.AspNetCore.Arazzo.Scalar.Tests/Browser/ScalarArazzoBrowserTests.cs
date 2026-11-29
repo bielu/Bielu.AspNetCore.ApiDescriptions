@@ -117,7 +117,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
         // Act
         await diagram.FocusAsync();
         await page.Keyboard.PressAsync("+");
-        var transform = await page.Locator(".bielu-arazzo .ba-diagram-canvas").First.EvaluateAsync<string>("canvas => canvas.style.transform");
+        var transform = await page.Locator(".bielu-arazzo .bielu-graph-canvas-content").First.EvaluateAsync<string>("canvas => canvas.style.transform");
         await page.Keyboard.PressAsync("Tab");
         var focused = await page.EvaluateAsync<string?>("() => document.activeElement?.getAttribute('aria-label')");
 
@@ -237,7 +237,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
         var diagram = dialog.Locator(".ba-diagram");
         await diagram.HoverAsync();
         await page.Mouse.WheelAsync(0, -100);
-        var canvas = dialog.Locator(".ba-diagram-canvas");
+        var canvas = dialog.Locator(".bielu-graph-canvas-content");
         var zoomed = await canvas.EvaluateAsync<string>("canvas => canvas.style.transform");
 
         // Act
@@ -330,7 +330,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
         await diagram.ScrollIntoViewIfNeededAsync();
         await diagram.HoverAsync();
         await page.Mouse.WheelAsync(0, -100);
-        var canvas = workflow.Locator(".ba-overview .ba-diagram-canvas");
+        var canvas = workflow.Locator(".ba-overview .bielu-graph-canvas-content");
         var zoomed = await canvas.EvaluateAsync<string>("canvas => canvas.style.transform");
 
         // Act
