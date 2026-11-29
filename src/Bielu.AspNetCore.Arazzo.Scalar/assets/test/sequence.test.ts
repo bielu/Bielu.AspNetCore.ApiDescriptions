@@ -331,6 +331,21 @@ describe('the sequence diagram', () => {
     expect(natural).toBeGreaterThan(390)
   })
 
+  it('ends each message at an SVG arrowhead marker its arrows point to', () => {
+    // Arrange
+    const participants = [{ id: CLIENT_ID, label: 'Client' }, { id: 'd', label: 'd' }]
+    const sequence = { participants, messages: [{ stepId: 's', from: CLIENT_ID, to: 'd', label: 'GET /x', kind: 'request' as const }], stages: [], parallels: [] }
+
+    // Act
+    wrapper = mount(ArazzoSequenceDiagram, { props: { sequence, stepSectionIds: {} } })
+
+    // Assert: drawn from a component, the marker is still created in the SVG namespace, or browsers ignore it.
+    const marker = wrapper.find('defs marker').element
+    expect(marker.namespaceURI).toBe('http://www.w3.org/2000/svg')
+    expect(marker.querySelector('path')!.namespaceURI).toBe('http://www.w3.org/2000/svg')
+    expect(wrapper.find('.ba-sequence-message line, .ba-sequence-message polyline').attributes('marker-end')).toBe(`url(#${marker.id})`)
+  })
+
   it.each(['Enter', ' '])('opens a step from the full-window sequence with %j: closes the window and focuses the step', async (key) => {
     // Arrange
     const [view] = toWorkflowViews(document, traverseArazzoDocument({ documentId: 'doc', document: document as unknown as Record<string, unknown> }))

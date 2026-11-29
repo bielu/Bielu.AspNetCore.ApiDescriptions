@@ -19,6 +19,7 @@ import {
   truncateLabel,
   type WorkflowLayout,
 } from '../helpers/workflow-graph'
+import ArazzoArrowMarker from './ArazzoArrowMarker.vue'
 
 /**
  * Draws a laid-out workflow graph as SVG, in a GraphCanvas. Colors come from Scalar's theme variables, so the
@@ -316,20 +317,11 @@ const label = computed(
       :width="layout.width"
       :height="layout.height">
       <defs>
-        <marker
+        <ArazzoArrowMarker
           v-for="kind in ['next', 'success', 'failure', 'return', 'expand']"
           :id="`${markerPrefix}-${kind}`"
           :key="kind"
-          markerHeight="8"
-          markerWidth="8"
-          orient="auto-start-reverse"
-          refX="8"
-          refY="4"
-          viewBox="0 0 8 8">
-          <path
-            :class="`ba-diagram-arrow ba-diagram-${kind}`"
-            d="M0,0 L8,4 L0,8 z" />
-        </marker>
+          :pathClass="`ba-diagram-arrow ba-diagram-${kind}`" />
       </defs>
 
       <g

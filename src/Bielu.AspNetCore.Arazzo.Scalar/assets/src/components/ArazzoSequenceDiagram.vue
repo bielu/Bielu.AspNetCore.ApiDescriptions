@@ -8,6 +8,7 @@ import {
   type SequenceMessage,
 } from '../helpers/sequence'
 import { layoutSequence, SELF } from '../helpers/sequence-layout'
+import ArazzoArrowMarker from './ArazzoArrowMarker.vue'
 
 /**
  * The workflow as a sequence diagram: a lane for the client and one per service or broker it talks to, and the
@@ -100,18 +101,9 @@ const isClient = (id: string) => id === CLIENT_ID
       :viewBox="`0 0 ${width} ${height}`"
       width="100%">
       <defs>
-        <marker
+        <ArazzoArrowMarker
           :id="markerId"
-          markerHeight="8"
-          markerWidth="8"
-          orient="auto-start-reverse"
-          refX="8"
-          refY="4"
-          viewBox="0 0 8 8">
-          <path
-            class="ba-sequence-arrow"
-            d="M0,0 L8,4 L0,8 z" />
-        </marker>
+          pathClass="ba-sequence-arrow" />
       </defs>
 
       <!-- Behind the lifelines and messages: each stage's band, titled with its workflow. -->
