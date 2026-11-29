@@ -264,6 +264,37 @@ public class ImpactCommandWorkerTests : IDisposable
     }
 
     [Fact]
+    public void Process_MalformedArazzoDocument_FailsInsteadOfComparingAPartialDocument()
+    {
+        // Arrange: `workflows` must be an array; the reader reports an error but still returns a document.
+        var malformed = Write("malformed.arazzo.json", """
+        {
+            "arazzo": "1.1.0",
+            "info": { "title": "Checkout", "version": "1.0.0" },
+            "sourceDescriptions": [
+                { "name": "shop", "url": "openapi.json", "type": "openapi" },
+                { "name": "events", "url": "asyncapi.json", "type": "asyncapi" }
+            ],
+            "workflows": { "checkout": { "workflowId": "checkout", "steps": [] } }
+        }
+        """);
+        var head = BaseAsyncApi.Replace("\"audit\": { \"address\": \"audit\" }", "\"auditLog\": { \"address\": \"audit\" }");
+
+        // Act
+        var (exitCode, info, _, errors) = Run(head, configure: c =>
+        {
+            c.File = malformed;
+            c.Format = "json";
+        });
+
+        // Assert
+        exitCode.ShouldBe(1);
+        errors.ShouldNotBeEmpty();
+        errors.ShouldAllBe(error => error.StartsWith(malformed));
+        info.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Compare_DefinitionTooDeepToFingerprint_IsListedForReview()
     {
         // Arrange: the same operation on both sides, nested inline deeper than the fingerprint follows.

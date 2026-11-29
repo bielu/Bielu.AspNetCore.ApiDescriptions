@@ -174,7 +174,9 @@ internal sealed class ImpactCommandWorker
         }
 
         var result = ArazzoStringReader.Read(content);
-        if (result.Document is null)
+        // The reader returns a partial document alongside its errors (e.g. `workflows` given as an object): comparing
+        // that would report no affected steps and exit 0, so any reader error fails the command.
+        if (result.Document is null || result.Diagnostics.Errors.Count > 0)
         {
             foreach (var error in result.Diagnostics.Errors)
             {
