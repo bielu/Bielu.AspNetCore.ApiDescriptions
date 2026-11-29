@@ -7,7 +7,7 @@ what to whom follows the code instead of being drawn by hand. Arazzo workflows o
 [dynamic views](#arazzo-workflows-as-dynamic-views).
 
 To draw the model in the Scalar API Reference next to the documents it describes, see
-[LikeC4 for Scalar](npm/scalar-likec4.md) (`Bielu.AspNetCore.LikeC4.Scalar`).
+[LikeC4 in Scalar](likec4-scalar.md) (`Bielu.AspNetCore.LikeC4.Scalar`).
 
 ## Generating a model
 

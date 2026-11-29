@@ -60,7 +60,7 @@ For the Scalar resource of a .NET Aspire AppHost, use
 
 ## Documentation
 
-- [LikeC4 for Scalar](https://apidescriptions.bielu.pl/articles/npm/scalar-likec4.html)
+- [LikeC4 in Scalar](https://apidescriptions.bielu.pl/articles/likec4-scalar.html)
 - [Full documentation](https://apidescriptions.bielu.pl/)
 
 Copyright (c) 2025 Arkadiusz Biel. Released under the [MIT license](https://licenses.nuget.org/MIT).
