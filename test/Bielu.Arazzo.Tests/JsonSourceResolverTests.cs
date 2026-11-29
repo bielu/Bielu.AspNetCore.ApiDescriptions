@@ -229,6 +229,57 @@ public class JsonSourceResolverTests
         new OpenApiJsonSourceResolver().TryResolveOperationPath(OpenApiWithPathItemReferences, pointer, out _).ShouldBe(expected);
     }
 
+    private static readonly JsonNode OpenApiWithOperationsBesideAPathItemReference = JsonNode.Parse("""
+        {
+            "openapi": "3.1.0",
+            "paths": {
+                "/checkout": {
+                    "$ref": "#/components/pathItems/Checkout",
+                    "post": { "operationId": "checkout" },
+                    "additionalOperations": { "LINK": { "operationId": "linkCheckout" } }
+                },
+                "/broken": { "$ref": "#/components/pathItems/Missing", "put": { "operationId": "replace" } }
+            },
+            "components": {
+                "pathItems": {
+                    "Checkout": {
+                        "get": { "operationId": "getCheckout" },
+                        "post": { "operationId": "shadowedCheckout" },
+                        "additionalOperations": { "UNLINK": { "operationId": "unlinkCheckout" } }
+                    }
+                }
+            }
+        }
+        """)!;
+
+    [Theory]
+    [InlineData("checkout", true)]
+    [InlineData("getCheckout", true)]
+    [InlineData("linkCheckout", true)]
+    [InlineData("unlinkCheckout", true)]
+    [InlineData("replace", true)]
+    [InlineData("shadowedCheckout", false)]
+    public void OpenApi_TryResolveOperation_KeepsOperationsBesideAPathItemReference(string operationId, bool expected)
+    {
+        new OpenApiJsonSourceResolver().TryResolveOperation(OpenApiWithOperationsBesideAPathItemReference, operationId, out _).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("/paths/~1checkout/post", "checkout")]
+    [InlineData("/paths/~1checkout/get", "getCheckout")]
+    [InlineData("/paths/~1checkout/additionalOperations/LINK", "linkCheckout")]
+    [InlineData("/paths/~1checkout/additionalOperations/UNLINK", "unlinkCheckout")]
+    [InlineData("/paths/~1broken/put", "replace")]
+    public void OpenApi_TryResolveOperationPath_KeepsOperationsBesideAPathItemReference(string pointer, string operationId)
+    {
+        // Act
+        var resolved = new OpenApiJsonSourceResolver().TryResolveOperationPath(OpenApiWithOperationsBesideAPathItemReference, pointer, out var operation);
+
+        // Assert
+        resolved.ShouldBeTrue();
+        operation!["operationId"]!.GetValue<string>().ShouldBe(operationId);
+    }
+
     [Fact]
     public void Resolvers_MalformedDocuments_ResolveNothingInsteadOfThrowing()
     {
