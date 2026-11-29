@@ -10,7 +10,8 @@ namespace Bielu.Arazzo.SourceResolvers;
 /// </summary>
 /// <remarks>
 /// An <c>operationId</c> is searched for in every operation under <c>paths</c> and <c>webhooks</c>, and in the
-/// callbacks of those operations, following local <c>$ref</c>s of Path Items and callbacks. An <c>operationPath</c>
+/// callbacks of those operations, following local <c>$ref</c>s of Path Items and callbacks. Operations defined beside a
+/// Path Item's <c>$ref</c> count as well as the ones it refers to. An <c>operationPath</c>
 /// resolves when its pointer addresses an Operation Object: an HTTP method of a Path Item under <c>paths</c>,
 /// <c>webhooks</c>, <c>components/pathItems</c> or <c>components/callbacks</c>, such as <c>/paths/~1pets/get</c>,
 /// or one of its OpenAPI 3.2 <c>additionalOperations</c>, and from there into a callback's Path Item
@@ -81,24 +82,35 @@ public sealed class OpenApiJsonSourceResolver : ArazzoSourceResolver<JsonNode>
     /// </summary>
     private static IEnumerable<JsonObject> Operations(JsonNode root, JsonObject pathItem, HashSet<JsonObject> visited)
     {
-        // OpenAPI 3.1 lets a Path Item be a $ref, such as to #/components/pathItems/Pets.
-        if (JsonDocumentPointer.FollowLocalReferences(root, pathItem) is not { } item || !visited.Add(item))
-        {
-            yield break;
-        }
-
+        // A method defined beside the $ref and again in its target is one operation: the first one found wins.
         var operations = new List<JsonObject>();
-        foreach (var (method, candidate) in item)
+        var methods = new HashSet<string>(StringComparer.Ordinal);
+        var additionalMethods = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in PathItemChain(root, pathItem))
         {
-            if (Methods.Contains(method) && candidate is JsonObject operation)
+            if (!visited.Add(item))
             {
-                operations.Add(operation);
+                continue;
             }
-        }
 
-        if (item[AdditionalOperations] is JsonObject additional)
-        {
-            operations.AddRange(additional.Select(pair => pair.Value).OfType<JsonObject>());
+            foreach (var (method, candidate) in item)
+            {
+                if (Methods.Contains(method) && candidate is JsonObject operation && methods.Add(method))
+                {
+                    operations.Add(operation);
+                }
+            }
+
+            if (item[AdditionalOperations] is JsonObject additional)
+            {
+                foreach (var (method, candidate) in additional)
+                {
+                    if (candidate is JsonObject operation && additionalMethods.Add(method))
+                    {
+                        operations.Add(operation);
+                    }
+                }
+            }
         }
 
         foreach (var operation in operations)
@@ -128,6 +140,34 @@ public sealed class OpenApiJsonSourceResolver : ArazzoSourceResolver<JsonNode>
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The objects a Path Item's fields come from: the Path Item itself, then each object its local <c>$ref</c> chain
+    /// leads to, such as <c>#/components/pathItems/Pets</c>. OpenAPI 3.1 allows fields beside a Path Item's
+    /// <c>$ref</c>, so a <c>post</c> next to a <c>$ref</c> that contributes a <c>get</c> leaves both operations in place.
+    /// Where both define the same field the specification leaves the result undefined; the nearer one is used. The
+    /// chain stops at a <c>$ref</c> that points at nothing, outside the document, or back into the chain.
+    /// </summary>
+    private static List<JsonObject> PathItemChain(JsonNode root, JsonObject pathItem)
+    {
+        var chain = new List<JsonObject>();
+        var current = pathItem;
+        while (!chain.Contains(current, ReferenceEqualityComparer.Instance))
+        {
+            chain.Add(current);
+            if (current["$ref"] is not JsonValue reference
+                || !reference.TryGetValue<string>(out var target)
+                || !target.StartsWith("#/", StringComparison.Ordinal)
+                || JsonDocumentPointer.EvaluateObject(root, target[1..]) is not { } next)
+            {
+                break;
+            }
+
+            current = next;
+        }
+
+        return chain;
     }
 
     /// <summary>
@@ -183,21 +223,21 @@ public sealed class OpenApiJsonSourceResolver : ArazzoSourceResolver<JsonNode>
         // Each step goes one Path Item deeper, so the pointer's own length bounds the walk: no cycle can loop it.
         while (true)
         {
-            if (JsonDocumentPointer.FollowLocalReferences(root, pathItem) is not { } item)
-            {
-                return null;
-            }
-
+            var chain = PathItemChain(root, pathItem);
             JsonObject? operation;
             int used;
             if (rest.Length >= 1 && Methods.Contains(rest[0]))
             {
-                operation = item[rest[0]] as JsonObject;
+                var method = rest[0];
+                operation = chain.Select(item => item[method] as JsonObject).FirstOrDefault(found => found is not null);
                 used = 1;
             }
             else if (rest.Length >= 2 && rest[0] == AdditionalOperations)
             {
-                operation = (item[AdditionalOperations] as JsonObject)?[rest[1]] as JsonObject;
+                var method = rest[1];
+                operation = chain
+                    .Select(item => (item[AdditionalOperations] as JsonObject)?[method] as JsonObject)
+                    .FirstOrDefault(found => found is not null);
                 used = 2;
             }
             else

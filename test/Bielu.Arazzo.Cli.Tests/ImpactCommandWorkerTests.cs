@@ -156,6 +156,27 @@ public class ImpactCommandWorkerTests : IDisposable
     }
 
     [Fact]
+    public void Process_PathItemReferenceAddedBesideAnUnchangedOperation_ReportsNothing()
+    {
+        // Arrange: the head adds a $ref contributing a GET next to the POST the step calls, which is unchanged.
+        const string head = """
+            {
+                "openapi": "3.1.0",
+                "paths": { "/orders": { "$ref": "#/components/pathItems/Orders", "post": { "operationId": "createOrder" } } },
+                "components": { "pathItems": { "Orders": { "get": { "operationId": "listOrders" } } } }
+            }
+            """;
+
+        // Act
+        var (exitCode, info, _, errors) = Run(BaseAsyncApi, head);
+
+        // Assert
+        exitCode.ShouldBe(0);
+        errors.ShouldBeEmpty();
+        info.ShouldContain("No changes detected.");
+    }
+
+    [Fact]
     public void Process_SourceNameTheDocumentDoesNotDeclare_FailsInsteadOfComparingNothing()
     {
         // Arrange: "shpo" is a typo for "shop" on both sides.

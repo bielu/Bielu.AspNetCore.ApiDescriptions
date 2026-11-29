@@ -112,6 +112,27 @@ public class ValidateSourceReferencesTests : IDisposable
     }
 
     [Fact]
+    public void Process_OperationBesideAPathItemReference_StillResolves()
+    {
+        // Arrange: a $ref contributes a GET to the Path Item that already holds the POST the step calls.
+        File.WriteAllText(Path.Combine(_tempDir, "openapi.json"), """
+            {
+                "openapi": "3.1.0",
+                "paths": { "/orders": { "$ref": "#/components/pathItems/Orders", "post": { "operationId": "createOrder" } } },
+                "components": { "pathItems": { "Orders": { "get": { "operationId": "listOrders" } } } }
+            }
+            """);
+        var context = Context(c => c.Sources["shop"] = Path.Combine(_tempDir, "openapi.json"));
+
+        // Act
+        var (exitCode, _, errors) = Run(context);
+
+        // Assert
+        exitCode.ShouldBe(0);
+        errors.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Process_ResolveLocalSources_LoadsRelativeFiles()
     {
         // Arrange
