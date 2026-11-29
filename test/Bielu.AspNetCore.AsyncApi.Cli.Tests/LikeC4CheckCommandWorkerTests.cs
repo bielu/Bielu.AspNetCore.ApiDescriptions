@@ -109,6 +109,32 @@ public sealed class LikeC4CheckCommandWorkerTests : IDisposable
     }
 
     [Fact]
+    public void Process_OperationBehindASiblingFileReference_FailsWhenStrict()
+    {
+        // Arrange: Inventory's receive operation is a $ref to a sibling file, so it is never compared with the model,
+        // which lacks the relationship that operation needs.
+        File.WriteAllText(Path.Combine(_directory, "inventory.asyncapi.json"), """
+            {
+              "asyncapi": "3.0.0",
+              "info": { "title": "Inventory", "version": "1" },
+              "channels": { "c": { "address": "orders.created", "messages": { "m": { "name": "OrderCreated" } } } },
+              "operations": { "r": { "$ref": "./operations.json#/r" } }
+            }
+            """);
+        var model = $$"""{ {{Elements}}, "relations": {} }""";
+
+        // Act
+        var lenient = Run(model);
+        var strict = Run(model, context => context.Strict = true);
+
+        // Assert
+        lenient.ShouldBe(0);
+        strict.ShouldBe(1);
+        _warnings.ShouldHaveSingleItem().ShouldContain("operation 'r' was not checked");
+        _errors.ShouldHaveSingleItem().ShouldContain("asyncapi bundle");
+    }
+
+    [Fact]
     public void Process_ModelThatIsNotAnExport_ReportsIt()
     {
         // Act

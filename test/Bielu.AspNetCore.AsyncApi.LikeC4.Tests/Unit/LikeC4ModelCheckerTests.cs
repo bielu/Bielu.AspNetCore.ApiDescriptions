@@ -82,6 +82,59 @@ public class LikeC4ModelCheckerTests
         findings.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{ "$ref": "./operations.json#/receive" }""", "./operations.json#/receive")]
+    [InlineData("""{ "$ref": "#/components/operations/missing" }""", "#/components/operations/missing")]
+    [InlineData("""{ "action": "receive", "channel": { "$ref": "./channels.json#/created" } }""", "./channels.json#/created")]
+    public void Check_OperationBehindAReferenceItCannotFollow_WarnsThatItWasNotChecked(string operation, string reference)
+    {
+        // Arrange
+        var inventory = $$"""
+            {
+              "asyncapi": "3.0.0",
+              "info": { "title": "Inventory", "version": "1" },
+              "channels": { "created": { "address": "orders.created" } },
+              "operations": { "receive": {{operation}} }
+            }
+            """;
+
+        // Act
+        var findings = LikeC4ModelChecker.Check(Model(ServiceElements), [new("orders", Orders), new("inventory", inventory)]);
+
+        // Assert
+        var finding = findings.ShouldHaveSingleItem();
+        finding.Severity.ShouldBe(LikeC4CheckSeverity.Warning);
+        finding.Location.ShouldBe("source inventory");
+        finding.Message.ShouldBe(
+            $"AsyncAPI document 'inventory': operation 'receive' was not checked, because its $ref '{reference}' points at another file or at nothing in the document. Bundle the document into one file (for example with 'asyncapi bundle') and check that.");
+    }
+
+    [Fact]
+    public void Check_Version2ChannelAndOperationBehindSiblingFileReferences_WarnForEach()
+    {
+        // Arrange
+        var orders = """
+            {
+              "asyncapi": "2.6.0",
+              "info": { "title": "Orders", "version": "1" },
+              "channels": {
+                "orders.created": { "subscribe": { "$ref": "./operations.json#/publishCreated" } },
+                "orders.cancelled": { "$ref": "./channels.json#/cancelled" }
+              }
+            }
+            """;
+
+        // Act
+        var findings = LikeC4ModelChecker.Check(Model("""{ "orders": { "metadata": { "asyncapi": "orders" } } }"""), [new("orders", orders)]);
+
+        // Assert
+        findings.Select(finding => finding.Message[..finding.Message.IndexOf(" was not checked", StringComparison.Ordinal)]).ShouldBe(
+        [
+            "AsyncAPI document 'orders': operation 'orders.created/subscribe'",
+            "AsyncAPI document 'orders': channel 'orders.cancelled'",
+        ]);
+    }
+
     [Fact]
     public void Check_ServicesWithoutTheirFlow_ReportsTheMissingRelationship()
     {
