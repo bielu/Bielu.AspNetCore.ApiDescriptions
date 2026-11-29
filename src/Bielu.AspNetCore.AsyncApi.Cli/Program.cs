@@ -535,7 +535,7 @@ static void PrintUsage()
     Console.WriteLine("likec4 check options (check a LikeC4 model against the AsyncAPI documents it describes):");
     Console.WriteLine("  --model <path|url>       The model, as 'likec4 export json' writes it (required)");
     Console.WriteLine("  --source [name=]<path|url> An AsyncAPI document, named as the model's asyncapi metadata names it (required, repeatable)");
-    Console.WriteLine("  --strict                 Treat warnings (documents no element stands for) as errors");
+    Console.WriteLine("  --strict                 Treat warnings (documents no element stands for, references that can't be followed) as errors");
     Console.WriteLine("  --format <text|json>     Output format (default: text)");
     Console.WriteLine();
     Console.WriteLine("  -h, --help               Show this help message");

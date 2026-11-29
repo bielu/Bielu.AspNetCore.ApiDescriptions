@@ -134,6 +134,19 @@ public static class LikeC4ModelChecker
             }
         }
 
+        // What the documents leave unchecked: an operation behind a $ref the reader can't follow drops out of both
+        // directions of the check, so a model missing its relationship would otherwise pass.
+        foreach (var (source, document) in list.Zip(documents))
+        {
+            foreach (var reference in document.UnresolvedReferences)
+            {
+                findings.Add(new LikeC4CheckFinding(
+                    LikeC4CheckSeverity.Warning,
+                    $"AsyncAPI document '{source.Name}': {reference.Item} was not checked, because its $ref '{reference.Reference}' points at another file or at nothing in the document. Bundle the document into one file (for example with 'asyncapi bundle') and check that.",
+                    "source " + source.Name));
+            }
+        }
+
         foreach (var source in list)
         {
             if (!modelled.Contains(Party.Service(source.Name)))
@@ -204,7 +217,8 @@ public static class LikeC4ModelChecker
     }
 
     /// <summary>The channel addresses a document declares, and its operations on channels with a known address.</summary>
-    private static (IReadOnlyCollection<string> Addresses, List<Operation> Operations) Read(AsyncApiLikeC4Source source)
+    private static (IReadOnlyCollection<string> Addresses, List<Operation> Operations, IReadOnlyList<AsyncApiUnresolvedReference> UnresolvedReferences) Read(
+        AsyncApiLikeC4Source source)
     {
         AsyncApiServiceDescription service;
         try
@@ -228,7 +242,7 @@ public static class LikeC4ModelChecker
             }
         }
 
-        return (addresses.Values, operations);
+        return (addresses.Values, operations, service.UnresolvedReferences);
     }
 
     /// <summary>Every sender of a channel to every other service receiving the same messages from it.</summary>

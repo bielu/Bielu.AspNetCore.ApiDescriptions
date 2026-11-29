@@ -6,12 +6,21 @@
 /// <param name="Description">The document's <c>info.description</c>.</param>
 /// <param name="Channels">The channels, in document order.</param>
 /// <param name="Operations">The operations, in document order.</param>
+/// <param name="UnresolvedReferences">
+/// The channels and operations left out because a <c>$ref</c> could not be followed, such as one to a sibling file.
+/// </param>
 internal sealed record AsyncApiServiceDescription(
     string? Title,
     string? Version,
     string? Description,
     IReadOnlyList<AsyncApiChannelDescription> Channels,
-    IReadOnlyList<AsyncApiOperationDescription> Operations);
+    IReadOnlyList<AsyncApiOperationDescription> Operations,
+    IReadOnlyList<AsyncApiUnresolvedReference> UnresolvedReferences);
+
+/// <summary>A channel or operation the reader left out because its <c>$ref</c> could not be followed.</summary>
+/// <param name="Item">What was left out, such as <c>operation 'placeOrder'</c>.</param>
+/// <param name="Reference">The <c>$ref</c> that could not be followed: to another document, or to nothing in this one.</param>
+internal sealed record AsyncApiUnresolvedReference(string Item, string Reference);
 
 /// <summary>A channel of an AsyncAPI document.</summary>
 /// <param name="Key">The channel's key in the document (its address, in AsyncAPI 2.x).</param>

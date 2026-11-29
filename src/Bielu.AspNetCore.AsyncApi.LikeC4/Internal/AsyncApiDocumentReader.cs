@@ -36,15 +36,17 @@ internal static class AsyncApiDocumentReader
 
         var info = root["info"] as JsonObject;
         var servers = ReadServerProtocols(root);
+        var unresolved = new List<AsyncApiUnresolvedReference>();
         var (channels, operations) = IsVersion2(version)
-            ? ReadVersion2(root, servers)
-            : ReadVersion3(root, servers);
+            ? ReadVersion2(root, servers, unresolved)
+            : ReadVersion3(root, servers, unresolved);
         return new AsyncApiServiceDescription(
             Text(info?["title"]),
             Text(info?["version"]),
             Text(info?["description"]),
             channels,
-            operations);
+            operations,
+            unresolved);
     }
 
     /// <summary>Maps every server's name to its protocol.</summary>
@@ -63,13 +65,14 @@ internal static class AsyncApiDocumentReader
     }
 
     private static (List<AsyncApiChannelDescription>, List<AsyncApiOperationDescription>) ReadVersion3(
-        JsonObject root, Dictionary<string, string> servers)
+        JsonObject root, Dictionary<string, string> servers, List<AsyncApiUnresolvedReference> unresolved)
     {
         var channels = new List<AsyncApiChannelDescription>();
         foreach (var (key, node) in root["channels"] as JsonObject ?? [])
         {
             if (Resolve(root, node) is not JsonObject channel)
             {
+                NoteUnresolved(unresolved, $"channel '{key}'", node);
                 continue;
             }
 
@@ -92,10 +95,21 @@ internal static class AsyncApiDocumentReader
         var operations = new List<AsyncApiOperationDescription>();
         foreach (var (key, node) in root["operations"] as JsonObject ?? [])
         {
-            if (Resolve(root, node) is not JsonObject operation
-                || ReadAction(Text(operation["action"])) is not { } action
-                || ChannelKey(Text(operation["channel"]?["$ref"])) is not { } channelKey)
+            if (Resolve(root, node) is not JsonObject operation)
             {
+                NoteUnresolved(unresolved, $"operation '{key}'", node);
+                continue;
+            }
+
+            if (ReadAction(Text(operation["action"])) is not { } action)
+            {
+                continue;
+            }
+
+            if (ChannelKey(Text(operation["channel"]?["$ref"])) is not { } channelKey)
+            {
+                // A channel reference outside #/channels, such as to a sibling file, leaves the operation's channel unknown.
+                NoteUnresolved(unresolved, $"operation '{key}'", operation["channel"]);
                 continue;
             }
 
@@ -127,7 +141,7 @@ internal static class AsyncApiDocumentReader
     /// is what clients publish, so the application receives it, and <c>subscribe</c> is what the application sends.
     /// </summary>
     private static (List<AsyncApiChannelDescription>, List<AsyncApiOperationDescription>) ReadVersion2(
-        JsonObject root, Dictionary<string, string> servers)
+        JsonObject root, Dictionary<string, string> servers, List<AsyncApiUnresolvedReference> unresolved)
     {
         var channels = new List<AsyncApiChannelDescription>();
         var operations = new List<AsyncApiOperationDescription>();
@@ -135,6 +149,7 @@ internal static class AsyncApiDocumentReader
         {
             if (Resolve(root, node) is not JsonObject channel)
             {
+                NoteUnresolved(unresolved, $"channel '{address}'", node);
                 continue;
             }
 
@@ -144,6 +159,7 @@ internal static class AsyncApiDocumentReader
             {
                 if (Resolve(root, channel[field]) is not JsonObject operation)
                 {
+                    NoteUnresolved(unresolved, $"operation '{address}/{field}'", channel[field]);
                     continue;
                 }
 
@@ -240,6 +256,18 @@ internal static class AsyncApiDocumentReader
 
         var rest = reference[prefix.Length..];
         return rest.Contains('/') ? null : Unescape(rest);
+    }
+
+    /// <summary>
+    /// Records <paramref name="item"/> as left out when <paramref name="node"/> is a <c>$ref</c>, which the reader could
+    /// not follow. A node that is missing or is no reference was left out for another reason, so it is not recorded.
+    /// </summary>
+    private static void NoteUnresolved(List<AsyncApiUnresolvedReference> unresolved, string item, JsonNode? node)
+    {
+        if (Text(node?["$ref"]) is { } reference)
+        {
+            unresolved.Add(new AsyncApiUnresolvedReference(item, reference));
+        }
     }
 
     /// <summary>

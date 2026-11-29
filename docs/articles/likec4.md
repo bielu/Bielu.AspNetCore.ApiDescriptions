@@ -237,7 +237,9 @@ A hand-written model of the shop, with what the check finds marked in red:
 
 Either direction of a relationship counts, since C4 models draw both data flow (`orders -> topic`) and dependency
 (`inventory -> topic 'subscribes'`). Relationships with elements that stand for neither, such as databases, are not
-checked. A document no element stands for is a warning, which `--strict` makes an error.
+checked. A document no element stands for is a warning, which `--strict` makes an error. So is a channel or
+operation the checker leaves out because its `$ref` points at another file (or at nothing): bundle such documents
+into one file first, for example with `asyncapi bundle`.
 
 The checker is in the package too, for a test of your own:
 
