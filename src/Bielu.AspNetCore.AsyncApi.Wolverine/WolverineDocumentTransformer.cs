@@ -171,7 +171,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                         && (options.RepliesIncluded || !runtime.RoutingFor(t).Routes.Any()))
             .Distinct()
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
-                .ToList();
+            .ToList();
 
     /// <summary>
     /// What the handlers in <paramref name="chain"/> return as messages. Wolverine publishes each element of a
