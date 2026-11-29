@@ -1,0 +1,44 @@
+/*
+ * The styles of GraphCanvas.vue, imported once by each plugin's style.css:
+ *
+ *   @import "@bielu/scalar-graph/canvas.css";
+ *
+ * Plain CSS, so it needs no Tailwind theme. The classes carry a `bielu-graph-` prefix of their own, since the canvas
+ * renders inside either plugin's root; the plugin adds its own class to the canvas for anything else (its border,
+ * its height).
+ */
+.bielu-graph-canvas {
+  display: flex;
+  /* Centred while it fits; a drawing wider than the box (held at `minScale`) starts at its left edge, to be panned. */
+  justify-content: center;
+  justify-content: safe center;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.bielu-graph-canvas-dragging {
+  cursor: grabbing;
+}
+.bielu-graph-canvas-content {
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.bielu-graph-canvas-content > svg {
+  display: block;
+  /* Sized by the canvas (its scale is kept when the drawing changes). */
+  max-width: none;
+  overflow: visible;
+}
+/* `fill`: the drawing is centred in the box. */
+.bielu-graph-canvas-fill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+/* Taller than the box at a readable size: start from the top, the reader pans down. */
+.bielu-graph-canvas-fill.bielu-graph-canvas-top {
+  align-items: flex-start;
+}

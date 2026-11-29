@@ -8,6 +8,7 @@
  */
 @import "@bielu/scalar-core/tailwind.css";
 @import "@bielu/scalar-core/document.css";
+@import "@bielu/scalar-graph/canvas.css";
 
 @import "./styles/document.css";
 @import "./styles/diagram.css";

@@ -1,4 +1,4 @@
-/* What the Data flow dialog shows, the info icon on the arrows that open it, and the expanded overview's diagram. */
+/* What the Data flow dialog shows, and the info icon on the arrows that open it. */
 .bielu-arazzo .ba-flow-route {
   @apply mt-1 mx-0 mb-3;
 }
@@ -39,12 +39,4 @@
 .bielu-arazzo .ba-diagram-edge-label.ba-diagram-link:hover text,
 .bielu-arazzo .ba-diagram-edge-label:focus-visible text {
   @apply fill-c-accent;
-}
-.bielu-arazzo .ba-diagram-canvas-fit {
-  @apply flex items-center justify-center w-full;
-  height: 100%;
-}
-/* Taller than the window at a readable size: start from the top, the reader pans down. */
-.bielu-arazzo .ba-diagram-canvas-fit.ba-diagram-canvas-top {
-  @apply items-start;
 }

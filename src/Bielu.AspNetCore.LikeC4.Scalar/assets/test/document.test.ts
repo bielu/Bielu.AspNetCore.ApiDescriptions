@@ -171,18 +171,45 @@ describe('LikeC4Document', () => {
     expect(view.find('[data-node-id="shop.orders.api"] .bl-node-title').text()).toBe('Orders API')
   })
 
-  it('switches a view between fitted and actual size', async () => {
-    // Arrange
-    const view = await render(handwritten)
-    const button = view.find('.bl-canvas-toolbar button')
-
+  it('draws each view in a canvas to pan and zoom, with its reset and export buttons', async () => {
     // Act
-    await button.trigger('click')
+    const view = await render(handwritten)
 
     // Assert
-    expect(view.find('.bl-canvas').classes()).not.toContain('bl-canvas-fitted')
-    expect(button.text()).toBe('Fit to width')
-    expect(button.attributes('aria-pressed')).toBe('true')
+    const canvas = view.find('section.bl-view .bl-canvas')
+    expect(canvas.classes()).toContain('bielu-graph-canvas')
+    expect(canvas.attributes('aria-label')).toMatch(/^.+\. Arrow keys pan, plus and minus zoom, 0 resets\.$/)
+    expect(canvas.find('svg.bl-diagram').exists()).toBe(true)
+    expect(view.find('section.bl-view .bl-canvas-toolbar').findAll('button').map((button) => button.text())).toEqual([
+      'Reset view',
+      'SVG',
+      'PNG',
+    ])
+  })
+
+  it('downloads a view as a standalone SVG, keeping its own coordinates', async () => {
+    // Arrange
+    const view = await render(handwritten)
+    const section = view.find('section.bl-view')
+    const blobs: Blob[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob)
+      return 'blob:view'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    // Act
+    await section.findAll('.bl-canvas-toolbar button')[1].trigger('click')
+
+    // Assert
+    expect(blobs).toHaveLength(1)
+    expect(blobs[0].type).toBe('image/svg+xml')
+    const svg = await blobs[0].text()
+    const viewBox = section.find('svg.bl-diagram').attributes('viewBox')
+    expect(svg).toContain(`viewBox="${viewBox}"`)
+    expect(svg).not.toContain('class=')
+    expect(section.find('.bl-canvas-toolbar [aria-live]').text()).toBe('SVG downloaded')
+    vi.restoreAllMocks()
   })
 
   it('says how to export a model that is not laid out', async () => {
