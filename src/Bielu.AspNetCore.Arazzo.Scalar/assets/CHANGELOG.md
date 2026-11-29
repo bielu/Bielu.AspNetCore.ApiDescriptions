@@ -1,5 +1,23 @@
 # @bielu/scalar-arazzo
 
+## 1.3.1
+
+### Patch Changes
+
+- [#381](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/381) [`4250bf9`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/4250bf90847f6d92642550683f439ac1b1335f98) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: the workflow and sequence diagrams draw their arrowheads from one component. No visible change.
+
+- [#356](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/356) [`da17d5f`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/da17d5fed0c00a002d62445bde9fa1926131203e) Thanks [@bielu](https://github.com/bielu)! - A source description now finds its document when Scalar loaded that document from a different URL than the one the source names, as long as the document's `$self` (OpenAPI 3.2's canonical URI) is that URL. Behind a proxy or service discovery, for example Scalar in .NET Aspire loading `https://authservice/openapi/v1.json` while the Arazzo source names `https://localhost:7430/openapi/v1.json`, the source showed "Not loaded" and its steps did not resolve. A relative `$self` is resolved against where the document was loaded from.
+
+- [#378](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/378) [`bdbd5d8`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/bdbd5d8bd513b9fdcde2de88ed0cb54c493a2363) Thanks [@bielu](https://github.com/bielu)! - The workflow overview and LikeC4's views are drawn in one shared canvas, from the private `@bielu/scalar-graph` package. The Arazzo overview looks and behaves as before. LikeC4's views can now be panned (drag, arrow keys) and zoomed (wheel, `+`/`-`), and reset with a double-click, `0` or a **Reset view** button, which replaces the **Actual size** toggle; a view still shrinks to the page's width, never below 70 %. Each view can be downloaded as SVG or PNG.
+
+- [#373](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/373) [`cd90e6d`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/cd90e6d46f74216bd6593d527270901a0819b4d4) Thanks [@bielu](https://github.com/bielu)! - The Arazzo and LikeC4 Scalar plugins now draw edge paths and arrowheads, fit text, pan and zoom, and export diagrams with one shared implementation, the private `@bielu/scalar-graph` package, instead of a copy each. No change to what the plugins render.
+
+- [#379](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/379) [`214a84c`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/214a84c58de7b4efeaab78dfe7d4c6898886aee6) Thanks [@bielu](https://github.com/bielu)! - Both plugins' sequence views now lay out to one model, `SequenceLayout` from the private `@bielu/scalar-graph` package: Arazzo's layout moves out of its view into a unit-tested `layoutSequence`, and LikeC4's `sequenceDiagram` returns the same shape. Both views draw exactly what they drew before.
+
+- [#371](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/371) [`e74dd36`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/e74dd36ef32e63291e125800ded337d8671f2103) Thanks [@bielu](https://github.com/bielu)! - The Arazzo and LikeC4 Scalar plugins now share their build setup, document-type plugin factory and Markdown rendering through the private `@bielu/scalar-core` package instead of keeping a copy each. Each package builds its three bundles from one `vite.config.ts` (`vite build --mode module` / `--mode library`). No change to what the plugins render or export.
+
+- [#374](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/374) [`6639a96`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/6639a96a2e96dcd58eef5cfb7ac21f91d69833ac) Thanks [@bielu](https://github.com/bielu)! - The Arazzo and LikeC4 Scalar plugins now take their shared document layout (page width and padding, title, kicker, muted text, Markdown, section headings) from one stylesheet in the private `@bielu/scalar-core` package, as Tailwind utilities each plugin applies in its own selectors. The compiled styles are the same.
+
 ## 1.3.0
 
 ### Minor Changes
