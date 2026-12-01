@@ -1,0 +1,97 @@
+# OpenRPC
+
+[OpenRPC](https://spec.open-rpc.org/) describes [JSON-RPC 2.0](https://www.jsonrpc.org/specification) APIs, as
+OpenAPI describes HTTP APIs. `Bielu.AspNetCore.OpenRpc` generates an OpenRPC document from the class a JSON-RPC server
+exposes, serves it, writes it at build time, and returns it from `rpc.discover`.
+
+```sh
+dotnet add package Bielu.AspNetCore.OpenRpc
+```
+
+```csharp
+builder.Services.AddOpenRpc(options => options
+    .WithInfo("Calculator", "1.0.0")
+    .AddServer("ws://localhost:5000/rpc")
+    .AddMethods<Calculator>());
+
+var app = builder.Build();
+app.MapOpenRpc(); // /openrpc/v1.json
+```
+
+The packages underneath can also be used on their own, with no ASP.NET Core:
+
+| Package | Use |
+| --- | --- |
+| `Bielu.OpenRpc.NET` | Object model, JSON and YAML writers, `OpenRpcValidator` |
+| `Bielu.OpenRpc.NET.Readers` | Reads OpenRPC documents from JSON or YAML, with diagnostics |
+
+## Describing a target class
+
+`AddMethods<T>()` describes every public instance method of `T`, which is how JSON-RPC libraries such as StreamJsonRpc
+expose a target object:
+
+| C# | OpenRPC |
+| --- | --- |
+| method name, or `[OpenRpcMethod("name")]` | `name` (pass a `nameTransform` to `AddMethods` to camelCase names) |
+| parameters, except a `CancellationToken` | `params`, in order |
+| a parameter with a default value, or one that may be `null` | `required` left out, unless a required parameter follows it |
+| return type, with `Task<T>`/`ValueTask<T>` unwrapped | `result` |
+| `void`, `Task`, `ValueTask` | `result` with a `null` schema; with `[OpenRpcMethod(IsNotification = true)]`, no `result` |
+| `[OpenRpcError(code, message)]` on the method or class | `errors` (the method's own code wins) |
+| `[EndpointSummary]`, `[EndpointDescription]` or `[Description]` | `summary`, `description` |
+| `[Tags]` on the method or class | `tags` |
+| `[Obsolete]` | `deprecated: true` |
+| `[ExcludeFromDescription]`, static methods, property accessors, `Dispose` | left out |
+
+The attributes are ASP.NET Core's own endpoint metadata attributes, except `[OpenRpcMethod]` and `[OpenRpcError]`.
+
+Methods described another way can be added with `AddMethod(new OpenRpcMethod { ... })`, or a source of them with
+`AddMethodProvider(...)`. Methods appear in the order they were added.
+
+## Schemas
+
+Parameter and result schemas are generated with `System.Text.Json`'s `JsonSchemaExporter`, using
+`OpenRpcOptions.SerializerOptions`. Set it to the options your JSON-RPC server serializes with, so the schemas match
+what it sends. Without it, the web defaults are used (camelCase names, numbers as numbers).
+
+Every object type gets a component in `components/schemas` and is referenced from where it is used, so a type is
+described once and types that contain themselves work. A collection is written inline, unless a type reaches itself
+through it (`Pet.Children` being a `List<Pet>`), in which case it gets a component too. Generic types get readable
+names: `Page<Pet>` is `PageOfPet`.
+
+Under Native AOT, set `SerializerOptions` to options whose `TypeInfoResolver` is a source-generated context covering
+every parameter and result type.
+
+## Serving and build-time generation
+
+`MapOpenRpc()` serves every registered document at `/openrpc/{documentName}.json`. A pattern ending in `.yaml` serves
+YAML instead, though the specification only describes JSON. Responses carry an `ETag` and answer `If-None-Match`
+with `304 Not Modified`. A document that breaks the specification, such as two methods with the same name, is answered
+with a `500` problem response, and `IOpenRpcDocumentProvider.GetOpenRpcDocumentAsync()` throws an
+`OpenRpcDocumentValidationException` listing every error.
+
+`dotnet getdocument` writes each document next to the app's OpenAPI, AsyncAPI and Arazzo documents (see
+[build-time generation](build-time-generation.md)). `BuildTimeDocumentName` changes its file name. The API catalog and
+the MCP server list OpenRPC documents with the rest.
+
+## rpc.discover
+
+The specification asks a JSON-RPC server to return its OpenRPC document from a method named `rpc.discover`.
+`GetOpenRpcDiscoveryDocumentAsync()` returns the same document `MapOpenRpc()` serves:
+
+```csharp
+public sealed class Calculator(IServiceProvider services)
+{
+    [OpenRpcMethod("rpc.discover")]
+    public Task<JsonNode> DiscoverAsync(CancellationToken cancellationToken) =>
+        services.GetOpenRpcDiscoveryDocumentAsync(cancellationToken: cancellationToken);
+
+    public int Add(int a, int b) => a + b;
+}
+```
+
+## Transformers
+
+`AddDocumentTransformer(...)` changes the document on its object model before it is validated.
+`AddSerializedDocumentTransformer(...)` rewrites the serialized text, after validation, and applies to the endpoint,
+build-time output and `rpc.discover` alike.
