@@ -98,7 +98,8 @@
           "files": [
             "src/Bielu.OpenRpc/**/*.csproj",
             "src/Bielu.OpenRpc.Readers/**/*.csproj",
-            "src/Bielu.AspNetCore.OpenRpc/**/*.csproj"
+            "src/Bielu.AspNetCore.OpenRpc/**/*.csproj",
+            "src/Bielu.AspNetCore.OpenRpc.StreamJsonRpc/**/*.csproj"
           ],
           "exclude": [
             "**/bin/**",

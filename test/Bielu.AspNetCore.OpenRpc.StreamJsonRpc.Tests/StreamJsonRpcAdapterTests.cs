@@ -1,0 +1,218 @@
+﻿using System.Text.Json.Nodes;
+using Bielu.AspNetCore.OpenRpc.Attributes;
+using Bielu.AspNetCore.OpenRpc.Extensions;
+using Bielu.AspNetCore.OpenRpc.Services;
+using Bielu.OpenRpc.Models;
+using Bielu.OpenRpc.Validation;
+using Microsoft.Extensions.DependencyInjection;
+using Nerdbank.Streams;
+using Newtonsoft.Json.Linq;
+using Shouldly;
+using StreamJsonRpc;
+using Xunit;
+
+namespace Bielu.AspNetCore.OpenRpc.StreamJsonRpc.Tests;
+
+public class StreamJsonRpcAdapterTests
+{
+    private static readonly JsonRpcTargetOptions CamelCase = new()
+    {
+        MethodNameTransform = CommonMethodNameTransforms.CamelCase,
+        ParameterNameTransform = CommonMethodNameTransforms.CamelCase,
+    };
+
+    private static ServiceProvider CreateServices(JsonRpcTargetOptions? targetOptions)
+    {
+        var services = new ServiceCollection();
+        services.AddOpenRpc(options => options
+            .WithInfo("Calculator", "1.0.0")
+            .AddStreamJsonRpcTarget<Calculator>(targetOptions));
+        return services.BuildServiceProvider();
+    }
+
+    private static async Task<OpenRpcDocument> DescribeAsync(JsonRpcTargetOptions? targetOptions)
+    {
+        await using var services = CreateServices(targetOptions);
+        return await services.GetRequiredKeyedService<IOpenRpcDocumentProvider>("v1").GetOpenRpcDocumentAsync();
+    }
+
+    private static Dictionary<string, OpenRpcMethod> ByName(OpenRpcDocument document) =>
+        document.Methods.ToDictionary(m => m.Value!.Name, m => m.Value!);
+
+    /// <summary>Connects a client to a server exposing <see cref="Calculator"/> as <paramref name="targetOptions"/> say.</summary>
+    private static (JsonRpc Client, JsonRpc Server) Connect(
+        IServiceProvider services, JsonRpcTargetOptions? targetOptions, Func<IJsonRpcMessageFormatter>? formatter = null)
+    {
+        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
+        var server = new JsonRpc(new HeaderDelimitedMessageHandler(serverStream, formatter?.Invoke() ?? new JsonMessageFormatter()));
+        server.AddLocalRpcTarget(new Calculator(), targetOptions ?? new JsonRpcTargetOptions());
+        server.AddOpenRpcDiscovery(services);
+        server.StartListening();
+        var client = new JsonRpc(new HeaderDelimitedMessageHandler(clientStream, formatter?.Invoke() ?? new JsonMessageFormatter()));
+        client.StartListening();
+        return (client, server);
+    }
+
+    [Fact]
+    public async Task AddStreamJsonRpcTarget_DescribesStreamJsonRpcNames()
+    {
+        // Act
+        var document = await DescribeAsync(null);
+
+        // Assert
+        ByName(document).Keys.ShouldBe(["Add", "math.multiply", "Find", "Search"]);
+        OpenRpcValidator.Validate(document).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AddStreamJsonRpcTarget_AppliesTargetOptionTransforms()
+    {
+        // Act
+        var methods = ByName(await DescribeAsync(CamelCase));
+
+        // Assert
+        methods.Keys.ShouldBe(["add", "math.multiply", "find", "search"]);
+        methods["add"].Params.Select(p => p.Value!.Name).ShouldBe(["leftOperand", "rightOperand"]);
+    }
+
+    [Fact]
+    public async Task AddStreamJsonRpcTarget_SingleObjectParameter_DescribesItsPropertiesByName()
+    {
+        // Act
+        var search = ByName(await DescribeAsync(null))["Search"];
+
+        // Assert
+        search.ParamStructure.ShouldBe(OpenRpcParamStructure.ByName);
+        search.Params.Select(p => (p.Value!.Name, p.Value.Required)).ShouldBe([("text", (bool?)true), ("limit", null)]);
+    }
+
+    [Fact]
+    public async Task AddStreamJsonRpcTarget_NamedArgumentsOnly_IsByName()
+    {
+        // Act
+        var find = ByName(await DescribeAsync(null))["Find"];
+
+        // Assert
+        // 'filter' may be null, but StreamJsonRpc still requires it, as it has no default value.
+        find.ParamStructure.ShouldBe(OpenRpcParamStructure.ByName);
+        find.Params.Select(p => (p.Value!.Name, p.Value.Required)).ShouldBe([("filter", (bool?)true), ("query", true), ("page", null)]);
+    }
+
+    [Fact]
+    public async Task AddStreamJsonRpcTarget_TargetOptionsApplyToEveryMethod()
+    {
+        // Act
+        var methods = ByName(await DescribeAsync(new JsonRpcTargetOptions { ClientRequiresNamedArguments = true }));
+
+        // Assert
+        methods.Values.ShouldAllBe(m => m.ParamStructure == OpenRpcParamStructure.ByName);
+    }
+
+    [Fact]
+    public async Task DescribedNames_AreTheNamesStreamJsonRpcDispatches()
+    {
+        // Arrange
+        await using var services = CreateServices(CamelCase);
+        var (client, server) = Connect(services, CamelCase);
+        using var _ = client;
+        using var __ = server;
+
+        // Act
+        var sum = await client.InvokeAsync<int>("add", 2, 3);
+        var product = await client.InvokeAsync<int>("math.multiply", 2, 3);
+        var found = await client.InvokeWithParameterObjectAsync<string>("find", new { filter = "cats", query = "pets" });
+        var searched = await client.InvokeWithParameterObjectAsync<int>("search", new { text = "pets", limit = 7 });
+
+        // Assert
+        sum.ShouldBe(5);
+        product.ShouldBe(6);
+        found.ShouldBe("pets:cats:1");
+        await Should.ThrowAsync<RemoteMethodNotFoundException>(() => client.InvokeWithParameterObjectAsync<string>("find", new { query = "pets" }));
+        searched.ShouldBe(7);
+        await Should.ThrowAsync<RemoteMethodNotFoundException>(() => client.InvokeAsync<int>("hidden"));
+    }
+
+    [Fact]
+    public async Task AddOpenRpcDiscovery_ReturnsTheServedDocument_WithNewtonsoftFormatter()
+    {
+        // Arrange
+        await using var services = CreateServices(null);
+        var (client, server) = Connect(services, null);
+        using var _ = client;
+        using var __ = server;
+        var expected = await services.GetOpenRpcDiscoveryDocumentAsync();
+
+        // Act
+        var discovered = await client.InvokeAsync<JToken>(OpenRpcDiscoveryExtensions.DiscoverMethodName);
+
+        // Assert
+        JsonNode.DeepEquals(JsonNode.Parse(discovered.ToString()), expected).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AddOpenRpcDiscovery_ReturnsTheServedDocument_WithSystemTextJsonFormatter()
+    {
+        // Arrange
+        await using var services = CreateServices(null);
+        var (client, server) = Connect(services, null, () => new SystemTextJsonFormatter());
+        using var _ = client;
+        using var __ = server;
+        var expected = await services.GetOpenRpcDiscoveryDocumentAsync();
+
+        // Act
+        var discovered = await client.InvokeAsync<JsonNode>(OpenRpcDiscoveryExtensions.DiscoverMethodName);
+
+        // Assert
+        JsonNode.DeepEquals(discovered, expected).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ToPlainObject_KeepsEveryJsonValueKind()
+    {
+        // Arrange
+        var node = JsonNode.Parse("""{ "a": [1, 1.5, "s", true, false, null], "o": {} }""");
+
+        // Act
+        var plain = (Dictionary<string, object?>)OpenRpcDiscoveryJsonRpcExtensions.ToPlainObject(node)!;
+
+        // Assert
+        ((List<object?>)plain["a"]!).ShouldBe([1L, 1.5, "s", true, false, null]);
+        ((Dictionary<string, object?>)plain["o"]!).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Extensions_ThrowForInvalidArguments()
+    {
+        using var jsonRpc = new JsonRpc(FullDuplexStream.CreatePair().Item1);
+        var services = new ServiceCollection().BuildServiceProvider();
+        Should.Throw<ArgumentNullException>(() => ((OpenRpcOptions)null!).AddStreamJsonRpcTarget<Calculator>());
+        Should.Throw<ArgumentNullException>(() => ((JsonRpc)null!).AddOpenRpcDiscovery(services));
+        Should.Throw<ArgumentNullException>(() => jsonRpc.AddOpenRpcDiscovery(null!));
+        Should.Throw<ArgumentException>(() => jsonRpc.AddOpenRpcDiscovery(services, " "));
+    }
+
+    public sealed record SearchRequest
+    {
+        public required string Text { get; init; }
+
+        public int Limit { get; init; } = 10;
+    }
+
+    public sealed class Calculator
+    {
+        public int Add(int leftOperand, int rightOperand) => leftOperand + rightOperand;
+
+        [JsonRpcMethod("math.multiply")]
+        public int Multiply(int a, int b) => a * b;
+
+        [JsonRpcMethod(ClientRequiresNamedArguments = true)]
+        public string Find(string? filter, string query, int page = 1) => $"{query}:{filter}:{page}";
+
+        [JsonRpcMethod(UseSingleObjectParameterDeserialization = true)]
+        [OpenRpcError(400, "Bad search.")]
+        public int Search(SearchRequest request) => request.Limit;
+
+        [JsonRpcIgnore]
+        public int Hidden() => 0;
+    }
+}

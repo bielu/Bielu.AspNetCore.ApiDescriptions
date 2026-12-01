@@ -31,6 +31,9 @@ public sealed class OpenRpcSchemaRegistry
         _serializerOptions = serializerOptions;
     }
 
+    /// <summary>The options schemas are generated with, which also give the JSON contract of a type.</summary>
+    internal JsonSerializerOptions SerializerOptions => _serializerOptions;
+
     /// <summary>The schemas registered so far, keyed by component name.</summary>
     internal IDictionary<string, JsonNode?> Components => _components;
 

@@ -87,7 +87,7 @@ public class ReflectionOpenRpcMethodProviderTests
     public async Task GetMethodsAsync_NullableParamWithoutDefault_IsRequired()
     {
         // Arrange
-        var provider = new ReflectionOpenRpcMethodProvider(typeof(Nullables), null);
+        var provider = new ReflectionOpenRpcMethodProvider(typeof(Nullables), (Func<string, string>?)null);
         var context = new OpenRpcMethodProviderContext
         {
             DocumentName = "v1",
@@ -136,7 +136,7 @@ public class ReflectionOpenRpcMethodProviderTests
     [Fact]
     public async Task GetMethodsAsync_ThrowsForNullContext()
     {
-        var provider = new ReflectionOpenRpcMethodProvider(typeof(Calculator), null);
+        var provider = new ReflectionOpenRpcMethodProvider(typeof(Calculator), (Func<string, string>?)null);
         await Should.ThrowAsync<ArgumentNullException>(() => provider.GetMethodsAsync(null!, CancellationToken.None));
     }
 
@@ -144,7 +144,7 @@ public class ReflectionOpenRpcMethodProviderTests
     public async Task GetMethodsAsync_ClassWithoutTagsOrErrors_LeavesThemOut()
     {
         // Arrange
-        var provider = new ReflectionOpenRpcMethodProvider(typeof(Plain), null);
+        var provider = new ReflectionOpenRpcMethodProvider(typeof(Plain), (Func<string, string>?)null);
         var context = new OpenRpcMethodProviderContext
         {
             DocumentName = "v1",
