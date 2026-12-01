@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <IsAotCompatible>true</IsAotCompatible>
+        <PackageId>Bielu.OpenRpc.NET.Readers</PackageId>
+        <AssemblyName>Bielu.OpenRpc.Readers</AssemblyName>
+        <RootNamespace>Bielu.OpenRpc.Readers</RootNamespace>
+        <Description>JSON and YAML readers for the OpenRPC Specification, producing Bielu.OpenRpc.NET documents with diagnostics.</Description>
+        <PackageTags>openrpc;json-rpc;jsonrpc;yaml;json;parser;api-description</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Bielu.OpenRpc\Bielu.OpenRpc.csproj" />
+        <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Bielu.OpenRpc.Tests" />
+    </ItemGroup>
+
+</Project>

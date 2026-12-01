@@ -158,7 +158,7 @@ Run the app and open `/asyncapi/v1.json` for the document or `/scalar` for the U
 | AsyncAPI | 3.1.0 (default), 2.6.0 | `Bielu.AspNetCore.AsyncApi`; read by the CLI and `Bielu.AspNetCore.AsyncApi.Merger` |
 | Arazzo | 1.0.x, 1.1.x (1.1.0 by default) | `Bielu.AspNetCore.Arazzo`; read by `Bielu.Arazzo.NET.Readers` and `Bielu.Arazzo.Cli` |
 | Overlay | 1.0.x, 1.1.x | applied by `Bielu.Overlay.NET`; read by `Bielu.Overlay.NET.Readers` and `Bielu.Overlay.Cli` |
-| OpenRPC | 1.0.x to 1.4.x | modeled, written and validated by `Bielu.OpenRpc.NET` |
+| OpenRPC | 1.0.x to 1.4.x | modeled, written and validated by `Bielu.OpenRpc.NET`; read by `Bielu.OpenRpc.NET.Readers` |
 | API Catalog | RFC 9727, as an RFC 9264 Linkset | `Bielu.AspNetCore.ApiCatalog` |
 | CloudEvents | 1.0 (binary and structured mode) | `Bielu.AspNetCore.AsyncApi.CloudEvents`, as AsyncAPI message headers or payload |
 | Apache Avro | 1.9.0 declared (`schemaFormat`), configurable | `Bielu.AspNetCore.AsyncApi.Avro`, as AsyncAPI message payloads |
@@ -210,6 +210,7 @@ All NuGet packages share one version, so their badges move together.
 | [`Bielu.Overlay.NET`](https://www.nuget.org/packages/Bielu.Overlay.NET/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.Overlay.NET?label=)](https://www.nuget.org/packages/Bielu.Overlay.NET/) | Framework-free Overlay 1.0/1.1 object model, validator and apply engine for any JSON/YAML description |
 | [`Bielu.Overlay.NET.Readers`](https://www.nuget.org/packages/Bielu.Overlay.NET.Readers/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.Overlay.NET.Readers?label=)](https://www.nuget.org/packages/Bielu.Overlay.NET.Readers/) | JSON and YAML readers for Overlay documents |
 | [`Bielu.OpenRpc.NET`](https://www.nuget.org/packages/Bielu.OpenRpc.NET/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.OpenRpc.NET?label=)](https://www.nuget.org/packages/Bielu.OpenRpc.NET/) | Framework-free OpenRPC 1.x object model, writers and validator for JSON-RPC 2.0 API descriptions |
+| [`Bielu.OpenRpc.NET.Readers`](https://www.nuget.org/packages/Bielu.OpenRpc.NET.Readers/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.OpenRpc.NET.Readers?label=)](https://www.nuget.org/packages/Bielu.OpenRpc.NET.Readers/) | JSON and YAML readers for OpenRPC documents |
 | [`Bielu.AspNetCore.ApiCatalog`](https://www.nuget.org/packages/Bielu.AspNetCore.ApiCatalog/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.AspNetCore.ApiCatalog?label=)](https://www.nuget.org/packages/Bielu.AspNetCore.ApiCatalog/) | RFC 9727 API catalog endpoint (`MapApiCatalog`) |
 
 ### Scalar plugins
