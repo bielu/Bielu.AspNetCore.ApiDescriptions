@@ -65,6 +65,7 @@ The solution is `src/Bielu.AspNetCore.AsyncApi.slnx`. Source lives under `src/`,
 | `src/examples/StreetlightsAPI` | Minimal single-service example (best starting point) |
 | `src/examples/SignalRChat` | SignalR example with the interactive Scalar console |
 | `src/examples/GrpcGreeter` | gRPC example with the interactive Scalar console (gRPC-Web) |
+| `src/examples/JsonRpcCalculator` | StreamJsonRpc server on a WebSocket with an OpenRPC document: `MapOpenRpc()`, `rpc.discover`, API catalog. Its end-to-end tests are in `Bielu.AspNetCore.OpenRpc.StreamJsonRpc.Tests` |
 | `src/examples/aspire` | Distributed .NET Aspire microservices demo |
 | `src/examples/OverlayDemo` | Applies an OpenAPI Overlay to an AsyncAPI document and to an Arazzo one, showing map-keyed vs array-keyed targeting (console) |
 | `src/examples/ArazzoScalar` | Arazzo workflows rendered in the Scalar API Reference next to the OpenAPI and AsyncAPI documents their steps call (`Bielu.AspNetCore.Arazzo.Scalar`) |

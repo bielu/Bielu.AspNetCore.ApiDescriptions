@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="xunit" />
@@ -23,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bielu.AspNetCore.OpenRpc.StreamJsonRpc\Bielu.AspNetCore.OpenRpc.StreamJsonRpc.csproj" />
+    <ProjectReference Include="..\..\src\Bielu.OpenRpc.Readers\Bielu.OpenRpc.Readers.csproj" />
+    <ProjectReference Include="..\..\src\examples\JsonRpcCalculator\JsonRpcCalculator.csproj" />
   </ItemGroup>
 
   <ItemGroup>
