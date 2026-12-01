@@ -48,6 +48,8 @@
   href: likec4.md
 - name: LikeC4 in Scalar
   href: likec4-scalar.md
+- name: OpenRPC
+  href: openrpc.md
 - name: xRegistry
   href: xregistry.md
 - name: MCP Server (experimental)
