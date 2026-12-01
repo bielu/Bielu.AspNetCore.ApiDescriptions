@@ -55,12 +55,13 @@ The solution is `src/Bielu.AspNetCore.AsyncApi.slnx`. Source lives under `src/`,
 | `Bielu.AspNetCore.LikeC4.Scalar` (+ `.Aspire`) | LikeC4 document type for Scalar (`@bielu/scalar-likec4` bundle): `AddLikeC4Document`/`WithLikeC4`/`MapScalarLikeC4Assets`. Draws the views of the model `likec4 export json` writes, which the app serves as a static file; the plugin has no options. `.Aspire` loads the CDN-pinned `dist/scalar-plugin.mjs` into a Scalar.Aspire resource (`WithLikeC4`) and adds model sources (`AddLikeC4Document`) |
 | `Bielu.AspNetCore.ApiDescriptions` | Build-time generation shared by every document family: the single `IDocumentProvider` `dotnet getdocument` queries, composition with `Microsoft.AspNetCore.OpenApi`, and file-name settlement. Packages plug in a public `IBuildTimeDocumentSource` via `AddBuildTimeDocumentSource<T>()`; AsyncAPI is one such source |
 | `Bielu.Spec.Shared` | Document-parsing primitives shared by the spec libraries (YAML→`JsonNode` conversion), so the subtle plain-scalar type inference exists exactly once |
-| `Bielu.Cli.Shared` | Shared console-CLI infrastructure (logging, argument parsing, file globbing, validate/diff report formatting) used by `dotnet-asyncapi`, `dotnet-arazzo`, and `dotnet-overlay` |
+| `Bielu.Cli.Shared` | Shared console-CLI infrastructure (logging, argument parsing, file globbing, validate/diff report formatting) used by `dotnet-asyncapi`, `dotnet-arazzo`, `dotnet-openrpc`, and `dotnet-overlay` |
 | `Bielu.AspNetCore.ApiCatalog` | Serves an RFC 9727 API catalog at `/.well-known/api-catalog`: a Linkset of every API description the app serves (AsyncAPI, OpenAPI, Arazzo), found from the app's own endpoints |
 | `Bielu.AspNetCore.XRegistry` | Serves the messages and payload schemas of the app's AsyncAPI documents as a read-only CNCF xRegistry (1.0-rc4) |
 | `Bielu.AspNetCore.ApiDescriptions.Mcp` | Experimental. Exposes the app's API descriptions to AI agents through a Model Context Protocol server: documents as resources, read-only lookup tools |
 | `Bielu.AspNetCore.AsyncApi.Tests.ExternalLibraries`, `.Tests.Shared.LibraryChannels` | Test projects (under `src/` for historical reasons): `[AsyncApi]` channels declared in a separate library assembly, and the test that the generator finds them |
 | `Bielu.Arazzo.Cli` (tool command `dotnet-arazzo`) | CLI tool for validating, linting, and diffing Arazzo documents |
+| `Bielu.OpenRpc.Cli` (tool command `dotnet-openrpc`) | CLI tool for validating, diffing and converting OpenRPC documents |
 | `Bielu.Overlay.Cli` (tool command `dotnet-overlay`) | CLI tool for applying overlays to, and validating, any JSON/YAML API description |
 | `src/examples/StreetlightsAPI` | Minimal single-service example (best starting point) |
 | `src/examples/SignalRChat` | SignalR example with the interactive Scalar console |
