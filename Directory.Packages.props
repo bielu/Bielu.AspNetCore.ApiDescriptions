@@ -89,6 +89,9 @@
          disabled repo-wide, so a PackageVersion alone would not move it. Held on 2.x, the major
          StreamJsonRpc is built against. Drop once Aspire.Hosting ships a patched StreamJsonRpc. -->
     <PackageVersion Include="MessagePack" Version="2.5.307" />
+    <!-- JSON-RPC library the OpenRPC adapter reads target conventions from. 2.26.150 depends on the patched
+         MessagePack 2.5.307, so the adapter needs no MessagePack override of its own. -->
+    <PackageVersion Include="StreamJsonRpc" Version="2.26.150" />
     <!-- API Versioning -->
     <PackageVersion Include="Asp.Versioning.Mvc.ApiExplorer" Version="10.0.0" />
     <PackageVersion Include="Asp.Versioning.Http" Version="10.0.0" />

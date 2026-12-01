@@ -48,6 +48,33 @@ The attributes are ASP.NET Core's own endpoint metadata attributes, except `[Ope
 Methods described another way can be added with `AddMethod(new OpenRpcMethod { ... })`, or a source of them with
 `AddMethodProvider(...)`. Methods appear in the order they were added.
 
+## StreamJsonRpc
+
+`Bielu.AspNetCore.OpenRpc.StreamJsonRpc` describes a [StreamJsonRpc](https://github.com/microsoft/vs-streamjsonrpc) target
+by StreamJsonRpc's own rules. Pass it the `JsonRpcTargetOptions` you give `AddLocalRpcTarget`, so the document names
+methods and params the way the server dispatches them:
+
+```csharp
+var targetOptions = new JsonRpcTargetOptions { MethodNameTransform = CommonMethodNameTransforms.CamelCase };
+
+builder.Services.AddOpenRpc(options => options.AddStreamJsonRpcTarget<Calculator>(targetOptions));
+
+// For each connection:
+jsonRpc.AddLocalRpcTarget(calculator, targetOptions);
+jsonRpc.AddOpenRpcDiscovery(app.Services);
+```
+
+| StreamJsonRpc | OpenRPC |
+| --- | --- |
+| `[JsonRpcMethod("name")]` | `name` (no transform applied) |
+| `MethodNameTransform`, `ParameterNameTransform` | method and param names |
+| `[JsonRpcIgnore]` | left out |
+| `UseSingleObjectParameterDeserialization` | the parameter type's properties as params, `paramStructure: by-name` |
+| `ClientRequiresNamedArguments` | `paramStructure: by-name` |
+
+`AddOpenRpcDiscovery()` answers `rpc.discover` with the document `MapOpenRpc()` serves, whichever formatter the
+connection uses.
+
 ## Schemas
 
 Parameter and result schemas are generated with `System.Text.Json`'s `JsonSchemaExporter`, using

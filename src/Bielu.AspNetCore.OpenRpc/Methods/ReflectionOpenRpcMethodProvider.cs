@@ -12,8 +12,16 @@ namespace Bielu.AspNetCore.OpenRpc.Methods;
 /// <summary>Describes the public instance methods of a JSON-RPC target class, the way JSON-RPC libraries expose them.</summary>
 internal sealed class ReflectionOpenRpcMethodProvider(
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type targetType,
-    Func<string, string>? nameTransform) : IOpenRpcMethodProvider
+    ReflectionMethodConventions conventions) : IOpenRpcMethodProvider
 {
+    /// <summary>Describes <paramref name="targetType"/> by this package's own conventions.</summary>
+    public ReflectionOpenRpcMethodProvider(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type targetType,
+        Func<string, string>? nameTransform)
+        : this(targetType, ReflectionMethodConventions.Default(nameTransform))
+    {
+    }
+
     public Task<IEnumerable<OpenRpcMethod>> GetMethodsAsync(OpenRpcMethodProviderContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -33,7 +41,7 @@ internal sealed class ReflectionOpenRpcMethodProvider(
         !method.IsSpecialName
         && !method.IsGenericMethodDefinition
         && method.DeclaringType != typeof(object)
-        && method.GetCustomAttribute<ExcludeFromDescriptionAttribute>() is null
+        && !conventions.IsIgnored(method)
         && !IsDisposeMethod(method);
 
     private bool IsDisposeMethod(MethodInfo method) =>
@@ -45,30 +53,59 @@ internal sealed class ReflectionOpenRpcMethodProvider(
     {
         var attribute = method.GetCustomAttribute<OpenRpcMethodAttribute>();
         var parameters = method.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
+        var singleObject = parameters.Length == 1 && conventions.UsesSingleObjectParameter(method);
+        var byName = singleObject || conventions.RequiresNamedArguments(method);
+
+        // A property's order carries no meaning by name, so required ones go first, as the specification asks.
+        // C# already puts parameters with defaults last.
+        var descriptors = singleObject
+            ? [.. ObjectProperties(parameters[0].ParameterType, context).OrderBy(descriptor => descriptor.Required == true ? 0 : 1)]
+            : Parameters(parameters, context);
 
         return new OpenRpcMethod
         {
-            Name = attribute?.Name ?? nameTransform?.Invoke(method.Name) ?? method.Name,
+            Name = conventions.ExplicitName(method) ?? conventions.MethodNameTransform?.Invoke(method.Name) ?? method.Name,
             Summary = method.GetCustomAttribute<EndpointSummaryAttribute>()?.Summary,
             Description = method.GetCustomAttribute<EndpointDescriptionAttribute>()?.Description
                 ?? method.GetCustomAttribute<DescriptionAttribute>()?.Description,
             Tags = Tags(method),
-            Params = parameters
-                .Select((parameter, i) => (OpenRpcReferenceable<OpenRpcContentDescriptor>)new OpenRpcContentDescriptor
-                {
-                    Name = parameter.Name ?? $"arg{i}",
-                    Description = parameter.GetCustomAttribute<DescriptionAttribute>()?.Description,
-                    // Only a default value makes a param optional: JSON-RPC servers bind a missing param to its default,
-                    // and fail the call when a param without one is left out, even if it may be null.
-                    Required = parameter.HasDefaultValue || parameter.IsOptional ? null : true,
-                    Schema = context.Schemas.GetSchema(parameter.ParameterType),
-                })
-                .ToList(),
+            ParamStructure = byName ? OpenRpcParamStructure.ByName : null,
+            Params = [.. descriptors.Select(descriptor => (OpenRpcReferenceable<OpenRpcContentDescriptor>)descriptor)],
             Result = Result(method, attribute, context),
             Errors = Errors(method),
             Deprecated = method.GetCustomAttribute<ObsoleteAttribute>() is not null ? true : null,
         };
     }
+
+    /// <summary>
+    /// The params of a method. Only a default value makes a param optional: JSON-RPC servers bind a missing param to
+    /// its default, and fail the call when a param without one is left out, even if it may be <see langword="null"/>.
+    /// </summary>
+    private List<OpenRpcContentDescriptor> Parameters(ParameterInfo[] parameters, OpenRpcMethodProviderContext context) =>
+    [
+        .. parameters.Select((parameter, i) => new OpenRpcContentDescriptor
+        {
+            Name = ParamName(parameter.Name ?? $"arg{i}"),
+            Description = parameter.GetCustomAttribute<DescriptionAttribute>()?.Description,
+            Required = parameter.HasDefaultValue || parameter.IsOptional ? null : true,
+            Schema = context.Schemas.GetSchema(parameter.ParameterType),
+        }),
+    ];
+
+    /// <summary>The params of a method that takes them as the properties of its single parameter, as its JSON contract names them.</summary>
+    private static List<OpenRpcContentDescriptor> ObjectProperties(Type type, OpenRpcMethodProviderContext context) =>
+    [
+        .. context.Schemas.SerializerOptions.GetTypeInfo(type).Properties
+            .Where(property => property.Get is not null)
+            .Select(property => new OpenRpcContentDescriptor
+            {
+                Name = property.Name,
+                Required = property.IsRequired ? true : null,
+                Schema = context.Schemas.GetSchema(property.PropertyType),
+            }),
+    ];
+
+    private string ParamName(string name) => conventions.ParameterNameTransform?.Invoke(name) ?? name;
 
     private static OpenRpcReferenceable<OpenRpcContentDescriptor>? Result(MethodInfo method, OpenRpcMethodAttribute? attribute, OpenRpcMethodProviderContext context)
     {
