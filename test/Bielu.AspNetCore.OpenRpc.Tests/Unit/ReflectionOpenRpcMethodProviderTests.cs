@@ -73,14 +73,33 @@ public class ReflectionOpenRpcMethodProviderTests
     }
 
     [Fact]
-    public async Task GetMethodsAsync_OptionalParams_FollowDefaultsAndNullability()
+    public async Task GetMethodsAsync_OnlyParamsWithDefaults_AreOptional()
     {
         // Act
         var list = (await DescribeAsync())["ListPets"];
 
         // Assert
-        // 'filter' may be null but comes before the required 'limit', so a by-position call must still send it.
+        // 'filter' may be null, but JSON-RPC servers still fail a call that leaves it out, as it has no default.
         list.Params.Select(p => p.Value!.Required).ShouldBe([true, true, null, null]);
+    }
+
+    [Fact]
+    public async Task GetMethodsAsync_NullableParamWithoutDefault_IsRequired()
+    {
+        // Arrange
+        var provider = new ReflectionOpenRpcMethodProvider(typeof(Nullables), null);
+        var context = new OpenRpcMethodProviderContext
+        {
+            DocumentName = "v1",
+            ApplicationServices = new ServiceCollection().BuildServiceProvider(),
+            Schemas = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict),
+        };
+
+        // Act
+        var method = (await provider.GetMethodsAsync(context, CancellationToken.None)).Single();
+
+        // Assert
+        method.Params.Select(p => p.Value!.Required).ShouldBe([true, true, null]);
     }
 
     [Fact]
@@ -140,6 +159,13 @@ public class ReflectionOpenRpcMethodProviderTests
         method.Tags.ShouldBeNull();
         method.Errors.ShouldBeNull();
         method.Params.Single().Value!.Name.ShouldBe("value");
+    }
+
+    private sealed class Nullables
+    {
+        public void Set(string? name, int? count, string? tag = null)
+        {
+        }
     }
 
     private sealed class Plain
