@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bielu.OpenRpc\Bielu.OpenRpc.csproj" />
+    <ProjectReference Include="..\..\src\Bielu.OpenRpc.Readers\Bielu.OpenRpc.Readers.csproj" />
   </ItemGroup>
 
 </Project>
