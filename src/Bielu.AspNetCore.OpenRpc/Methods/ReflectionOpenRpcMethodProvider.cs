@@ -18,13 +18,12 @@ internal sealed class ReflectionOpenRpcMethodProvider(
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var nullability = new NullabilityInfoContext();
         var methods = targetType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(IsDescribed)
             // Declared methods first, in declaration order; GetMethods itself promises no order.
             .OrderBy(method => method.DeclaringType == targetType ? 0 : 1)
             .ThenBy(method => method.MetadataToken)
-            .Select(method => Describe(method, context, nullability))
+            .Select(method => Describe(method, context))
             .ToList();
 
         return Task.FromResult<IEnumerable<OpenRpcMethod>>(methods);
@@ -42,11 +41,10 @@ internal sealed class ReflectionOpenRpcMethodProvider(
         && ((method.Name == nameof(IDisposable.Dispose) && typeof(IDisposable).IsAssignableFrom(targetType))
             || (method.Name == nameof(IAsyncDisposable.DisposeAsync) && typeof(IAsyncDisposable).IsAssignableFrom(targetType)));
 
-    private OpenRpcMethod Describe(MethodInfo method, OpenRpcMethodProviderContext context, NullabilityInfoContext nullability)
+    private OpenRpcMethod Describe(MethodInfo method, OpenRpcMethodProviderContext context)
     {
         var attribute = method.GetCustomAttribute<OpenRpcMethodAttribute>();
         var parameters = method.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
-        var required = RequiredFlags(parameters, nullability);
 
         return new OpenRpcMethod
         {
@@ -60,7 +58,9 @@ internal sealed class ReflectionOpenRpcMethodProvider(
                 {
                     Name = parameter.Name ?? $"arg{i}",
                     Description = parameter.GetCustomAttribute<DescriptionAttribute>()?.Description,
-                    Required = required[i] ? true : null,
+                    // Only a default value makes a param optional: JSON-RPC servers bind a missing param to its default,
+                    // and fail the call when a param without one is left out, even if it may be null.
+                    Required = parameter.HasDefaultValue || parameter.IsOptional ? null : true,
                     Schema = context.Schemas.GetSchema(parameter.ParameterType),
                 })
                 .ToList(),
@@ -68,28 +68,6 @@ internal sealed class ReflectionOpenRpcMethodProvider(
             Errors = Errors(method),
             Deprecated = method.GetCustomAttribute<ObsoleteAttribute>() is not null ? true : null,
         };
-    }
-
-    /// <summary>
-    /// Which params are required. A param is optional when it has a default value or may be <see langword="null"/>;
-    /// but a param before a required one is required too, since a by-position call cannot leave it out.
-    /// </summary>
-    private static bool[] RequiredFlags(ParameterInfo[] parameters, NullabilityInfoContext nullability)
-    {
-        var required = new bool[parameters.Length];
-        var laterRequired = false;
-        for (var i = parameters.Length - 1; i >= 0; i--)
-        {
-            var parameter = parameters[i];
-            var optional = parameter.HasDefaultValue
-                || parameter.IsOptional
-                || Nullable.GetUnderlyingType(parameter.ParameterType) is not null
-                || (!parameter.ParameterType.IsValueType && nullability.Create(parameter).ReadState == NullabilityState.Nullable);
-            required[i] = !optional || laterRequired;
-            laterRequired |= required[i];
-        }
-
-        return required;
     }
 
     private static OpenRpcReferenceable<OpenRpcContentDescriptor>? Result(MethodInfo method, OpenRpcMethodAttribute? attribute, OpenRpcMethodProviderContext context)
