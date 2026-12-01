@@ -1,0 +1,265 @@
+﻿using System.Text.Json.Nodes;
+using Bielu.Cli.Shared.Diff;
+using Bielu.OpenRpc.Models;
+
+namespace Bielu.OpenRpc.Cli.Commands;
+
+/// <summary>
+/// Compares two OpenRPC documents the way a client sees the change: what it can no longer call, must now send, or
+/// can no longer rely on getting back is breaking; additions and deprecations are not.
+/// </summary>
+internal sealed class OpenRpcDocumentComparer
+{
+    /// <summary>Keywords that describe a schema without changing what it accepts.</summary>
+    private static readonly HashSet<string> AnnotationKeywords =
+        ["description", "title", "examples", "example", "$comment", "deprecated", "readOnly", "writeOnly"];
+
+    /// <summary>Keywords whose value is a literal, which a schema comparison must not look into.</summary>
+    private static readonly HashSet<string> LiteralKeywords = ["enum", "const", "default"];
+
+    /// <summary>Keywords whose object value maps names to schemas, so the keys are not keywords.</summary>
+    private static readonly HashSet<string> SchemaMaps = ["properties", "patternProperties", "definitions", "$defs", "dependencies"];
+
+    public IReadOnlyList<DocumentChange> Compare(OpenRpcDocument @base, OpenRpcDocument head)
+    {
+        ArgumentNullException.ThrowIfNull(@base);
+        ArgumentNullException.ThrowIfNull(head);
+
+        var changes = new List<DocumentChange>();
+        CompareMethods(@base, head, changes);
+        CompareSchemas(@base.Components?.Schemas, head.Components?.Schemas, changes);
+        return changes;
+    }
+
+    private static void CompareMethods(OpenRpcDocument @base, OpenRpcDocument head, List<DocumentChange> changes)
+    {
+        var baseMethods = InlineMethods(@base);
+        var headMethods = InlineMethods(head);
+
+        foreach (var (name, method) in baseMethods)
+        {
+            if (!headMethods.TryGetValue(name, out var headMethod))
+            {
+                changes.Add(new DocumentChange($"methods/{name}", $"Method '{name}' was removed.", ChangeSeverity.Breaking));
+                continue;
+            }
+
+            CompareMethod(name, method, @base, headMethod, head, changes);
+        }
+
+        foreach (var name in headMethods.Keys.Where(name => !baseMethods.ContainsKey(name)))
+        {
+            changes.Add(new DocumentChange($"methods/{name}", $"Method '{name}' was added.", ChangeSeverity.NonBreaking));
+        }
+    }
+
+    private static void CompareMethod(string name, OpenRpcMethod @base, OpenRpcDocument baseDocument, OpenRpcMethod head, OpenRpcDocument headDocument, List<DocumentChange> changes)
+    {
+        var path = $"methods/{name}";
+        var baseStructure = @base.ParamStructure ?? OpenRpcParamStructure.Either;
+        var headStructure = head.ParamStructure ?? OpenRpcParamStructure.Either;
+        if (baseStructure != headStructure)
+        {
+            // Accepting both forms again is a widening; any other change makes some client's call invalid.
+            changes.Add(new DocumentChange($"{path}/paramStructure",
+                $"Method '{name}' paramStructure changed from '{baseStructure.ToSpecString()}' to '{headStructure.ToSpecString()}'.",
+                headStructure == OpenRpcParamStructure.Either ? ChangeSeverity.NonBreaking : ChangeSeverity.Breaking));
+        }
+
+        CompareParams(name, Resolve(@base.Params, baseDocument), Resolve(head.Params, headDocument), headStructure, changes);
+        CompareResult(name, @base.Result, baseDocument, head.Result, headDocument, changes);
+        CompareErrors(name, @base.Errors, baseDocument, head.Errors, headDocument, changes);
+
+        if ((@base.Deprecated ?? false) != (head.Deprecated ?? false))
+        {
+            changes.Add(new DocumentChange(path, $"Method '{name}' was {(head.Deprecated == true ? "deprecated" : "un-deprecated")}.", ChangeSeverity.NonBreaking));
+        }
+    }
+
+    private static void CompareParams(string method, List<OpenRpcContentDescriptor> @base, List<OpenRpcContentDescriptor> head, OpenRpcParamStructure headStructure, List<DocumentChange> changes)
+    {
+        var baseByName = @base.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        var headByName = head.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        var paramPath = (string param) => $"methods/{method}/params/{param}";
+
+        foreach (var (name, param) in baseByName)
+        {
+            if (!headByName.TryGetValue(name, out var headParam))
+            {
+                changes.Add(new DocumentChange(paramPath(name), $"Param '{name}' of method '{method}' was removed.", ChangeSeverity.Breaking));
+                continue;
+            }
+
+            if (param.Required != true && headParam.Required == true)
+            {
+                changes.Add(new DocumentChange(paramPath(name), $"Param '{name}' of method '{method}' became required.", ChangeSeverity.Breaking));
+            }
+            else if (param.Required == true && headParam.Required != true)
+            {
+                changes.Add(new DocumentChange(paramPath(name), $"Param '{name}' of method '{method}' became optional.", ChangeSeverity.NonBreaking));
+            }
+
+            if (!SchemaEquals(param.Schema, headParam.Schema))
+            {
+                changes.Add(new DocumentChange($"{paramPath(name)}/schema", $"Schema of param '{name}' of method '{method}' changed.", ChangeSeverity.Breaking));
+            }
+        }
+
+        foreach (var (name, param) in headByName.Where(p => !baseByName.ContainsKey(p.Key)))
+        {
+            changes.Add(new DocumentChange(paramPath(name),
+                $"Param '{name}' was added to method '{method}'{(param.Required == true ? " as required" : string.Empty)}.",
+                param.Required == true ? ChangeSeverity.Breaking : ChangeSeverity.NonBreaking));
+        }
+
+        if (headStructure == OpenRpcParamStructure.ByName)
+        {
+            return;
+        }
+
+        // By position, a param is identified by where it is, so order matters beyond names.
+        var common = head.Select(p => p.Name).Where(baseByName.ContainsKey).ToList();
+        if (!common.SequenceEqual(@base.Select(p => p.Name).Where(headByName.ContainsKey)))
+        {
+            changes.Add(new DocumentChange($"methods/{method}/params", $"Params of method '{method}' were reordered, which changes what a by-position call means.", ChangeSeverity.Breaking));
+        }
+        else if (InsertedBeforeExisting(head, baseByName))
+        {
+            changes.Add(new DocumentChange($"methods/{method}/params", $"A param was added to method '{method}' before existing ones, which shifts what a by-position call means.", ChangeSeverity.Breaking));
+        }
+    }
+
+    /// <summary>Whether a param that is new in <paramref name="head"/> comes before one that was already there.</summary>
+    private static bool InsertedBeforeExisting(List<OpenRpcContentDescriptor> head, Dictionary<string, OpenRpcContentDescriptor> baseByName)
+    {
+        var lastExisting = head.FindLastIndex(p => baseByName.ContainsKey(p.Name));
+        return head.Take(Math.Max(lastExisting, 0)).Any(p => !baseByName.ContainsKey(p.Name));
+    }
+
+    private static void CompareResult(string method, OpenRpcReferenceable<OpenRpcContentDescriptor>? @base, OpenRpcDocument baseDocument, OpenRpcReferenceable<OpenRpcContentDescriptor>? head, OpenRpcDocument headDocument, List<DocumentChange> changes)
+    {
+        var baseResult = @base is null ? null : Resolve(@base, baseDocument);
+        var headResult = head is null ? null : Resolve(head, headDocument);
+        var path = $"methods/{method}/result";
+
+        if (baseResult is not null && headResult is null)
+        {
+            changes.Add(new DocumentChange(path, $"Method '{method}' no longer has a result: it can only be called as a notification.", ChangeSeverity.Breaking));
+        }
+        else if (baseResult is null && headResult is not null)
+        {
+            changes.Add(new DocumentChange(path, $"Method '{method}' now has a result.", ChangeSeverity.NonBreaking));
+        }
+        else if (baseResult is not null && headResult is not null && !SchemaEquals(baseResult.Schema, headResult.Schema))
+        {
+            changes.Add(new DocumentChange($"{path}/schema", $"Result schema of method '{method}' changed.", ChangeSeverity.Breaking));
+        }
+    }
+
+    private static void CompareErrors(string method, IList<OpenRpcReferenceable<OpenRpcError>>? @base, OpenRpcDocument baseDocument, IList<OpenRpcReferenceable<OpenRpcError>>? head, OpenRpcDocument headDocument, List<DocumentChange> changes)
+    {
+        var baseCodes = (@base ?? []).Select(e => Resolve(e, baseDocument)).OfType<OpenRpcError>().Select(e => e.Code).ToHashSet();
+        var headCodes = (head ?? []).Select(e => Resolve(e, headDocument)).OfType<OpenRpcError>().Select(e => e.Code).ToHashSet();
+
+        foreach (var code in baseCodes.Except(headCodes).Order())
+        {
+            changes.Add(new DocumentChange($"methods/{method}/errors/{code}", $"Error {code} of method '{method}' is no longer documented.", ChangeSeverity.NonBreaking));
+        }
+
+        foreach (var code in headCodes.Except(baseCodes).Order())
+        {
+            changes.Add(new DocumentChange($"methods/{method}/errors/{code}", $"Error {code} was added to method '{method}'.", ChangeSeverity.NonBreaking));
+        }
+    }
+
+    private static void CompareSchemas(IDictionary<string, JsonNode?>? @base, IDictionary<string, JsonNode?>? head, List<DocumentChange> changes)
+    {
+        @base ??= new Dictionary<string, JsonNode?>();
+        head ??= new Dictionary<string, JsonNode?>();
+
+        foreach (var (name, schema) in @base)
+        {
+            if (!head.TryGetValue(name, out var headSchema))
+            {
+                changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' was removed.", ChangeSeverity.Breaking));
+            }
+            else if (!SchemaEquals(schema, headSchema))
+            {
+                changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' changed.", ChangeSeverity.Breaking));
+            }
+        }
+
+        foreach (var name in head.Keys.Where(name => !@base.ContainsKey(name)))
+        {
+            changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' was added.", ChangeSeverity.NonBreaking));
+        }
+    }
+
+    private static Dictionary<string, OpenRpcMethod> InlineMethods(OpenRpcDocument document)
+    {
+        var methods = new Dictionary<string, OpenRpcMethod>(StringComparer.Ordinal);
+        foreach (var method in document.Methods)
+        {
+            if (method.Value is { } inline)
+            {
+                methods[inline.Name] = inline;
+            }
+        }
+
+        return methods;
+    }
+
+    private static List<OpenRpcContentDescriptor> Resolve(IList<OpenRpcReferenceable<OpenRpcContentDescriptor>> items, OpenRpcDocument document) =>
+        [.. items.Select(item => Resolve(item, document)).OfType<OpenRpcContentDescriptor>()];
+
+    private static OpenRpcContentDescriptor? Resolve(OpenRpcReferenceable<OpenRpcContentDescriptor> item, OpenRpcDocument document) =>
+        item.Value ?? Lookup(item.Reference, "contentDescriptors", document.Components?.ContentDescriptors);
+
+    private static OpenRpcError? Resolve(OpenRpcReferenceable<OpenRpcError> item, OpenRpcDocument document) =>
+        item.Value ?? Lookup(item.Reference, "errors", document.Components?.Errors);
+
+    /// <summary>The component a <c>#/components/{section}/{name}</c> reference points at; references elsewhere are not followed.</summary>
+    private static T? Lookup<T>(OpenRpcReference? reference, string section, IDictionary<string, T>? components)
+        where T : class
+    {
+        var prefix = $"#/components/{section}/";
+        if (reference is null || components is null || !reference.Ref.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var key = Uri.UnescapeDataString(reference.Ref[prefix.Length..]).Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+        return components.TryGetValue(key, out var component) ? component : null;
+    }
+
+    /// <summary>Whether two schemas accept the same values, ignoring annotations such as descriptions.</summary>
+    internal static bool SchemaEquals(JsonNode? a, JsonNode? b) => JsonNode.DeepEquals(Normalize(a, inSchemaMap: false), Normalize(b, inSchemaMap: false));
+
+    private static JsonNode? Normalize(JsonNode? node, bool inSchemaMap)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                var result = new JsonObject();
+                foreach (var (key, value) in obj)
+                {
+                    // In a map of schemas the keys are names, so a property called "description" must stay.
+                    if (!inSchemaMap && AnnotationKeywords.Contains(key))
+                    {
+                        continue;
+                    }
+
+                    // The values of enum, const and default are data, whatever their keys look like.
+                    result[key] = !inSchemaMap && LiteralKeywords.Contains(key)
+                        ? value?.DeepClone()
+                        : Normalize(value, inSchemaMap: !inSchemaMap && SchemaMaps.Contains(key));
+                }
+
+                return result;
+            case JsonArray array:
+                return new JsonArray([.. array.Select(item => Normalize(item, inSchemaMap: false))]);
+            default:
+                return node?.DeepClone();
+        }
+    }
+}

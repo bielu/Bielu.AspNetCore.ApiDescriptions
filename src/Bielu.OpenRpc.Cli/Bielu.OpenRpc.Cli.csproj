@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <RootNamespace>Bielu.OpenRpc.Cli</RootNamespace>
+        <AssemblyName>Bielu.OpenRpc.Cli</AssemblyName>
+
+        <!-- .NET Tool packaging -->
+        <PackAsTool>true</PackAsTool>
+        <ToolCommandName>dotnet-openrpc</ToolCommandName>
+        <PackageId>Bielu.OpenRpc.Cli</PackageId>
+        <Description>CLI tool for validating, diffing and converting OpenRPC documents.</Description>
+        <PackageTags>openrpc;json-rpc;jsonrpc;cli;dotnet-tool;validate;diff;convert</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Bielu.OpenRpc.Cli.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Bielu.OpenRpc\Bielu.OpenRpc.csproj" />
+        <ProjectReference Include="..\Bielu.OpenRpc.Readers\Bielu.OpenRpc.Readers.csproj" />
+        <ProjectReference Include="..\Bielu.Cli.Shared\Bielu.Cli.Shared.csproj" />
+    </ItemGroup>
+
+</Project>
