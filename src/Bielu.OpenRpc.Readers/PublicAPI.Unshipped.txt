@@ -1,0 +1,18 @@
+#nullable enable
+Bielu.OpenRpc.Readers.OpenRpcReaderSettings
+Bielu.OpenRpc.Readers.OpenRpcReaderSettings.IgnoreUnrecognizedFields.get -> bool
+Bielu.OpenRpc.Readers.OpenRpcReaderSettings.IgnoreUnrecognizedFields.set -> void
+Bielu.OpenRpc.Readers.OpenRpcReaderSettings.OpenRpcReaderSettings() -> void
+Bielu.OpenRpc.Readers.OpenRpcReadResult
+Bielu.OpenRpc.Readers.OpenRpcReadResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<Bielu.OpenRpc.Validation.OpenRpcDiagnostic!>!
+Bielu.OpenRpc.Readers.OpenRpcReadResult.Diagnostics.init -> void
+Bielu.OpenRpc.Readers.OpenRpcReadResult.Document.get -> Bielu.OpenRpc.Models.OpenRpcDocument?
+Bielu.OpenRpc.Readers.OpenRpcReadResult.Document.init -> void
+Bielu.OpenRpc.Readers.OpenRpcReadResult.HasErrors.get -> bool
+Bielu.OpenRpc.Readers.OpenRpcReadResult.OpenRpcReadResult() -> void
+Bielu.OpenRpc.Readers.OpenRpcStreamReader
+Bielu.OpenRpc.Readers.OpenRpcStringReader
+Bielu.OpenRpc.Readers.OpenRpcTextReader
+static Bielu.OpenRpc.Readers.OpenRpcStreamReader.Read(System.IO.Stream! stream, Bielu.OpenRpc.Readers.OpenRpcReaderSettings? settings = null) -> Bielu.OpenRpc.Readers.OpenRpcReadResult!
+static Bielu.OpenRpc.Readers.OpenRpcStringReader.Read(string! content, Bielu.OpenRpc.Readers.OpenRpcReaderSettings? settings = null) -> Bielu.OpenRpc.Readers.OpenRpcReadResult!
+static Bielu.OpenRpc.Readers.OpenRpcTextReader.Read(System.IO.TextReader! reader, Bielu.OpenRpc.Readers.OpenRpcReaderSettings? settings = null) -> Bielu.OpenRpc.Readers.OpenRpcReadResult!
