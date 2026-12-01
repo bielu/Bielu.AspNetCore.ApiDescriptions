@@ -20,6 +20,9 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Bielu.AspNetCore.OpenRpc.Tests" />
+        <!-- The library adapters reuse the reflection-based method provider with their library's conventions. -->
+        <InternalsVisibleTo Include="Bielu.AspNetCore.OpenRpc.StreamJsonRpc" />
+        <InternalsVisibleTo Include="Bielu.AspNetCore.OpenRpc.StreamJsonRpc.Tests" />
     </ItemGroup>
 
 </Project>
