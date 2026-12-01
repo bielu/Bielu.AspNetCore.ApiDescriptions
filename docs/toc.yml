@@ -33,3 +33,10 @@
     - name: API Reference
       href: api/overlay/
       homepage: api/overlay/index.md
+- name: OpenRPC
+  items:
+    - name: Overview
+      href: articles/openrpc.md
+    - name: API Reference
+      href: api/openrpc/
+      homepage: api/openrpc/index.md

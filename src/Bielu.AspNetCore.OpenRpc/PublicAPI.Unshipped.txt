@@ -1,0 +1,89 @@
+#nullable enable
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcErrorAttribute
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcErrorAttribute.Code.get -> int
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcErrorAttribute.Message.get -> string!
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcErrorAttribute.OpenRpcErrorAttribute(int code, string! message) -> void
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcMethodAttribute
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcMethodAttribute.IsNotification.get -> bool
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcMethodAttribute.IsNotification.set -> void
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcMethodAttribute.Name.get -> string?
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcMethodAttribute.OpenRpcMethodAttribute() -> void
+Bielu.AspNetCore.OpenRpc.Attributes.OpenRpcMethodAttribute.OpenRpcMethodAttribute(string! name) -> void
+Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcDiscoveryExtensions
+Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcEndpointRouteBuilderExtensions
+Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcServiceCollectionExtensions
+Bielu.AspNetCore.OpenRpc.Methods.IOpenRpcMethodProvider
+Bielu.AspNetCore.OpenRpc.Methods.IOpenRpcMethodProvider.GetMethodsAsync(Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IEnumerable<Bielu.OpenRpc.Models.OpenRpcMethod!>!>!
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.ApplicationServices.get -> System.IServiceProvider!
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.ApplicationServices.init -> void
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.DocumentName.get -> string!
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.DocumentName.init -> void
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.OpenRpcMethodProviderContext() -> void
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.Schemas.get -> Bielu.AspNetCore.OpenRpc.Schemas.OpenRpcSchemaRegistry!
+Bielu.AspNetCore.OpenRpc.Methods.OpenRpcMethodProviderContext.Schemas.init -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcDefaults
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddDocumentTransformer(Bielu.AspNetCore.OpenRpc.Transformers.IOpenRpcDocumentTransformer! transformer) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddDocumentTransformer(System.Func<Bielu.OpenRpc.Models.OpenRpcDocument!, Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! transformer) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddDocumentTransformer<TTransformer>() -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddMethod(Bielu.OpenRpc.Models.OpenRpcMethod! method) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddMethodProvider(Bielu.AspNetCore.OpenRpc.Methods.IOpenRpcMethodProvider! provider) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddMethods<TTarget>(System.Func<string!, string!>? nameTransform = null) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddSerializedDocumentTransformer(Bielu.AspNetCore.OpenRpc.Transformers.IOpenRpcSerializedDocumentTransformer! transformer) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddSerializedDocumentTransformer(System.Func<string!, Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<string!>>! transformer) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddServer(Bielu.OpenRpc.Models.OpenRpcServer! server) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.AddServer(string! url, string? name = null) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.BuildTimeDocumentName.get -> string?
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.BuildTimeDocumentName.set -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.DocumentName.get -> string!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.ExternalDocs.get -> Bielu.OpenRpc.Models.OpenRpcExternalDocs?
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.ExternalDocs.set -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.Info.get -> Bielu.OpenRpc.Models.OpenRpcInfo?
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.Info.set -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.OpenRpcOptions() -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.SerializerOptions.get -> System.Text.Json.JsonSerializerOptions?
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.SerializerOptions.set -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.Servers.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcServer!>!
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.Version.get -> Bielu.OpenRpc.OpenRpcVersion
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.Version.set -> void
+Bielu.AspNetCore.OpenRpc.OpenRpcOptions.WithInfo(string! title, string! version, string? description = null) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!
+Bielu.AspNetCore.OpenRpc.Schemas.OpenRpcSchemaRegistry
+Bielu.AspNetCore.OpenRpc.Schemas.OpenRpcSchemaRegistry.GetSchema(System.Type! type) -> System.Text.Json.Nodes.JsonNode!
+Bielu.AspNetCore.OpenRpc.Services.IOpenRpcDocumentProvider
+Bielu.AspNetCore.OpenRpc.Services.IOpenRpcDocumentProvider.GetOpenRpcDocumentAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Bielu.OpenRpc.Models.OpenRpcDocument!>!
+Bielu.AspNetCore.OpenRpc.Services.OpenRpcDocumentValidationException
+Bielu.AspNetCore.OpenRpc.Services.OpenRpcDocumentValidationException.DocumentName.get -> string!
+Bielu.AspNetCore.OpenRpc.Services.OpenRpcDocumentValidationException.Errors.get -> System.Collections.Generic.IReadOnlyList<Bielu.OpenRpc.Validation.OpenRpcDiagnostic!>!
+Bielu.AspNetCore.OpenRpc.Services.OpenRpcDocumentValidationException.OpenRpcDocumentValidationException(string! documentName, System.Collections.Generic.IReadOnlyList<Bielu.OpenRpc.Validation.OpenRpcDiagnostic!>! errors) -> void
+Bielu.AspNetCore.OpenRpc.Transformers.IOpenRpcDocumentTransformer
+Bielu.AspNetCore.OpenRpc.Transformers.IOpenRpcDocumentTransformer.TransformAsync(Bielu.OpenRpc.Models.OpenRpcDocument! document, Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Bielu.AspNetCore.OpenRpc.Transformers.IOpenRpcSerializedDocumentTransformer
+Bielu.AspNetCore.OpenRpc.Transformers.IOpenRpcSerializedDocumentTransformer.TransformAsync(string! document, Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<string!>
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentFormat
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentFormat.Json = 0 -> Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentFormat
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentFormat.Yaml = 1 -> Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentFormat
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext.ApplicationServices.get -> System.IServiceProvider!
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext.ApplicationServices.init -> void
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext.DocumentName.get -> string!
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext.DocumentName.init -> void
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentTransformerContext.OpenRpcDocumentTransformerContext() -> void
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.ApplicationServices.get -> System.IServiceProvider!
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.ApplicationServices.init -> void
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.DocumentName.get -> string!
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.DocumentName.init -> void
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.Format.get -> Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcDocumentFormat
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.Format.init -> void
+Bielu.AspNetCore.OpenRpc.Transformers.OpenRpcSerializedDocumentContext.OpenRpcSerializedDocumentContext() -> void
+const Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcDiscoveryExtensions.DiscoverMethodName = "rpc.discover" -> string!
+const Bielu.AspNetCore.OpenRpc.OpenRpcDefaults.DefaultDocumentName = "v1" -> string!
+const Bielu.AspNetCore.OpenRpc.OpenRpcDefaults.DefaultInfoVersion = "1.0.0" -> string!
+const Bielu.AspNetCore.OpenRpc.OpenRpcDefaults.DefaultOpenRpcRoute = "/openrpc/{documentName}.json" -> string!
+static Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcDiscoveryExtensions.GetOpenRpcDiscoveryDocumentAsync(this System.IServiceProvider! services, string! documentName = "v1", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Text.Json.Nodes.JsonNode!>!
+static Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcEndpointRouteBuilderExtensions.MapOpenRpc(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! pattern = "/openrpc/{documentName}.json") -> Microsoft.AspNetCore.Builder.IEndpointConventionBuilder!
+static Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcServiceCollectionExtensions.AddOpenRpc(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcServiceCollectionExtensions.AddOpenRpc(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! documentName) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcServiceCollectionExtensions.AddOpenRpc(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! documentName, System.Action<Bielu.AspNetCore.OpenRpc.OpenRpcOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Bielu.AspNetCore.OpenRpc.Extensions.OpenRpcServiceCollectionExtensions.AddOpenRpc(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Bielu.AspNetCore.OpenRpc.OpenRpcOptions!>! configureOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
