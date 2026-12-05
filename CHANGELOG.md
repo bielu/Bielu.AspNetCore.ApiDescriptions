@@ -19,6 +19,12 @@ This project is a fork/evolution of [Saunter](https://github.com/asyncapi/saunte
 
 _Nothing yet._
 
+## [3.4.1] - 2026-12-05
+
+### Patch Changes
+
+- [#391](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/391) [`67ceb4a`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/67ceb4aeaa28cbaeddc2b325d7ca0ae30cc91511) Thanks [@bielu](https://github.com/bielu)! - `Bielu.Spec.Shared`'s `JsonNodeToYamlConverter` now writes numbers built in memory as numbers. A `JsonValue` created from an `int`, `short`, `float` or other non-`long` number (for example `obj["code"] = 404`) was written as the quoted string `'404'`, and a `Guid` or `DateTime` value was written with its JSON quotes inside the YAML string. This affected YAML written by `Bielu.AspNetCore.AsyncApi.Overlay` and `dotnet-overlay apply` when a value did not come from a parsed document.
+
 ## [3.4.0] - 2026-11-29
 
 ### Minor Changes
