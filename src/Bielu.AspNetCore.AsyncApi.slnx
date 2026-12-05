@@ -120,6 +120,7 @@
   <Project Path="Bielu.AspNetCore.LikeC4.Scalar.Aspire/Bielu.AspNetCore.LikeC4.Scalar.Aspire.csproj" />
   <Project Path="Bielu.AspNetCore.XRegistry/Bielu.AspNetCore.XRegistry.csproj" />
   <Project Path="Bielu.Cli.Shared/Bielu.Cli.Shared.csproj" />
+  <Project Path="Bielu.OpenRpc.Readers/Bielu.OpenRpc.Readers.csproj" />
   <Project Path="Bielu.OpenRpc/Bielu.OpenRpc.csproj" />
   <Project Path="Bielu.Overlay.Readers/Bielu.Overlay.Readers.csproj" />
   <Project Path="Bielu.Overlay/Bielu.Overlay.csproj" />
