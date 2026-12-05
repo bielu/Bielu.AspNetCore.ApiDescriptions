@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <IsAotCompatible>true</IsAotCompatible>
+        <PackageId>Bielu.OpenRpc.NET</PackageId>
+        <AssemblyName>Bielu.OpenRpc</AssemblyName>
+        <RootNamespace>Bielu.OpenRpc</RootNamespace>
+        <Description>Object model, JSON/YAML writers and validation for the OpenRPC Specification (descriptions of JSON-RPC 2.0 APIs). Framework-free.</Description>
+        <PackageTags>openrpc;json-rpc;jsonrpc;api-description;spec</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Bielu.OpenRpc.Tests" />
+    </ItemGroup>
+
+</Project>
