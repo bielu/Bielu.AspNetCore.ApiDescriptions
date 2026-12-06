@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <RootNamespace>Bielu.AspNetCore.Overlay</RootNamespace>
+        <IsAotCompatible>true</IsAotCompatible>
+        <Description>The spec-neutral OpenAPI Overlay pipeline the ASP.NET Core integrations share: applies overlays to a serialized JSON or YAML description at the point it is produced. Used by the AsyncAPI, Arazzo and OpenRPC overlay packages.</Description>
+        <PackageTags>overlay;openapi;aspnetcore;transformation;api-description</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Bielu.Overlay\Bielu.Overlay.csproj" />
+        <ProjectReference Include="..\Bielu.Overlay.Readers\Bielu.Overlay.Readers.csproj" />
+        <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
+    </ItemGroup>
+
+</Project>

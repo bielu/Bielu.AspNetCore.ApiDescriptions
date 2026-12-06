@@ -128,8 +128,13 @@ options.AddSerializedDocumentTransformer(async (document, context, cancellationT
 
 | Package | Adds `AddOverlay` to | Depends on |
 |---|---|---|
-| `Bielu.AspNetCore.AsyncApi.Overlay` | `AsyncApiOptions` | `Bielu.AspNetCore.AsyncApi`, `Bielu.Overlay.NET(.Readers)` |
+| `Bielu.AspNetCore.AsyncApi.Overlay` | `AsyncApiOptions` | `Bielu.AspNetCore.AsyncApi`, `Bielu.AspNetCore.Overlay` |
 | `Bielu.AspNetCore.Arazzo.Overlay` | `ArazzoOptions` | `Bielu.AspNetCore.Arazzo`, `Bielu.AspNetCore.AsyncApi.Overlay` |
+| `Bielu.AspNetCore.Overlay` | nothing; holds the shared `OverlayPipeline` and `OverlaySource` | `Bielu.Overlay.NET(.Readers)`, `Bielu.Spec.Shared` |
 
 They are separate packages so the core AsyncAPI package's dependency graph is unchanged for users who
 don't want overlays, and so an AsyncAPI-only consumer never pulls in Arazzo.
+
+The spec-neutral `OverlayPipeline` lives in `Bielu.AspNetCore.Overlay`, which has no AsyncAPI dependency, so an
+integration for another kind of document can apply overlays without bringing in the AsyncAPI core. The pipeline types
+moved there from `Bielu.AspNetCore.AsyncApi.Overlay` with their namespace unchanged, and that package forwards them.

@@ -14,6 +14,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Bielu.AspNetCore.AsyncApi\Bielu.AspNetCore.AsyncApi.csproj" />
+        <ProjectReference Include="..\Bielu.AspNetCore.Overlay\Bielu.AspNetCore.Overlay.csproj" />
         <ProjectReference Include="..\Bielu.Overlay\Bielu.Overlay.csproj" />
         <ProjectReference Include="..\Bielu.Overlay.Readers\Bielu.Overlay.Readers.csproj" />
         <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
