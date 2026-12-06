@@ -413,6 +413,24 @@ public class OpenRpcValidatorTests
     }
 
     [Fact]
+    public void Validate_MethodReferenceNestedInMethodsEntry_ValidatesTheMethod()
+    {
+        // Arrange
+        var document = Calculator();
+        document.Methods[0].Value!.Extensions = new Dictionary<string, JsonNode?>
+        {
+            ["x-method"] = new JsonObject { ["name"] = "", ["params"] = new JsonArray(123) },
+        };
+        document.Methods.Add(new OpenRpcReference { Ref = "#/methods/0/x-method" });
+
+        // Act
+        var paths = OpenRpcValidator.Validate(document).Select(d => d.Path);
+
+        // Assert
+        paths.ShouldBe(["/methods/0/x-method/name", "/methods/0/x-method/params/0"]);
+    }
+
+    [Fact]
     public void Validate_MethodReferenceCycle_ReportsError()
     {
         // Arrange

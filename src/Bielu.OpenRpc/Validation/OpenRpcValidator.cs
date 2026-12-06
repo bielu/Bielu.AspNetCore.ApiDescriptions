@@ -564,16 +564,23 @@ public static partial class OpenRpcValidator
                 return null;
             }
 
-            // A method in 'methods' is validated there. One elsewhere, such as in an extension, is typed by nothing,
-            // so it is read and checked here, once however many entries reference it.
+            // An entry of 'methods' is validated there. A method anywhere else, such as in an extension (including
+            // one nested inside a methods entry), is typed by nothing, so it is read and checked here, once however
+            // many entries reference it.
             var targetPath = Uri.UnescapeDataString(targetRef[1..]);
-            if (!targetPath.StartsWith("/methods/", StringComparison.Ordinal) && _validatedMethodTargets.Add(targetPath))
+            if (!IsMethodsEntry(targetPath) && _validatedMethodTargets.Add(targetPath))
             {
                 ValidateMethod(ReadMethod(method), targetPath);
             }
 
             return name;
         }
+
+        /// <summary>Whether <paramref name="pointer"/> is exactly an entry of the document's <c>methods</c> array, such as <c>/methods/0</c>.</summary>
+        private static bool IsMethodsEntry(string pointer) =>
+            pointer.StartsWith("/methods/", StringComparison.Ordinal)
+            && pointer["/methods/".Length..] is { Length: > 0 } index
+            && index.All(char.IsAsciiDigit);
 
         /// <summary>
         /// Reads the fields of a Method Object given as JSON that the method rules apply to: its name, params and
