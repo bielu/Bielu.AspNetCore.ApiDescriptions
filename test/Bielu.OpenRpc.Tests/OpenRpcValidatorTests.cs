@@ -374,6 +374,45 @@ public class OpenRpcValidatorTests
     }
 
     [Fact]
+    public void Validate_MethodReferenceOutsideMethods_ValidatesTheMethodOnce()
+    {
+        // Arrange
+        var document = Calculator();
+        document.Extensions = new Dictionary<string, JsonNode?>
+        {
+            ["x-methods"] = new JsonObject
+            {
+                ["bad"] = new JsonObject
+                {
+                    ["name"] = "",
+                    ["params"] = new JsonArray(
+                        123,
+                        new JsonObject { ["name"] = "a", ["schema"] = new JsonObject() },
+                        new JsonObject { ["name"] = "a", ["required"] = true, ["schema"] = new JsonObject() },
+                        new JsonObject { ["name"] = "b" },
+                        new JsonObject { ["$ref"] = "#/components/contentDescriptors/missing" }),
+                },
+            },
+        };
+        document.Methods.Add(new OpenRpcReference { Ref = "#/x-methods/bad" });
+        document.Methods.Add(new OpenRpcReference { Ref = "#/x-methods/bad" });
+
+        // Act
+        var paths = OpenRpcValidator.Validate(document).Select(d => d.Path);
+
+        // Assert
+        paths.ShouldBe(
+        [
+            "/x-methods/bad/name",
+            "/x-methods/bad/params/0",
+            "/x-methods/bad/params/2",
+            "/x-methods/bad/params/2",
+            "/x-methods/bad/params/3/schema",
+            "/x-methods/bad/params/4",
+        ]);
+    }
+
+    [Fact]
     public void Validate_MethodReferenceCycle_ReportsError()
     {
         // Arrange
@@ -467,6 +506,31 @@ public class OpenRpcValidatorTests
 
         // Assert
         diagnostic.Path.ShouldBe("/methods/1/result/schema/items/0/$ref");
+    }
+
+    [Fact]
+    public void Validate_FragmentReferenceUnderSchemaId_ResolvesAgainstThatSchema()
+    {
+        // Arrange
+        var schema = new JsonObject
+        {
+            ["$id"] = "https://example.com/pet.json",
+            ["definitions"] = new JsonObject { ["Pet"] = new JsonObject() },
+            ["$ref"] = "#/definitions/Pet",
+            ["properties"] = new JsonObject
+            {
+                ["pet"] = new JsonObject { ["$ref"] = "#/definitions/Pet" },
+                ["missing"] = new JsonObject { ["$ref"] = "#/definitions/Missing" },
+                ["anchored"] = new JsonObject { ["$id"] = "#anchor", ["$ref"] = "#/definitions/Pet" },
+            },
+        };
+        var document = Calculator(new OpenRpcMethod { Name = "pet", Params = [new OpenRpcContentDescriptor { Name = "pet", Schema = schema }] });
+
+        // Act
+        var diagnostic = Single(document);
+
+        // Assert
+        diagnostic.Path.ShouldBe("/methods/1/params/0/schema/properties/missing/$ref");
     }
 
     [Theory]

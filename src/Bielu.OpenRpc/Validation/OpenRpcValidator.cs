@@ -46,6 +46,7 @@ public static partial class OpenRpcValidator
         /// <summary>The serialized document internal references resolve against; <see langword="null"/> if it cannot be serialized.</summary>
         private readonly JsonNode? _root = TrySerialize(document);
         private readonly HashSet<string> _methodNames = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _validatedMethodTargets = new(StringComparer.Ordinal);
 
         public List<OpenRpcDiagnostic> Diagnostics { get; } = [];
 
@@ -309,28 +310,36 @@ public static partial class OpenRpcValidator
         /// <summary>
         /// Checks the <c>$ref</c>s in a schema. <paramref name="isSchemaMap"/> marks an object whose keys are names
         /// (the value of <c>properties</c>, <c>$defs</c>, ...) and whose values are all schemas, so a property named
-        /// <c>default</c> or <c>$ref</c> is not mistaken for a keyword.
+        /// <c>default</c> or <c>$ref</c> is not mistaken for a keyword. <paramref name="resource"/> is the nearest
+        /// enclosing schema that sets a URI <c>$id</c>: fragment-only references inside it resolve against that schema
+        /// rather than the document.
         /// </summary>
-        private void CheckSchemaReferences(JsonNode? node, string path, bool isSchemaMap = false)
+        private void CheckSchemaReferences(JsonNode? node, string path, bool isSchemaMap = false, JsonObject? resource = null)
         {
             switch (node)
             {
                 case JsonObject obj:
+                    if (!isSchemaMap && obj["$id"] is JsonValue idValue && idValue.TryGetValue<string>(out var id) && !id.StartsWith('#'))
+                    {
+                        // A plain-name "$id" such as "#pet" is an anchor; any other one starts a new schema resource.
+                        resource = obj;
+                    }
+
                     foreach (var (key, value) in obj)
                     {
                         var childPath = $"{path}/{Escape(key)}";
                         if (isSchemaMap)
                         {
-                            CheckSchemaReferences(value, childPath);
+                            CheckSchemaReferences(value, childPath, resource: resource);
                         }
                         else if (key == "$ref" && value is JsonValue refValue && refValue.TryGetValue<string>(out var reference))
                         {
-                            CheckReference(new OpenRpcReference { Ref = reference }, childPath, section: null);
+                            CheckSchemaReference(reference, childPath, resource);
                         }
                         else if (key is not ("const" or "default" or "enum" or "examples"))
                         {
                             // Literal values may hold a '$ref' key that is data, not a reference, so they are skipped.
-                            CheckSchemaReferences(value, childPath, isSchemaMap: key is "properties" or "patternProperties" or "definitions" or "$defs" or "dependentSchemas" or "dependencies");
+                            CheckSchemaReferences(value, childPath, isSchemaMap: key is "properties" or "patternProperties" or "definitions" or "$defs" or "dependentSchemas" or "dependencies", resource);
                         }
                     }
 
@@ -338,10 +347,24 @@ public static partial class OpenRpcValidator
                 case JsonArray array:
                     for (var i = 0; i < array.Count; i++)
                     {
-                        CheckSchemaReferences(array[i], $"{path}/{i}");
+                        CheckSchemaReferences(array[i], $"{path}/{i}", resource: resource);
                     }
 
                     break;
+            }
+        }
+
+        private void CheckSchemaReference(string reference, string path, JsonObject? resource)
+        {
+            if (resource is null || !reference.StartsWith('#'))
+            {
+                CheckReference(new OpenRpcReference { Ref = reference }, path, section: null);
+                return;
+            }
+
+            if (!TryParsePointer(reference, out var tokens) || Resolve(resource, tokens) is null)
+            {
+                Error(path, $"The reference '{reference}' does not resolve to anything in the schema whose '$id' is '{resource["$id"]}'.");
             }
         }
 
@@ -508,6 +531,7 @@ public static partial class OpenRpcValidator
         private string? ResolveMethodReference(OpenRpcReference reference, string path)
         {
             CheckReference(reference, path, section: null, out var target);
+            var targetRef = reference.Ref;
             var visited = new HashSet<string>(StringComparer.Ordinal) { reference.Ref };
             while (target is JsonObject obj && obj["$ref"] is JsonValue next && next.TryGetValue<string>(out var nextRef))
             {
@@ -516,6 +540,7 @@ public static partial class OpenRpcValidator
                     return null;
                 }
 
+                targetRef = nextRef;
                 target = _root is not null && visited.Add(nextRef) && TryParsePointer(nextRef, out var tokens) ? Resolve(_root, tokens) : null;
                 if (target is null)
                 {
@@ -539,8 +564,44 @@ public static partial class OpenRpcValidator
                 return null;
             }
 
+            // A method in 'methods' is validated there. One elsewhere, such as in an extension, is typed by nothing,
+            // so it is read and checked here, once however many entries reference it.
+            var targetPath = Uri.UnescapeDataString(targetRef[1..]);
+            if (!targetPath.StartsWith("/methods/", StringComparison.Ordinal) && _validatedMethodTargets.Add(targetPath))
+            {
+                ValidateMethod(ReadMethod(method), targetPath);
+            }
+
             return name;
         }
+
+        /// <summary>
+        /// Reads the fields of a Method Object given as JSON that the method rules apply to: its name, params and
+        /// result. A param or result that is not an object is kept as an empty value, which validation reports.
+        /// </summary>
+        private static OpenRpcMethod ReadMethod(JsonObject json) => new()
+        {
+            Name = ReadString(json, "name"),
+            Params = json["params"] is JsonArray parameters ? parameters.Select(ReadContentDescriptor).ToList() : [],
+            Result = json.ContainsKey("result") ? ReadContentDescriptor(json["result"]) : null,
+        };
+
+        private static OpenRpcReferenceable<OpenRpcContentDescriptor> ReadContentDescriptor(JsonNode? node) => node switch
+        {
+            JsonObject obj when obj.ContainsKey("$ref") => OpenRpcReferenceable<OpenRpcContentDescriptor>.Of(new OpenRpcReference { Ref = ReadString(obj, "$ref") }),
+            JsonObject obj => new OpenRpcContentDescriptor
+            {
+                Name = ReadString(obj, "name"),
+                Required = obj["required"] is JsonValue required && required.TryGetValue<bool>(out var isRequired) ? isRequired : null,
+
+                // A missing schema stands in as an empty array, which ValidateSchema reports as neither an object nor a boolean.
+                Schema = obj["schema"] ?? new JsonArray(),
+            },
+            _ => new OpenRpcReferenceable<OpenRpcContentDescriptor>(),
+        };
+
+        private static string ReadString(JsonObject obj, string key) =>
+            obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : string.Empty;
 
         private static JsonNode? Resolve(JsonNode root, IReadOnlyList<string> tokens)
         {
