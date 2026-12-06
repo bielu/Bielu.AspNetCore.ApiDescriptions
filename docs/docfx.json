@@ -18,6 +18,7 @@
             "src/Bielu.Overlay.Readers/**",
             "src/Bielu.AspNetCore.AsyncApi.Overlay/**",
             "src/Bielu.AspNetCore.Arazzo.Overlay/**",
+            "src/Bielu.AspNetCore.Overlay/**",
             "src/Bielu.Spec.Shared/**",
             "src/Bielu.AspNetCore.ApiCatalog/**",
             "src/Bielu.AspNetCore.AsyncApi.Templates/**",
