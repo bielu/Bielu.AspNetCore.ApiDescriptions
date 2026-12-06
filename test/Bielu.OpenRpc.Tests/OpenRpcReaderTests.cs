@@ -187,6 +187,44 @@ public class OpenRpcReaderTests
         result.Document.Methods[0].Value!.Params[0].Value!.Schema.ShouldBeOfType<JsonObject>();
     }
 
+    [Theory]
+    [InlineData("""{ "openrpc": "1.4.1", "openrpc": "1.4.0", "info": { "title": "t", "version": "1" }, "methods": [] }""")]
+    [InlineData("""{ "openrpc": "1.4.1", "info": { "title": "t", "title": "u", "version": "1" }, "methods": [] }""")]
+    [InlineData("""{ "openrpc": "1.4.1", "info": { "title": "t", "version": "1" }, "methods": [{ "name": "m", "params": [], "x-a": { "b": 1, "b": 2 } }] }""")]
+    [InlineData("openrpc: 1.4.1\nopenrpc: 1.4.0\ninfo: { title: t, version: '1' }\nmethods: []\n")]
+    public void Read_RepeatedMemberName_ReportsDiagnosticWithoutThrowing(string content)
+    {
+        // Act
+        var result = OpenRpcStringReader.Read(content);
+
+        // Assert
+        result.Document.ShouldBeNull();
+        result.Diagnostics.Single().Path.ShouldBe("/");
+        result.HasErrors.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Read_LicenseWithoutName_ReportsError()
+    {
+        // Act
+        var result = OpenRpcStringReader.Read("""{ "openrpc": "1.4.1", "info": { "title": "t", "version": "1", "license": { "url": "https://example.com" } }, "methods": [] }""");
+
+        // Assert
+        result.Diagnostics.Single().Path.ShouldBe("/info/license/name");
+        result.Document!.Info.License!.Url.ShouldBe("https://example.com");
+    }
+
+    [Fact]
+    public void Read_EmptyReference_ReportsError()
+    {
+        // Act
+        var result = OpenRpcStringReader.Read("""{ "openrpc": "1.4.1", "info": { "title": "t", "version": "1" }, "methods": [{ "$ref": "" }, { "$ref": "#/x-methods/a" }] }""");
+
+        // Assert
+        result.Diagnostics.Single().Path.ShouldBe("/methods/0/$ref");
+        result.Document!.Methods.Single().Reference!.Ref.ShouldBe("#/x-methods/a");
+    }
+
     [Fact]
     public void Read_MissingInfoAndMethods_ReportsErrors()
     {

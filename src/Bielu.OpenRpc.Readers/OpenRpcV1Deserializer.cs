@@ -79,7 +79,7 @@ internal sealed class OpenRpcV1Deserializer(ParsingContext context)
             License = Optional(obj, "license", path, (licenseNode, licensePath) => Object(licenseNode, licensePath, "license") is { } license
                 ? new OpenRpcLicense
                 {
-                    Name = OptionalString(license, "name", licensePath),
+                    Name = RequiredString(license, "name", licensePath),
                     Url = OptionalString(license, "url", licensePath),
                     Extensions = Extensions(license, LicenseFields, licensePath),
                 }
@@ -279,9 +279,18 @@ internal sealed class OpenRpcV1Deserializer(ParsingContext context)
         }
 
         Unrecognized(obj, ReferenceFields, path);
-        return RequiredString(obj, "$ref", path) is { Length: > 0 } reference
-            ? OpenRpcReferenceable<T>.Of(new OpenRpcReference { Ref = reference })
-            : null;
+        if (RequiredString(obj, "$ref", path) is { Length: > 0 } reference)
+        {
+            return OpenRpcReferenceable<T>.Of(new OpenRpcReference { Ref = reference });
+        }
+
+        // A missing or non-string $ref has been reported already; an empty string has not.
+        if (obj["$ref"] is JsonValue refValue && refValue.TryGetValue<string>(out _))
+        {
+            context.Error($"{path}/$ref", "$ref must not be empty.");
+        }
+
+        return null;
     }
 
     private T? Inline<T>(JsonNode node, string path, Func<JsonObject, string, T?> read)

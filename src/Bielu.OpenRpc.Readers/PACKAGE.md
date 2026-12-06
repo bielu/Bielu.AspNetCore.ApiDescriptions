@@ -34,9 +34,11 @@ if (!result.HasErrors)
 ```
 
 `OpenRpcTextReader` and `OpenRpcStreamReader` read from a `TextReader` or `Stream`. The format is detected from the
-content. Fields that are not part of the specification are kept as extensions, so a document can be read and written
-back without losing them; set `OpenRpcReaderSettings.IgnoreUnrecognizedFields` to `false` to also get a warning for
-each one that does not start with `x-`.
+content. On objects that allow extensions, fields that are not part of the specification are kept as extensions, so a
+document can be read and written back without losing them. Error, Server Variable, Example Pairing, Components and
+Reference objects cannot carry extensions, so their unknown fields, `x-` fields included, are dropped with a warning.
+Set `OpenRpcReaderSettings.IgnoreUnrecognizedFields` to `false` to also get a warning for each unknown field on an
+extensible object that does not start with `x-`.
 
 ## Feedback & Contributing
 

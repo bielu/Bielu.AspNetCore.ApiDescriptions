@@ -8,6 +8,8 @@ namespace Bielu.OpenRpc.Readers;
 /// <summary>Reads an OpenRPC document from a JSON or YAML string.</summary>
 public static class OpenRpcStringReader
 {
+    private static readonly JsonDocumentOptions DocumentOptions = new() { AllowDuplicateProperties = false };
+
     /// <summary>Reads the OpenRPC document in <paramref name="content"/>.</summary>
     /// <param name="content">The JSON or YAML text.</param>
     /// <param name="settings">Reader settings; defaults are used when omitted.</param>
@@ -41,11 +43,13 @@ public static class OpenRpcStringReader
     /// </remarks>
     private static JsonNode? ParseRoot(string content)
     {
+        // A repeated member name would otherwise surface only when the deserializer first reads that object, as an
+        // ArgumentException; rejecting it here reports it as a parse diagnostic. The YAML parser rejects duplicate keys too.
         if (LooksLikeJson(content))
         {
             try
             {
-                return JsonNode.Parse(content);
+                return JsonNode.Parse(content, documentOptions: DocumentOptions);
             }
             catch (JsonException)
             {
