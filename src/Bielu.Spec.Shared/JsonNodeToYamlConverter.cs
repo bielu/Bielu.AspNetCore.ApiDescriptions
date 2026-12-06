@@ -1,4 +1,6 @@
-﻿using System.Text.Json.Nodes;
+﻿using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using YamlDotNet.Serialization;
 
 namespace Bielu.Spec.Shared;
@@ -36,37 +38,45 @@ public static class JsonNodeToYamlConverter
     /// Unwraps a <see cref="JsonValue"/> to the narrowest CLR type it round-trips through.
     /// </summary>
     /// <remarks>
-    /// Order matters: a <see cref="System.Text.Json.JsonElement"/>-backed value answers
-    /// <c>TryGetValue</c> for the type it actually holds, so booleans are probed before integers and
-    /// integers before floating point, leaving <see cref="string"/> as the fallback.
+    /// The value is classified by its JSON kind and read back from its JSON text, not probed with
+    /// <c>TryGetValue</c>: a value created in memory (<c>JsonValue.Create(42)</c>, or <c>obj["x"] = 42</c>)
+    /// only answers <c>TryGetValue</c> for the exact CLR type it wraps, so an <see cref="int"/> would not
+    /// read as a <see cref="long"/> and would be written as the string <c>'42'</c>. Numbers become the
+    /// narrowest of <see cref="long"/>, <see cref="decimal"/> and <see cref="double"/> that holds them.
     /// </remarks>
     private static object? ToScalar(JsonValue value)
     {
-        if (value.TryGetValue<bool>(out var boolean))
+        switch (value.GetValueKind())
         {
-            return boolean;
-        }
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            case JsonValueKind.Null:
+                return null;
+            case JsonValueKind.Number:
+                var number = value.ToJsonString();
+                if (long.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer))
+                {
+                    return integer;
+                }
 
-        if (value.TryGetValue<long>(out var integer))
-        {
-            return integer;
-        }
+                if (decimal.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var @decimal))
+                {
+                    return @decimal;
+                }
 
-        if (value.TryGetValue<decimal>(out var @decimal))
-        {
-            return @decimal;
+                return double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var floating)
+                    ? floating
+                    : number;
+            case JsonValueKind.String:
+                // A value wrapping another CLR type that serializes as a string (a Guid, a DateTime) does not
+                // answer TryGetValue<string>, so it is read back from its JSON text instead.
+                return value.TryGetValue<string>(out var text)
+                    ? text
+                    : JsonNode.Parse(value.ToJsonString())!.GetValue<string>();
+            default:
+                return value.ToJsonString();
         }
-
-        if (value.TryGetValue<double>(out var floating))
-        {
-            return floating;
-        }
-
-        if (value.TryGetValue<string>(out var text))
-        {
-            return text;
-        }
-
-        return value.ToJsonString();
     }
 }

@@ -124,6 +124,39 @@ public class JsonNodeToYamlConverterTests
     }
 
     [Fact]
+    public void Serialize_InMemoryValues_KeepTheirJsonType()
+    {
+        // Arrange
+        // Values created in memory only answer TryGetValue for the exact CLR type they wrap, unlike parsed ones.
+        var node = new JsonObject
+        {
+            ["int"] = 42,
+            ["short"] = (short)-7,
+            ["float"] = 1.5f,
+            ["decimal"] = 2.25m,
+            ["double"] = 1e300,
+            ["byte"] = (byte)255,
+            ["bool"] = true,
+            ["guid"] = JsonValue.Create(Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff")),
+            ["char"] = JsonValue.Create('x'),
+        };
+
+        // Act
+        var result = YamlToJsonNodeConverter.Convert(new StringReader(JsonNodeToYamlConverter.Serialize(node)))!;
+
+        // Assert
+        result["int"]!.GetValue<int>().ShouldBe(42);
+        result["short"]!.GetValue<int>().ShouldBe(-7);
+        result["float"]!.GetValue<double>().ShouldBe(1.5);
+        result["decimal"]!.GetValue<double>().ShouldBe(2.25);
+        result["double"]!.GetValue<double>().ShouldBe(1e300);
+        result["byte"]!.GetValue<int>().ShouldBe(255);
+        result["bool"]!.GetValue<bool>().ShouldBeTrue();
+        result["guid"]!.GetValue<string>().ShouldBe("6f9619ff-8b86-d011-b42d-00c04fc964ff");
+        result["char"]!.GetValue<string>().ShouldBe("x");
+    }
+
+    [Fact]
     public void Serialize_Null_ProducesAnEmptyDocument()
     {
         // Arrange & Act
