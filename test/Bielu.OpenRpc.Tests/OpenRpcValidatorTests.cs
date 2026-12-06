@@ -38,6 +38,7 @@ public class OpenRpcValidatorTests
     [InlineData("1.4")]
     [InlineData("latest")]
     [InlineData("")]
+    [InlineData("1.04.1")]
     public void Validate_MalformedVersion_ReportsError(string version)
     {
         // Arrange
@@ -309,7 +310,11 @@ public class OpenRpcValidatorTests
     {
         // Arrange
         var document = Calculator();
-        document.Methods.Add(new OpenRpcReference { Ref = "#/methods/0" });
+        document.Extensions = new Dictionary<string, JsonNode?>
+        {
+            ["x-methods"] = new JsonObject { ["subtract"] = new JsonObject { ["name"] = "subtract", ["params"] = new JsonArray() } },
+        };
+        document.Methods.Add(new OpenRpcReference { Ref = "#/x-methods/subtract" });
         document.Methods.Add(new OpenRpcReference { Ref = "#/methods/9" });
         document.Methods.Add(new OpenRpcReference { Ref = "#methods" });
 
@@ -318,6 +323,100 @@ public class OpenRpcValidatorTests
 
         // Assert
         paths.ShouldBe(["/methods/2", "/methods/3"]);
+    }
+
+    [Fact]
+    public void Validate_MethodReferenceToOtherObject_ReportsError()
+    {
+        // Arrange
+        var document = Calculator();
+        document.Methods.Add(new OpenRpcReference { Ref = "#/info" });
+
+        // Act
+        var diagnostic = Single(document);
+
+        // Assert
+        diagnostic.Path.ShouldBe("/methods/1");
+        diagnostic.Message.ShouldContain("Method Object");
+    }
+
+    [Fact]
+    public void Validate_MethodReferenceDuplicatingName_ReportsError()
+    {
+        // Arrange
+        var document = Calculator();
+        document.Methods.Add(new OpenRpcReference { Ref = "#/methods/0" });
+
+        // Act
+        var diagnostic = Single(document);
+
+        // Assert
+        diagnostic.Path.ShouldBe("/methods/1");
+        diagnostic.Message.ShouldContain("'add'");
+    }
+
+    [Fact]
+    public void Validate_MethodReferenceChain_IsFollowed()
+    {
+        // Arrange
+        var document = Calculator();
+        document.Extensions = new Dictionary<string, JsonNode?>
+        {
+            ["x-alias"] = new JsonObject { ["$ref"] = "#/x-subtract" },
+            ["x-subtract"] = new JsonObject { ["name"] = "subtract", ["params"] = new JsonArray() },
+            ["x-external"] = new JsonObject { ["$ref"] = "https://example.com/openrpc.json#/methods/0" },
+        };
+        document.Methods.Add(new OpenRpcReference { Ref = "#/x-alias" });
+        document.Methods.Add(new OpenRpcReference { Ref = "#/x-external" });
+
+        // Act & Assert
+        OpenRpcValidator.Validate(document).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Validate_MethodReferenceCycle_ReportsError()
+    {
+        // Arrange
+        var document = Calculator();
+        document.Methods.Add(new OpenRpcReference { Ref = "#/methods/2" });
+        document.Methods.Add(new OpenRpcReference { Ref = "#/methods/1" });
+
+        // Act
+        var paths = OpenRpcValidator.Validate(document).Select(d => d.Path);
+
+        // Assert
+        paths.ShouldBe(["/methods/1", "/methods/2"]);
+    }
+
+    [Fact]
+    public void Validate_UndefinedParamStructure_ReportsErrorWithoutThrowing()
+    {
+        // Arrange
+        var document = Calculator(new OpenRpcMethod { Name = "odd", Params = [], ParamStructure = (OpenRpcParamStructure)42 });
+
+        // Act
+        var diagnostic = Single(document);
+
+        // Assert
+        diagnostic.Path.ShouldBe("/methods/1/paramStructure");
+        diagnostic.IsWarning.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Validate_ComponentNameNeedingPercentEncoding_ResolvesThroughToComponent()
+    {
+        // Arrange
+        var document = Calculator(new OpenRpcMethod { Name = "limited", Params = [OpenRpcReference.ToComponent("contentDescriptors", "a%20b")] });
+        document.Components = new OpenRpcComponents
+        {
+            ContentDescriptors = new Dictionary<string, OpenRpcContentDescriptor>
+            {
+                ["a%20b"] = new() { Name = "limit", Schema = IntegerSchema() },
+            },
+        };
+
+        // Act & Assert
+        OpenRpcValidator.Validate(document).ShouldBeEmpty();
     }
 
     [Fact]
@@ -368,6 +467,35 @@ public class OpenRpcValidatorTests
 
         // Assert
         diagnostic.Path.ShouldBe("/methods/1/result/schema/items/0/$ref");
+    }
+
+    [Theory]
+    [InlineData("properties", "default")]
+    [InlineData("properties", "$ref")]
+    [InlineData("patternProperties", "enum")]
+    [InlineData("$defs", "const")]
+    public void Validate_SchemaMapEntryNamedLikeKeyword_IsCheckedAsSchema(string keyword, string name)
+    {
+        // Arrange
+        var document = Calculator(new OpenRpcMethod
+        {
+            Name = "pet",
+            Params = [],
+            Result = new OpenRpcContentDescriptor
+            {
+                Name = "pet",
+                Schema = new JsonObject
+                {
+                    [keyword] = new JsonObject { [name] = new JsonObject { ["$ref"] = "#/components/schemas/Missing" } },
+                },
+            },
+        });
+
+        // Act
+        var diagnostic = Single(document);
+
+        // Assert
+        diagnostic.Path.ShouldBe($"/methods/1/result/schema/{keyword}/{name}/$ref");
     }
 
     [Fact]

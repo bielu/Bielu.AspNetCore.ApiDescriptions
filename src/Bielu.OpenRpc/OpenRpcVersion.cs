@@ -59,15 +59,25 @@ public static class OpenRpcVersionExtensions
     }
 
     /// <summary>Whether <paramref name="value"/> is shaped like a semantic version, <c>major.minor.patch</c>, whatever its numbers.</summary>
-    internal static bool IsWellFormed(string? value) => TryParseParts(value, out _, out _);
+    internal static bool IsWellFormed(string? value) => TrySplit(value, out _);
 
     private static bool TryParseParts(string? value, out int major, out int minor)
     {
         major = minor = 0;
-        var parts = value?.Split('.');
-        return parts is { Length: 3 }
+
+        // The patch is checked for shape only: tooling ignores its value, so it may exceed any integer type.
+        return TrySplit(value, out var parts)
             && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out major)
-            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out minor)
-            && int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out _);
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out minor);
     }
+
+    private static bool TrySplit(string? value, out string[] parts)
+    {
+        parts = value?.Split('.') ?? [];
+        return parts.Length == 3 && parts.All(IsNumericIdentifier);
+    }
+
+    /// <summary>A SemVer numeric identifier: ASCII digits, with no leading zero unless it is <c>0</c> itself.</summary>
+    private static bool IsNumericIdentifier(string part) =>
+        part.Length > 0 && part.All(char.IsAsciiDigit) && (part.Length == 1 || part[0] != '0');
 }

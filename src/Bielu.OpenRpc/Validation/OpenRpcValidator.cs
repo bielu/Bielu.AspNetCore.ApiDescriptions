@@ -72,7 +72,13 @@ public static partial class OpenRpcValidator
                 var method = document.Methods[i];
                 if (method.Reference is { } reference)
                 {
-                    CheckReference(reference, path, section: null);
+                    // A referenced method counts towards name uniqueness like an inline one; the method itself is
+                    // validated where it is defined.
+                    if (ResolveMethodReference(reference, path) is { Length: > 0 } referencedName && !seenNames.Add(referencedName))
+                    {
+                        Error(path, $"The referenced method name '{referencedName}' is used by another method; names must be unique.");
+                    }
+
                     continue;
                 }
 
@@ -172,6 +178,11 @@ public static partial class OpenRpcValidator
         {
             RequireText(method.Name, $"{path}/name", "The method name");
             ValidateExtensions(method, path);
+
+            if (method.ParamStructure is { } structure && !Enum.IsDefined(structure))
+            {
+                Error($"{path}/paramStructure", $"'{structure}' is not a param structure; expected 'by-name', 'by-position' or 'either'.");
+            }
 
             if (method.Name is { } name
                 && name.StartsWith("rpc.", StringComparison.Ordinal)
@@ -295,21 +306,31 @@ public static partial class OpenRpcValidator
             }
         }
 
-        private void CheckSchemaReferences(JsonNode? node, string path)
+        /// <summary>
+        /// Checks the <c>$ref</c>s in a schema. <paramref name="isSchemaMap"/> marks an object whose keys are names
+        /// (the value of <c>properties</c>, <c>$defs</c>, ...) and whose values are all schemas, so a property named
+        /// <c>default</c> or <c>$ref</c> is not mistaken for a keyword.
+        /// </summary>
+        private void CheckSchemaReferences(JsonNode? node, string path, bool isSchemaMap = false)
         {
             switch (node)
             {
                 case JsonObject obj:
                     foreach (var (key, value) in obj)
                     {
-                        if (key == "$ref" && value is JsonValue refValue && refValue.TryGetValue<string>(out var reference))
+                        var childPath = $"{path}/{Escape(key)}";
+                        if (isSchemaMap)
                         {
-                            CheckReference(new OpenRpcReference { Ref = reference }, $"{path}/$ref", section: null);
+                            CheckSchemaReferences(value, childPath);
+                        }
+                        else if (key == "$ref" && value is JsonValue refValue && refValue.TryGetValue<string>(out var reference))
+                        {
+                            CheckReference(new OpenRpcReference { Ref = reference }, childPath, section: null);
                         }
                         else if (key is not ("const" or "default" or "enum" or "examples"))
                         {
                             // Literal values may hold a '$ref' key that is data, not a reference, so they are skipped.
-                            CheckSchemaReferences(value, $"{path}/{Escape(key)}");
+                            CheckSchemaReferences(value, childPath, isSchemaMap: key is "properties" or "patternProperties" or "definitions" or "$defs" or "dependentSchemas" or "dependencies");
                         }
                     }
 
@@ -426,8 +447,14 @@ public static partial class OpenRpcValidator
         /// Checks that an internal reference resolves and, when <paramref name="section"/> is given, that it points at
         /// an entry of that components section. Returns the entry's key when it does.
         /// </summary>
-        private string? CheckReference(OpenRpcReference reference, string path, string? section)
+        private string? CheckReference(OpenRpcReference reference, string path, string? section) =>
+            CheckReference(reference, path, section, out _);
+
+        /// <inheritdoc cref="CheckReference(OpenRpcReference, string, string?)"/>
+        /// <param name="target">The node the reference resolves to; <see langword="null"/> if it is external or does not resolve.</param>
+        private string? CheckReference(OpenRpcReference reference, string path, string? section, out JsonNode? target)
         {
+            target = null;
             if (string.IsNullOrEmpty(reference.Ref))
             {
                 Error(path, "A Reference Object must have a non-empty '$ref'.");
@@ -441,7 +468,7 @@ public static partial class OpenRpcValidator
 
             // A document that cannot be serialized (a referenceable with neither value nor reference, reported where
             // it occurs) gives nothing to resolve against, so only the reference's shape is checked.
-            if (!TryParsePointer(reference.Ref, out var tokens) || (_root is not null && Resolve(_root, tokens) is null))
+            if (!TryParsePointer(reference.Ref, out var tokens) || (_root is not null && (target = Resolve(_root, tokens)) is null))
             {
                 Error(path, $"The reference '{reference.Ref}' does not resolve to anything in the document.");
                 return null;
@@ -467,10 +494,52 @@ public static partial class OpenRpcValidator
             {
                 return document.ToJsonNode();
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
+            {
+                // ArgumentOutOfRangeException: an undefined enum value, such as a paramStructure, reported where it occurs.
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Checks that an entry of <c>methods</c> given as a reference resolves to a Method Object, following
+        /// internal references that point at other references, and returns that method's name.
+        /// </summary>
+        private string? ResolveMethodReference(OpenRpcReference reference, string path)
+        {
+            CheckReference(reference, path, section: null, out var target);
+            var visited = new HashSet<string>(StringComparer.Ordinal) { reference.Ref };
+            while (target is JsonObject obj && obj["$ref"] is JsonValue next && next.TryGetValue<string>(out var nextRef))
+            {
+                if (!nextRef.StartsWith('#'))
+                {
+                    return null;
+                }
+
+                target = _root is not null && visited.Add(nextRef) && TryParsePointer(nextRef, out var tokens) ? Resolve(_root, tokens) : null;
+                if (target is null)
+                {
+                    Error(path, $"The reference '{reference.Ref}' does not resolve to a Method Object.");
+                    return null;
+                }
+            }
+
+            // Nothing to check: the reference is external, does not resolve (already reported), or the document could not be serialized.
+            if (target is null)
             {
                 return null;
             }
+
+            if (target is not JsonObject method
+                || method["name"] is not JsonValue nameValue
+                || !nameValue.TryGetValue<string>(out var name)
+                || method["params"] is not JsonArray)
+            {
+                Error(path, $"The reference '{reference.Ref}' must point at a Method Object.");
+                return null;
+            }
+
+            return name;
         }
 
         private static JsonNode? Resolve(JsonNode root, IReadOnlyList<string> tokens)

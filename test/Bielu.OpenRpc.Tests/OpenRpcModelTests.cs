@@ -9,6 +9,8 @@ public class OpenRpcModelTests
     [Theory]
     [InlineData("contentDescriptors", "limit", "#/components/contentDescriptors/limit")]
     [InlineData("schemas", "a/b~c", "#/components/schemas/a~1b~0c")]
+    [InlineData("schemas", "a b", "#/components/schemas/a%20b")]
+    [InlineData("schemas", "a%20b", "#/components/schemas/a%2520b")]
     public void ToComponent_EscapesNameAsJsonPointerToken(string section, string name, string expected)
     {
         // Act

@@ -11,13 +11,16 @@ public sealed class OpenRpcReference : IOpenRpcSerializable
     /// <summary>Creates a reference to an entry of <see cref="OpenRpcComponents"/>.</summary>
     /// <param name="section">The components section, for example <c>contentDescriptors</c>.</param>
     /// <param name="name">The entry's key in that section.</param>
-    /// <returns>A reference to <c>#/components/{section}/{name}</c>, with <paramref name="name"/> escaped as a JSON Pointer token.</returns>
+    /// <returns>
+    /// A reference to <c>#/components/{section}/{name}</c>, with <paramref name="name"/> escaped as a JSON Pointer
+    /// token and then percent-encoded for the URI fragment, so a name such as <c>a%20b</c> is not decoded to <c>a b</c>.
+    /// </returns>
     public static OpenRpcReference ToComponent(string section, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(section);
         ArgumentException.ThrowIfNullOrEmpty(name);
 
-        var token = name.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+        var token = Uri.EscapeDataString(name.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal));
         return new OpenRpcReference { Ref = $"#/components/{section}/{token}" };
     }
 
