@@ -83,7 +83,9 @@ public class StreamJsonRpcAdapterTests
 
         // Assert
         search.ParamStructure.ShouldBe(OpenRpcParamStructure.ByName);
-        search.Params.Select(p => (p.Value!.Name, p.Value.Required)).ShouldBe([("text", (bool?)true), ("limit", null)]);
+        search.Params.Select(p => (p.Value!.Name, p.Value.Required)).ShouldBe([("text", (bool?)true), ("limit", null), ("category", null)]);
+        search.Params[0].Value!.Schema["type"]!.GetValue<string>().ShouldBe("string");
+        search.Params[2].Value!.Schema["type"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldBe(["string", "null"]);
     }
 
     [Fact]
@@ -96,6 +98,8 @@ public class StreamJsonRpcAdapterTests
         // 'filter' may be null, but StreamJsonRpc still requires it, as it has no default value.
         find.ParamStructure.ShouldBe(OpenRpcParamStructure.ByName);
         find.Params.Select(p => (p.Value!.Name, p.Value.Required)).ShouldBe([("filter", (bool?)true), ("query", true), ("page", null)]);
+        find.Params[0].Value!.Schema["type"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldBe(["string", "null"]);
+        find.Params[1].Value!.Schema["type"]!.GetValue<string>().ShouldBe("string");
     }
 
     [Fact]
@@ -196,6 +200,8 @@ public class StreamJsonRpcAdapterTests
         public required string Text { get; init; }
 
         public int Limit { get; init; } = 10;
+
+        public string? Category { get; init; }
     }
 
     public sealed class Calculator
