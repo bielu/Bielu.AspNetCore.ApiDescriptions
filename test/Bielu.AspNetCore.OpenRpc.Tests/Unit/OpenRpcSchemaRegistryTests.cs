@@ -162,6 +162,40 @@ public class OpenRpcSchemaRegistryTests
         }
 
         registry.Components["Root"]!["properties"]!["second"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Owner");
+        ShouldOnlyReferenceComponents(registry);
+    }
+
+    [Fact]
+    public void GetSchema_NullableCollectionOfTypeSeenTwice_StaysNullable()
+    {
+        // Arrange
+        var registry = CreateRegistry();
+
+        // Act
+        registry.GetSchema(typeof(Bags));
+
+        // Assert
+        var toys = registry.Components["Bag"]!["properties"]!["toys"]!["anyOf"]!.AsArray();
+        toys[0]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/ListOfToy");
+        toys[1]!["type"]!.GetValue<string>().ShouldBe("null");
+        registry.Components["ListOfToy"]!["type"]!.GetValue<string>().ShouldBe("array");
+        ShouldOnlyReferenceComponents(registry);
+    }
+
+    [Theory]
+    [InlineData(typeof(Shape))]
+    [InlineData(typeof(CircleAndShape))]
+    [InlineData(typeof(TwoShapes))]
+    public void GetSchema_PolymorphicLayouts_OnlyReferenceComponents(Type type)
+    {
+        // Arrange
+        var registry = CreateRegistry();
+
+        // Act
+        registry.GetSchema(type);
+
+        // Assert
+        ShouldOnlyReferenceComponents(registry);
     }
 
     [Fact]
@@ -180,7 +214,29 @@ public class OpenRpcSchemaRegistryTests
         branches[0]!["properties"]!["radius"].ShouldNotBeNull();
         branches[1]!["properties"]!["sides"].ShouldNotBeNull();
         registry.Components.Keys.ShouldNotContain("Circle");
+        ShouldOnlyReferenceComponents(registry);
     }
+
+    /// <summary>Every <c>$ref</c> left in the components points at a component, not at a path that hoisting moved.</summary>
+    private static void ShouldOnlyReferenceComponents(OpenRpcSchemaRegistry registry)
+    {
+        foreach (var component in registry.Components.Values)
+        {
+            foreach (var reference in References(component))
+            {
+                reference.ShouldStartWith("#/components/schemas/");
+            }
+        }
+    }
+
+    private static IEnumerable<string> References(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.SelectMany(property => property.Key == "$ref" && property.Value is JsonValue value
+            ? [value.GetValue<string>()]
+            : References(property.Value)),
+        JsonArray array => array.SelectMany(References),
+        _ => [],
+    };
 
     [Fact]
     public void AllowNull_AddsNullOnlyWhenMissing()
@@ -228,6 +284,14 @@ public sealed record Toy(int Id);
 public sealed record Owner(Toy? First, Toy? Second);
 
 public sealed record Root(Owner First, Owner Second);
+
+public sealed record Bag(List<Toy>? Toys);
+
+public sealed record Bags(Bag First, Bag Second);
+
+public sealed record CircleAndShape(Circle Circle, Shape Shape);
+
+public sealed record TwoShapes(Shape First, Shape Second);
 
 [JsonDerivedType(typeof(Circle), "circle")]
 [JsonDerivedType(typeof(Shape), "shape")]

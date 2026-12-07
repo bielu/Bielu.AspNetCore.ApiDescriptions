@@ -85,6 +85,7 @@ public sealed class OpenRpcSchemaRegistry
         if (!isStub && context.TypeInfo.Kind != JsonTypeInfoKind.Object && !_referencedTypes.Contains(type))
         {
             _inlineSchemas[type] = obj;
+            _nullableAtPath[PointerOf(context.Path)] = AllowsNull(obj);
             return schema;
         }
 
