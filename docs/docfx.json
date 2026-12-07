@@ -19,6 +19,9 @@
             "src/Bielu.AspNetCore.AsyncApi.Overlay/**",
             "src/Bielu.AspNetCore.Arazzo.Overlay/**",
             "src/Bielu.AspNetCore.Overlay/**",
+            "src/Bielu.OpenRpc/**",
+            "src/Bielu.OpenRpc.Readers/**",
+            "src/Bielu.AspNetCore.OpenRpc/**",
             "src/Bielu.Spec.Shared/**",
             "src/Bielu.AspNetCore.ApiCatalog/**",
             "src/Bielu.AspNetCore.AsyncApi.Templates/**",
@@ -98,6 +101,31 @@
         {
           "src": "..",
           "files": [
+            "src/Bielu.OpenRpc/**/*.csproj",
+            "src/Bielu.OpenRpc.Readers/**/*.csproj",
+            "src/Bielu.AspNetCore.OpenRpc/**/*.csproj"
+          ],
+          "exclude": [
+            "**/bin/**",
+            "**/obj/**",
+            "**/*.Tests/**",
+            "**/*.Tests.*/**",
+            "**/*.Test/**"
+          ]
+        }
+      ],
+      "dest": "api/openrpc",
+      "disableGitFeatures": false,
+      "disableDefaultFilter": false,
+      "properties": {
+        "TargetFramework": "net10.0"
+      }
+    },
+    {
+      "src": [
+        {
+          "src": "..",
+          "files": [
             "src/Bielu.AspNetCore.ApiCatalog/**/*.csproj"
           ],
           "exclude": [
@@ -129,7 +157,9 @@
           "api/overlay/**.yml",
           "api/overlay/index.md",
           "api/api-catalog/**.yml",
-          "api/api-catalog/index.md"
+          "api/api-catalog/index.md",
+          "api/openrpc/**.yml",
+          "api/openrpc/index.md"
         ]
       },
       {
