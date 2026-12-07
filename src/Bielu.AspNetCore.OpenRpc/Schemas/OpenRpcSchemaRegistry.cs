@@ -26,6 +26,10 @@ public sealed class OpenRpcSchemaRegistry
     private readonly HashSet<Type> _referencedTypes = [];
     private readonly Dictionary<Type, JsonObject> _inlineSchemas = [];
 
+    // Whether the schema hoisted at each exporter path allowed null, for the schema being exported: a stub that points
+    // there carries no type of its own, so it takes its nullability from its target.
+    private readonly Dictionary<string, bool> _nullableAtPath = new(StringComparer.Ordinal);
+
     internal OpenRpcSchemaRegistry(JsonSerializerOptions serializerOptions)
     {
         _serializerOptions = serializerOptions;
@@ -41,6 +45,7 @@ public sealed class OpenRpcSchemaRegistry
     {
         ArgumentNullException.ThrowIfNull(type);
 
+        _nullableAtPath.Clear();
         var exporterOptions = new JsonSchemaExporterOptions
         {
             TreatNullObliviousAsNonNullable = true,
@@ -65,17 +70,26 @@ public sealed class OpenRpcSchemaRegistry
         // components breaks those paths, so such a stub is replaced by a reference to the type's component. Objects
         // always get a component, stored when their schema is complete. A collection is inlined until a stub refers to
         // it (Pet.Children being a List<Pet> inside a Pet); then its inline schema, or the one still to come, is stored.
+        //
+        // The branches of a polymorphic type stay inline: each carries its type discriminator, so it is not the schema of
+        // its type used on its own, and the branch of a non-abstract base type would take the polymorphic union's name.
+        if (context.BaseTypeInfo is not null)
+        {
+            return schema;
+        }
+
         var type = context.TypeInfo.Type;
         var name = NameOf(type);
-        var isStub = obj["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var target)
-            && target.StartsWith('#') && !target.StartsWith(SchemasPointer, StringComparison.Ordinal);
+        var target = obj["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var text) ? text : null;
+        var isStub = target is not null && target.StartsWith('#') && !target.StartsWith(SchemasPointer, StringComparison.Ordinal);
         if (!isStub && context.TypeInfo.Kind != JsonTypeInfoKind.Object && !_referencedTypes.Contains(type))
         {
             _inlineSchemas[type] = obj;
             return schema;
         }
 
-        var nullable = RemoveNullType(obj);
+        var nullable = RemoveNullType(obj) | (isStub && _nullableAtPath.GetValueOrDefault(target!));
+        _nullableAtPath[PointerOf(context.Path)] = nullable;
         if (!isStub)
         {
             _components[name] = obj;
@@ -96,6 +110,30 @@ public sealed class OpenRpcSchemaRegistry
             ? new JsonObject { ["anyOf"] = new JsonArray(componentReference, new JsonObject { ["type"] = "null" }) }
             : componentReference;
     }
+
+    /// <summary>Returns <paramref name="schema"/>, or a schema that also allows <c>null</c> when it does not already.</summary>
+    internal static JsonNode AllowNull(JsonNode schema)
+    {
+        if (schema is not JsonObject obj || obj.Count == 0 || AllowsNull(obj))
+        {
+            return schema;
+        }
+
+        if (obj["type"] is JsonValue type && type.TryGetValue<string>(out var name))
+        {
+            obj["type"] = new JsonArray(name, "null");
+            return obj;
+        }
+
+        return new JsonObject { ["anyOf"] = new JsonArray(obj, new JsonObject { ["type"] = "null" }) };
+    }
+
+    private static bool AllowsNull(JsonObject schema) =>
+        IsNull(schema["type"])
+        || (schema["type"] is JsonArray types && types.Any(IsNull))
+        || (schema["anyOf"] is JsonArray branches && branches.Any(b => b is JsonObject branch && AllowsNull(branch)));
+
+    private static bool IsNull(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) && text == "null";
 
     /// <summary>Removes <c>"null"</c> from a <c>type</c> array, so the component describes the type itself; returns whether it was there.</summary>
     private static bool RemoveNullType(JsonObject schema)
@@ -151,11 +189,26 @@ public sealed class OpenRpcSchemaRegistry
             return type.Name;
         }
 
-        var builder = new StringBuilder(type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)]).Append("Of");
+        // A type nested in a generic type is generic too, without a backtick of its own when it declares no type
+        // parameters (Outer`1+Payload); its arguments are then those of the enclosing type.
+        var tick = type.Name.IndexOf('`', StringComparison.Ordinal);
+        var builder = new StringBuilder(tick < 0 ? type.Name : type.Name[..tick]).Append("Of");
         var arguments = type.GetGenericArguments();
         for (var i = 0; i < arguments.Length; i++)
         {
             builder.Append(i == 0 ? string.Empty : "And").Append(FriendlyName(arguments[i]));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>The JSON Pointer fragment the exporter uses for a schema at <paramref name="path"/>, as in its stubs' <c>$ref</c>.</summary>
+    private static string PointerOf(ReadOnlySpan<string> path)
+    {
+        var builder = new StringBuilder("#");
+        foreach (var segment in path)
+        {
+            builder.Append('/').Append(EscapePointerToken(segment));
         }
 
         return builder.ToString();

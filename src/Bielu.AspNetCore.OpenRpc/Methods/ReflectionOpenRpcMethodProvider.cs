@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using Bielu.AspNetCore.OpenRpc.Attributes;
+using Bielu.AspNetCore.OpenRpc.Schemas;
 using Bielu.OpenRpc.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -45,6 +46,7 @@ internal sealed class ReflectionOpenRpcMethodProvider(
     {
         var attribute = method.GetCustomAttribute<OpenRpcMethodAttribute>();
         var parameters = method.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
+        var nullability = new NullabilityInfoContext();
 
         return new OpenRpcMethod
         {
@@ -60,17 +62,18 @@ internal sealed class ReflectionOpenRpcMethodProvider(
                     Description = parameter.GetCustomAttribute<DescriptionAttribute>()?.Description,
                     // Only a default value makes a param optional: JSON-RPC servers bind a missing param to its default,
                     // and fail the call when a param without one is left out, even if it may be null.
-                    Required = parameter.HasDefaultValue || parameter.IsOptional ? null : true,
-                    Schema = context.Schemas.GetSchema(parameter.ParameterType),
+                    Required = parameter.HasDefaultValue ? null : true,
+                    Schema = Schema(parameter.ParameterType, nullability.Create(parameter), context),
                 })
                 .ToList(),
-            Result = Result(method, attribute, context),
+            Result = Result(method, attribute, nullability, context),
             Errors = Errors(method),
             Deprecated = method.GetCustomAttribute<ObsoleteAttribute>() is not null ? true : null,
         };
     }
 
-    private static OpenRpcReferenceable<OpenRpcContentDescriptor>? Result(MethodInfo method, OpenRpcMethodAttribute? attribute, OpenRpcMethodProviderContext context)
+    private static OpenRpcReferenceable<OpenRpcContentDescriptor>? Result(
+        MethodInfo method, OpenRpcMethodAttribute? attribute, NullabilityInfoContext nullability, OpenRpcMethodProviderContext context)
     {
         if (attribute?.IsNotification == true)
         {
@@ -81,8 +84,27 @@ internal sealed class ReflectionOpenRpcMethodProvider(
         return new OpenRpcContentDescriptor
         {
             Name = "result",
-            Schema = resultType is null ? new JsonObject { ["type"] = "null" } : context.Schemas.GetSchema(resultType),
+            Schema = resultType is null
+                ? new JsonObject { ["type"] = "null" }
+                : Schema(resultType, ResultNullability(method, nullability), context),
         };
+    }
+
+    /// <summary>
+    /// The schema of a param or result. The schema of a type does not know whether a reference type was declared
+    /// nullable (<c>string?</c>), so that is read from the declaration and null is allowed here.
+    /// </summary>
+    private static JsonNode Schema(Type type, NullabilityInfo info, OpenRpcMethodProviderContext context)
+    {
+        var schema = context.Schemas.GetSchema(type);
+        return !type.IsValueType && info.ReadState == NullabilityState.Nullable ? OpenRpcSchemaRegistry.AllowNull(schema) : schema;
+    }
+
+    /// <summary>The nullability of what a method's response carries, looking inside a <see cref="Task{TResult}"/> or <see cref="ValueTask{TResult}"/>.</summary>
+    private static NullabilityInfo ResultNullability(MethodInfo method, NullabilityInfoContext nullability)
+    {
+        var info = nullability.Create(method.ReturnParameter);
+        return UnwrapTask(method.ReturnType) != method.ReturnType ? info.GenericTypeArguments[0] : info;
     }
 
     /// <summary>The type a method's response carries, unwrapping tasks; <see langword="null"/> when it carries none.</summary>

@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Bielu.AspNetCore.OpenRpc.Methods;
 using Bielu.AspNetCore.OpenRpc.Schemas;
 using Bielu.AspNetCore.OpenRpc.Transformers;
@@ -54,11 +55,16 @@ internal sealed class OpenRpcDocumentService(
 
     private async Task<OpenRpcDocument> BuildAsync(OpenRpcOptions options, CancellationToken cancellationToken)
     {
-        var schemas = new OpenRpcSchemaRegistry(options.SerializerOptions ?? DefaultSerializerOptions(options.DocumentName));
+        // This service is a singleton, so its provider is the root one: a scope lets method providers and transformers
+        // use scoped services, and releases them, sync or async, once the document is built.
+        await using var scope = services.CreateAsyncScope();
+        var scopedServices = scope.ServiceProvider;
+
+        var schemas = new OpenRpcSchemaRegistry(SchemaSerializerOptions(options));
         var providerContext = new OpenRpcMethodProviderContext
         {
             DocumentName = options.DocumentName,
-            ApplicationServices = services,
+            ApplicationServices = scopedServices,
             Schemas = schemas,
         };
 
@@ -76,7 +82,7 @@ internal sealed class OpenRpcDocumentService(
             OpenRpc = options.Version.ToVersionString(),
             Info = options.Info ?? new OpenRpcInfo
             {
-                Title = services.GetService<IHostEnvironment>() is { } environment
+                Title = scopedServices.GetService<IHostEnvironment>() is { } environment
                     ? $"{environment.ApplicationName} | {options.DocumentName}"
                     : options.DocumentName,
                 Version = OpenRpcDefaults.DefaultInfoVersion,
@@ -91,7 +97,7 @@ internal sealed class OpenRpcDocumentService(
         // cannot leave its change in the options for the next attempt.
         var document = OpenRpcStringReader.Read(draft.ToJsonNode().ToJsonString()).Document!;
 
-        var context = new OpenRpcDocumentTransformerContext { DocumentName = options.DocumentName, ApplicationServices = services };
+        var context = new OpenRpcDocumentTransformerContext { DocumentName = options.DocumentName, ApplicationServices = scopedServices };
         foreach (var transformer in options.DocumentTransformers)
         {
             await transformer.TransformAsync(document, context, cancellationToken).ConfigureAwait(false);
@@ -104,6 +110,41 @@ internal sealed class OpenRpcDocumentService(
         }
 
         return document;
+    }
+
+    /// <summary>
+    /// The options schemas are generated with. The exporter makes the options it is given read-only and needs a
+    /// <see cref="JsonSerializerOptions.TypeInfoResolver"/>, which serialization would otherwise fill in on first use,
+    /// so the app's options are copied unless they are already read-only, and get the reflection-based resolver when they
+    /// have none.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The options have no resolver and reflection-based serialization is disabled.</exception>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The reflection-based resolver is used only when reflection-based serialization is enabled, which this checks.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050",
+        Justification = "The reflection-based resolver is used only when reflection-based serialization is enabled, which this checks.")]
+    private static JsonSerializerOptions SchemaSerializerOptions(OpenRpcOptions options)
+    {
+        if (options.SerializerOptions is not { } configured)
+        {
+            return DefaultSerializerOptions(options.DocumentName);
+        }
+
+        if (configured.IsReadOnly)
+        {
+            return configured;
+        }
+
+        var copy = new JsonSerializerOptions(configured);
+        if (copy.TypeInfoResolver is null)
+        {
+            copy.TypeInfoResolver = JsonSerializer.IsReflectionEnabledByDefault
+                ? new DefaultJsonTypeInfoResolver()
+                : throw ReflectionDisabled(options.DocumentName);
+        }
+
+        copy.MakeReadOnly();
+        return copy;
     }
 
     /// <summary>
@@ -128,8 +169,10 @@ internal sealed class OpenRpcDocumentService(
     private static JsonSerializerOptions DefaultSerializerOptions(string documentName) =>
         JsonSerializer.IsReflectionEnabledByDefault
             ? StrictWebOptions.Value
-            : throw new InvalidOperationException(
-                $"Reflection-based JSON serialization is disabled, so the OpenRPC document '{documentName}' needs OpenRpcOptions.SerializerOptions with a source-generated TypeInfoResolver to generate schemas.");
+            : throw ReflectionDisabled(documentName);
+
+    private static InvalidOperationException ReflectionDisabled(string documentName) => new(
+        $"Reflection-based JSON serialization is disabled, so the OpenRPC document '{documentName}' needs OpenRpcOptions.SerializerOptions with a source-generated TypeInfoResolver to generate schemas.");
 }
 
 /// <summary>Thrown when the OpenRPC document built from an app's options breaks the specification.</summary>

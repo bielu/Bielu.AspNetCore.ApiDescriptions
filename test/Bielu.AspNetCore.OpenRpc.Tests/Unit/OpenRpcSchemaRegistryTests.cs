@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Bielu.AspNetCore.OpenRpc.Schemas;
 using Bielu.AspNetCore.OpenRpc.Tests.Fixtures;
 using Shouldly;
@@ -124,9 +125,73 @@ public class OpenRpcSchemaRegistryTests
     [InlineData(typeof(Pet[]), "PetArray")]
     [InlineData(typeof(Page<Pet>), "PageOfPet")]
     [InlineData(typeof(Dictionary<string, Pet>), "DictionaryOfStringAndPet")]
+    [InlineData(typeof(Outer<string>.Payload), "PayloadOfString")]
     public void FriendlyName_DescribesType(Type type, string expected)
     {
         OpenRpcSchemaRegistry.FriendlyName(type).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void GetSchema_TypeNestedInGenericType_IsDescribed()
+    {
+        // Arrange
+        var registry = CreateRegistry();
+
+        // Act
+        var schema = registry.GetSchema(typeof(Outer<string>.Payload));
+
+        // Assert
+        schema["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/PayloadOfString");
+    }
+
+    [Fact]
+    public void GetSchema_NullablePropertyOfTypeSeenTwice_StaysNullable()
+    {
+        // Arrange
+        var registry = CreateRegistry();
+
+        // Act
+        registry.GetSchema(typeof(Root));
+
+        // Assert
+        foreach (var name in new[] { "first", "second" })
+        {
+            var favorite = registry.Components["Owner"]!["properties"]![name]!["anyOf"]!.AsArray();
+            favorite[0]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Toy");
+            favorite[1]!["type"]!.GetValue<string>().ShouldBe("null");
+        }
+
+        registry.Components["Root"]!["properties"]!["second"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Owner");
+    }
+
+    [Fact]
+    public void GetSchema_PolymorphicBaseType_KeepsEveryBranch()
+    {
+        // Arrange
+        var registry = CreateRegistry();
+
+        // Act
+        var schema = registry.GetSchema(typeof(Shape));
+
+        // Assert
+        schema["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Shape");
+        var branches = registry.Components["Shape"]!["anyOf"]!.AsArray();
+        branches.Select(b => b!["properties"]!["$type"]!["const"]!.GetValue<string>()).ShouldBe(["circle", "shape"]);
+        branches[0]!["properties"]!["radius"].ShouldNotBeNull();
+        branches[1]!["properties"]!["sides"].ShouldNotBeNull();
+        registry.Components.Keys.ShouldNotContain("Circle");
+    }
+
+    [Fact]
+    public void AllowNull_AddsNullOnlyWhenMissing()
+    {
+        // Act & Assert
+        OpenRpcSchemaRegistry.AllowNull(new JsonObject { ["type"] = "string" })["type"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldBe(["string", "null"]);
+        OpenRpcSchemaRegistry.AllowNull(new JsonObject { ["$ref"] = "#/components/schemas/Pet" })["anyOf"]!.AsArray().Count.ShouldBe(2);
+        var alreadyNullable = new JsonObject { ["type"] = new JsonArray("string", "null") };
+        OpenRpcSchemaRegistry.AllowNull(alreadyNullable).ShouldBeSameAs(alreadyNullable);
+        var anything = new JsonObject();
+        OpenRpcSchemaRegistry.AllowNull(anything).ShouldBeSameAs(anything);
     }
 
     [Fact]
@@ -148,4 +213,30 @@ public class OpenRpcSchemaRegistryTests
         schema.Parent.ShouldBeNull();
         Should.NotThrow(() => new JsonObject { ["schema"] = schema });
     }
+}
+
+public sealed class Outer<T>
+{
+    public sealed class Payload
+    {
+        public int Size { get; set; }
+    }
+}
+
+public sealed record Toy(int Id);
+
+public sealed record Owner(Toy? First, Toy? Second);
+
+public sealed record Root(Owner First, Owner Second);
+
+[JsonDerivedType(typeof(Circle), "circle")]
+[JsonDerivedType(typeof(Shape), "shape")]
+public class Shape
+{
+    public int Sides { get; set; }
+}
+
+public sealed class Circle : Shape
+{
+    public double Radius { get; set; }
 }

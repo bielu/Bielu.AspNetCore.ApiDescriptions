@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Nodes;
 using Bielu.AspNetCore.OpenRpc.Services;
 using Bielu.AspNetCore.OpenRpc.Transformers;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bielu.AspNetCore.OpenRpc.Extensions;
 
@@ -37,8 +38,10 @@ public static class OpenRpcDiscoveryExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentName);
 
+        // A scope, as MapOpenRpc and build-time generation give transformers: the caller may pass the root provider.
+        await using var scope = services.CreateAsyncScope();
         var serialized = await OpenRpcDocumentSerializer.SerializeAsync(
-            services, documentName.ToLowerInvariant(), OpenRpcDocumentFormat.Json, cancellationToken).ConfigureAwait(false);
+            scope.ServiceProvider, documentName.ToLowerInvariant(), OpenRpcDocumentFormat.Json, cancellationToken).ConfigureAwait(false);
         return JsonNode.Parse(serialized)!;
     }
 }

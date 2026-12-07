@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Runtime.InteropServices;
+using System.Text.Json;
 using Bielu.AspNetCore.OpenRpc.Methods;
 using Bielu.AspNetCore.OpenRpc.Schemas;
 using Bielu.AspNetCore.OpenRpc.Tests.Fixtures;
@@ -103,6 +104,34 @@ public class ReflectionOpenRpcMethodProviderTests
     }
 
     [Fact]
+    public async Task GetMethodsAsync_OptionalAttributeWithoutDefault_IsRequired()
+    {
+        // Act
+        var method = await DescribeSingleAsync(typeof(OptionalWithoutDefault));
+
+        // Assert
+        method.Params.Single().Value!.Required.ShouldBe(true);
+    }
+
+    [Fact]
+    public async Task GetMethodsAsync_NullableReferenceTypes_AllowNull()
+    {
+        // Act
+        var methods = (await DescribeAllAsync(typeof(NullableReferences))).ToDictionary(m => m.Name);
+
+        // Assert
+        var find = methods["FindAsync"];
+        Types(find.Params[0].Value!.Schema).ShouldBe(["string", "null"]);
+        find.Params[1].Value!.Schema["type"]!.GetValue<string>().ShouldBe("string");
+        Types(find.Result!.Value!.Schema).ShouldBe(["string", "null"]);
+        var pet = methods["GetPet"].Result!.Value!.Schema["anyOf"]!.AsArray();
+        pet[0]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Pet");
+        pet[1]!["type"]!.GetValue<string>().ShouldBe("null");
+        methods["Name"].Result!.Value!.Schema["type"]!.GetValue<string>().ShouldBe("string");
+        Types(methods["Count"].Result!.Value!.Schema).ShouldBe(["integer", "null"]);
+    }
+
+    [Fact]
     public async Task GetMethodsAsync_Results_UnwrapTasks()
     {
         // Act
@@ -159,6 +188,41 @@ public class ReflectionOpenRpcMethodProviderTests
         method.Tags.ShouldBeNull();
         method.Errors.ShouldBeNull();
         method.Params.Single().Value!.Name.ShouldBe("value");
+    }
+
+    private static async Task<IEnumerable<OpenRpcMethod>> DescribeAllAsync(Type type)
+    {
+        var provider = new ReflectionOpenRpcMethodProvider(type, null);
+        var context = new OpenRpcMethodProviderContext
+        {
+            DocumentName = "v1",
+            ApplicationServices = new ServiceCollection().BuildServiceProvider(),
+            Schemas = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict),
+        };
+        return await provider.GetMethodsAsync(context, CancellationToken.None);
+    }
+
+    private static async Task<OpenRpcMethod> DescribeSingleAsync(Type type) => (await DescribeAllAsync(type)).Single();
+
+    private static string[] Types(System.Text.Json.Nodes.JsonNode schema) =>
+        schema["type"]!.AsArray().Select(t => t!.GetValue<string>()).ToArray();
+
+    private sealed class OptionalWithoutDefault
+    {
+        public void Set([Optional] string? hint)
+        {
+        }
+    }
+
+    private sealed class NullableReferences
+    {
+        public Task<string?> FindAsync(string? name, string value) => Task.FromResult<string?>(name ?? value);
+
+        public Pet? GetPet() => null;
+
+        public string Name() => string.Empty;
+
+        public int? Count() => null;
     }
 
     private sealed class Nullables

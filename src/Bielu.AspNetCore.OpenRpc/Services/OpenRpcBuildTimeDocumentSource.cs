@@ -38,7 +38,7 @@ internal sealed class OpenRpcBuildTimeDocumentSource(
         ArgumentNullException.ThrowIfNull(writer);
 
         // A scope, as MapOpenRpc gives transformers the request's services.
-        using var scope = serviceProvider.CreateScope();
+        await using var scope = serviceProvider.CreateAsyncScope();
         var serialized = await OpenRpcDocumentSerializer.SerializeAsync(
             scope.ServiceProvider, documentName.ToLowerInvariant(), OpenRpcDocumentFormat.Json, CancellationToken.None);
 

@@ -34,7 +34,8 @@ expose a target object:
 | --- | --- |
 | method name, or `[OpenRpcMethod("name")]` | `name` (pass a `nameTransform` to `AddMethods` to camelCase names) |
 | parameters, except a `CancellationToken` | `params`, in order |
-| a parameter with a default value | `required` left out; any other parameter is `required: true`, even one that may be `null`, since a JSON-RPC server fails a call that leaves it out |
+| a parameter with a default value | `required` left out; any other parameter is `required: true`, even one that may be `null` or is marked `[Optional]`, since a JSON-RPC server fails a call that leaves it out |
+| a nullable reference type (`string?`) as a parameter or result | a schema that also allows `null` |
 | return type, with `Task<T>`/`ValueTask<T>` unwrapped | `result` |
 | `void`, `Task`, `ValueTask` | `result` with a `null` schema; with `[OpenRpcMethod(IsNotification = true)]`, no `result` |
 | `[OpenRpcError(code, message)]` on the method or class | `errors` (the method's own code wins) |

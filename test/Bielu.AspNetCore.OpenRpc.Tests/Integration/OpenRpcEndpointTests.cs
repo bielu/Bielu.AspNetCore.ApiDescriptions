@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bielu.AspNetCore.OpenRpc.Extensions;
 using Bielu.AspNetCore.OpenRpc.Services;
@@ -29,6 +30,7 @@ public class OpenRpcEndpointTests
         builder.WebHost.UseTestServer();
         builder.Host.UseDefaultServiceProvider(o => o.ValidateScopes = true);
         builder.Services.AddScoped<ScopedDependency>();
+        builder.Services.AddScoped<AsyncOnlyDisposable>();
         builder.Services.AddOpenRpc(documentName, options =>
         {
             options.AddMethods<Calculator>();
@@ -241,6 +243,71 @@ public class OpenRpcEndpointTests
     }
 
     [Fact]
+    public async Task BuildTime_TransformerUsingAsyncOnlyDisposableService_Succeeds()
+    {
+        // Arrange
+        await using var app = await CreateAppAsync(options => options.AddSerializedDocumentTransformer((document, context, _) =>
+        {
+            context.ApplicationServices.GetRequiredService<AsyncOnlyDisposable>();
+            return ValueTask.FromResult(document);
+        }));
+        var provider = app.Services.GetRequiredService<IDocumentProvider>();
+        using var writer = new StringWriter();
+
+        // Act
+        await provider.GenerateAsync("v1", writer);
+
+        // Assert
+        OpenRpcStringReader.Read(writer.ToString()).HasErrors.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DocumentTransformer_WithScopedDependency_IsResolvedInAScope()
+    {
+        // Arrange
+        await using var app = await CreateAppAsync(options => options.AddDocumentTransformer<ScopedDependencyTransformer>());
+
+        // Act
+        var json = JsonNode.Parse(await app.GetTestClient().GetStringAsync("/openrpc/v1.json"))!;
+
+        // Assert
+        json["info"]!["description"]!.GetValue<string>().ShouldBe("Scoped.");
+    }
+
+    [Fact]
+    public async Task SerializerOptions_WithoutResolver_AreCopiedAndGetOne()
+    {
+        // Arrange
+        var serializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        await using var app = await CreateAppAsync(options => options.SerializerOptions = serializerOptions);
+
+        // Act
+        var document = await app.Services.GetRequiredKeyedService<IOpenRpcDocumentProvider>("v1").GetOpenRpcDocumentAsync();
+
+        // Assert
+        document.Methods.Count.ShouldBe(8);
+        serializerOptions.IsReadOnly.ShouldBeFalse();
+        serializerOptions.TypeInfoResolver.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Discovery_FromRootProvider_GivesTransformersAScope()
+    {
+        // Arrange
+        await using var app = await CreateAppAsync(options => options.AddSerializedDocumentTransformer((document, context, _) =>
+        {
+            context.ApplicationServices.GetRequiredService<ScopedDependency>();
+            return ValueTask.FromResult(document);
+        }));
+
+        // Act
+        var discovered = await app.Services.GetOpenRpcDiscoveryDocumentAsync();
+
+        // Assert
+        discovered["methods"]!.AsArray().Count.ShouldBe(8);
+    }
+
+    [Fact]
     public async Task Discovery_ReturnsTheServedDocument()
     {
         // Arrange
@@ -295,6 +362,21 @@ public class OpenRpcEndpointTests
     }
 
     public sealed class ScopedDependency;
+
+    public sealed class AsyncOnlyDisposable : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class ScopedDependencyTransformer(ScopedDependency dependency) : IOpenRpcDocumentTransformer
+    {
+        public Task TransformAsync(OpenRpcDocument document, OpenRpcDocumentTransformerContext context, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(dependency);
+            document.Info.Description = "Scoped.";
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class DescribingTransformer : IOpenRpcDocumentTransformer
     {
