@@ -277,6 +277,32 @@ public class StreamJsonRpcAdapterTests
         ((Dictionary<string, object?>)plain["o"]!).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddOpenRpcDiscovery_NumberBeyondDouble_IsReturnedAsItsText(bool systemTextJson)
+    {
+        // Arrange
+        await using var services = CreateServices(null, options => options.AddSerializedDocumentTransformer((json, _, _) =>
+        {
+            var document = JsonNode.Parse(json)!;
+            document["x-huge"] = JsonNode.Parse("1e400");
+            return ValueTask.FromResult(document.ToJsonString());
+        }));
+        var (client, server) = Connect(services, null, systemTextJson ? () => new SystemTextJsonFormatter() : null);
+        using var _ = client;
+        using var __ = server;
+
+        // Act
+        var discovered = systemTextJson
+            ? await client.InvokeAsync<JsonNode>(OpenRpcDiscoveryExtensions.DiscoverMethodName)
+            : JsonNode.Parse((await client.InvokeAsync<JToken>(OpenRpcDiscoveryExtensions.DiscoverMethodName)).ToString());
+
+        // Assert
+        discovered!["x-huge"]!.GetValue<string>().ShouldBe("1e400");
+        discovered["openrpc"]!.GetValue<string>().ShouldNotBeNullOrEmpty();
+    }
+
     private static JsonMessageFormatter DecimalReadingFormatter()
     {
         var formatter = new JsonMessageFormatter();
@@ -287,7 +313,8 @@ public class StreamJsonRpcAdapterTests
     [Theory]
     [InlineData("1.5", typeof(double))]
     [InlineData("0.1", typeof(double))]
-    [InlineData("1e400", typeof(double))]
+    [InlineData("1e400", typeof(string))]
+    [InlineData("-1E+400", typeof(string))]
     [InlineData("-2.50E-3", typeof(double))]
     [InlineData("0.1234567890123456789012345678", typeof(decimal))]
     [InlineData("-1234567890.123456789", typeof(decimal))]
@@ -302,6 +329,10 @@ public class StreamJsonRpcAdapterTests
         if (expected == typeof(decimal))
         {
             ((decimal)plain!).ToString(System.Globalization.CultureInfo.InvariantCulture).ShouldBe(json);
+        }
+        else if (expected == typeof(string))
+        {
+            plain.ShouldBe(json);
         }
     }
 

@@ -75,8 +75,13 @@ jsonRpc.AddOpenRpcDiscovery(app.Services);
 | `UseSingleObjectParameterDeserialization` | the parameter type's properties as params, `paramStructure: by-name` |
 | `ClientRequiresNamedArguments` | `paramStructure: by-name` |
 
-`AddOpenRpcDiscovery()` answers `rpc.discover` with the document `MapOpenRpc()` serves, whichever formatter the
-connection uses.
+`AddOpenRpcDiscovery()` answers `rpc.discover` with the document `MapOpenRpc()` serves, under any of StreamJsonRpc's
+formatters. Two kinds of number can't be carried exactly as numbers, so they change type:
+
+- A fraction that only `decimal` holds exactly, beyond about 17 significant digits, is written as a string by the
+  MessagePack formatter. The JSON formatters write it as a number.
+- A number beyond the range of `double`, such as `1e400`, is returned as its JSON text in a string, under every
+  formatter.
 
 ## Schemas
 

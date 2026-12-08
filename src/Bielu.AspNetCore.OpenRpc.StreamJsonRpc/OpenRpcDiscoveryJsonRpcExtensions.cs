@@ -21,7 +21,9 @@ public static class OpenRpcDiscoveryJsonRpcExtensions
     /// The document is returned as plain dictionaries, lists and values, which every StreamJsonRpc formatter
     /// (Newtonsoft.Json, System.Text.Json, MessagePack) writes as the document's own JSON structure. Numbers are kept
     /// exact where a .NET number type can hold them; a fraction that only <see cref="decimal"/> holds exactly is
-    /// returned as one, which the MessagePack formatter writes as a string.
+    /// returned as one, which the MessagePack formatter writes as a string. A number beyond the range of
+    /// <see cref="double"/>, such as <c>1e400</c>, is returned as its JSON text in a string, since no formatter can
+    /// write it as a number.
     /// </remarks>
     /// <example>
     /// <code>
@@ -65,11 +67,19 @@ public static class OpenRpcDiscoveryJsonRpcExtensions
     /// A non-integer number, or one beyond <see cref="ulong"/>: a <see cref="double"/> when that holds it exactly, as it
     /// does most fractions. Otherwise a <see cref="decimal"/> when that does, since every formatter but MessagePack
     /// writes one exactly; MessagePack writes it as a string, so it is only used where a double would change the value.
+    /// A number beyond the range of a double is returned as its JSON text: as a double it would be infinite, which the
+    /// System.Text.Json formatter refuses to write and the Newtonsoft.Json one writes as invalid JSON.
     /// </summary>
     private static object Fraction(JsonValue value)
     {
+        var json = value.ToJsonString();
         var number = value.GetValue<double>();
-        var text = Canonical(value.ToJsonString());
+        if (!double.IsFinite(number))
+        {
+            return json;
+        }
+
+        var text = Canonical(json);
         if (Canonical(number.ToString("R", CultureInfo.InvariantCulture)) == text)
         {
             return number;
