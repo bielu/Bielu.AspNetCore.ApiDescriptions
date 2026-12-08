@@ -201,16 +201,18 @@ public class StreamJsonRpcAdapterTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AddOpenRpcDiscovery_KeepsIntegersBeyondLong(bool systemTextJson)
+    public async Task AddOpenRpcDiscovery_KeepsNumbersExact(bool systemTextJson)
     {
         // Arrange
         await using var services = CreateServices(null, options => options.AddSerializedDocumentTransformer((json, _, _) =>
         {
             var document = JsonNode.Parse(json)!;
             document["x-big"] = JsonNode.Parse("18446744073709551615");
+            document["x-precise"] = JsonNode.Parse("0.1234567890123456789012345678");
             return ValueTask.FromResult(document.ToJsonString());
         }));
-        var (client, server) = Connect(services, null, systemTextJson ? () => new SystemTextJsonFormatter() : null);
+        // The Newtonsoft.Json client reads fractions as decimals, so the test sees what the server wrote.
+        var (client, server) = Connect(services, null, systemTextJson ? () => new SystemTextJsonFormatter() : DecimalReadingFormatter);
         using var _ = client;
         using var __ = server;
         var expected = await services.GetOpenRpcDiscoveryDocumentAsync();
@@ -222,6 +224,7 @@ public class StreamJsonRpcAdapterTests
 
         // Assert
         discovered!["x-big"]!.ToJsonString().ShouldBe("18446744073709551615");
+        discovered["x-precise"]!.ToJsonString().ShouldBe("0.1234567890123456789012345678");
         JsonNode.DeepEquals(discovered, expected).ShouldBeTrue();
     }
 
@@ -270,7 +273,36 @@ public class StreamJsonRpcAdapterTests
 
         // Assert
         ((List<object?>)plain["a"]!).ShouldBe([1L, 1.5, "s", true, false, null, ulong.MaxValue]);
+        ((List<object?>)plain["a"]!)[6].ShouldBeOfType<ulong>();
         ((Dictionary<string, object?>)plain["o"]!).ShouldBeEmpty();
+    }
+
+    private static JsonMessageFormatter DecimalReadingFormatter()
+    {
+        var formatter = new JsonMessageFormatter();
+        formatter.JsonSerializer.FloatParseHandling = Newtonsoft.Json.FloatParseHandling.Decimal;
+        return formatter;
+    }
+
+    [Theory]
+    [InlineData("1.5", typeof(double))]
+    [InlineData("0.1", typeof(double))]
+    [InlineData("1e400", typeof(double))]
+    [InlineData("-2.50E-3", typeof(double))]
+    [InlineData("0.1234567890123456789012345678", typeof(decimal))]
+    [InlineData("-1234567890.123456789", typeof(decimal))]
+    [InlineData("0.12345678901234567890123456789012345", typeof(double))]
+    public void ToPlainObject_Fractions_UseDecimalOnlyWhereDoubleChangesTheValue(string json, Type expected)
+    {
+        // Act
+        var plain = OpenRpcDiscoveryJsonRpcExtensions.ToPlainObject(JsonNode.Parse(json));
+
+        // Assert
+        plain.ShouldBeOfType(expected);
+        if (expected == typeof(decimal))
+        {
+            ((decimal)plain!).ToString(System.Globalization.CultureInfo.InvariantCulture).ShouldBe(json);
+        }
     }
 
     [Fact]

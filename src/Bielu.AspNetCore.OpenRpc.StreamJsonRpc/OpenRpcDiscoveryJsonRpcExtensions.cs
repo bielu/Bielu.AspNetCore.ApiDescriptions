@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bielu.AspNetCore.OpenRpc.Extensions;
 using StreamJsonRpc;
@@ -18,7 +19,9 @@ public static class OpenRpcDiscoveryJsonRpcExtensions
     /// <returns>The connection, for chaining.</returns>
     /// <remarks>
     /// The document is returned as plain dictionaries, lists and values, which every StreamJsonRpc formatter
-    /// (Newtonsoft.Json, System.Text.Json, MessagePack) writes as the document's own JSON structure.
+    /// (Newtonsoft.Json, System.Text.Json, MessagePack) writes as the document's own JSON structure. Numbers are kept
+    /// exact where a .NET number type can hold them; a fraction that only <see cref="decimal"/> holds exactly is
+    /// returned as one, which the MessagePack formatter writes as a string.
     /// </remarks>
     /// <example>
     /// <code>
@@ -51,11 +54,54 @@ public static class OpenRpcDiscoveryJsonRpcExtensions
             JsonValueKind.False => false,
             JsonValueKind.Number when value.TryGetValue<long>(out var integer) => integer,
             JsonValueKind.Number when value.TryGetValue<ulong>(out var unsigned) => unsigned,
-            // Not decimal, which MessagePack writes as a string.
-            JsonValueKind.Number => value.GetValue<double>(),
+            JsonValueKind.Number => Fraction(value),
             JsonValueKind.String => value.GetValue<string>(),
             _ => null,
         },
         _ => null,
     };
+
+    /// <summary>
+    /// A non-integer number, or one beyond <see cref="ulong"/>: a <see cref="double"/> when that holds it exactly, as it
+    /// does most fractions. Otherwise a <see cref="decimal"/> when that does, since every formatter but MessagePack
+    /// writes one exactly; MessagePack writes it as a string, so it is only used where a double would change the value.
+    /// </summary>
+    private static object Fraction(JsonValue value)
+    {
+        var number = value.GetValue<double>();
+        var text = Canonical(value.ToJsonString());
+        if (Canonical(number.ToString("R", CultureInfo.InvariantCulture)) == text)
+        {
+            return number;
+        }
+
+        return value.TryGetValue<decimal>(out var exact) && Canonical(exact.ToString(CultureInfo.InvariantCulture)) == text
+            ? exact
+            : number;
+    }
+
+    /// <summary>A number's sign, significant digits and power of ten, so equal numbers written differently compare equal.</summary>
+    private static (bool Negative, string Digits, int Exponent) Canonical(string number)
+    {
+        var negative = number.StartsWith('-');
+        var text = number.TrimStart('-', '+');
+        var exponent = 0;
+        var e = text.IndexOfAny(['e', 'E']);
+        if (e >= 0)
+        {
+            exponent = int.Parse(text[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            text = text[..e];
+        }
+
+        var dot = text.IndexOf('.', StringComparison.Ordinal);
+        if (dot >= 0)
+        {
+            exponent -= text.Length - dot - 1;
+            text = text.Remove(dot, 1);
+        }
+
+        text = text.TrimStart('0');
+        var digits = text.TrimEnd('0');
+        return digits.Length == 0 ? (false, "0", 0) : (negative, digits, exponent + text.Length - digits.Length);
+    }
 }
