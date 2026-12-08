@@ -29,13 +29,13 @@ jsonRpc.StartListening();
 
 StreamJsonRpc's rules are followed:
 
-- `[JsonRpcMethod("name")]` names a method.
-- `[JsonRpcIgnore]` leaves a method out.
-- `MethodNameTransform` and `ParameterNameTransform` apply.
+- `[JsonRpcMethod("name")]` names a method, and `[JsonRpcIgnore]` leaves one out, set on the method or on the interface method it implements.
+- `[JsonRpcParameter("name")]` names a parameter.
+- `MethodNameTransform` and `ParameterNameTransform` apply, to explicit names too.
 - `UseSingleObjectParameterDeserialization` describes the single parameter's properties as by-name params.
 - `ClientRequiresNamedArguments` makes the method by-name.
 
-`[OpenRpcMethod]`, `[OpenRpcError]` and ASP.NET Core's endpoint attributes describe the rest.
+`[OpenRpcMethod]`, `[OpenRpcError]` and ASP.NET Core's endpoint attributes describe the rest. `[OpenRpcMethod]` does not rename a method here, since StreamJsonRpc does not read it.
 
 ## Feedback & Contributing
 

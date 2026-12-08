@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using Bielu.AspNetCore.OpenRpc.Attributes;
 using Bielu.AspNetCore.OpenRpc.Methods;
 using Microsoft.AspNetCore.Routing;
 using StreamJsonRpc;
@@ -24,10 +23,12 @@ public static class StreamJsonRpcOpenRpcOptionsExtensions
     /// </param>
     /// <returns>The options, for chaining.</returns>
     /// <remarks>
-    /// <c>[JsonRpcMethod]</c> sets a method's name and, per method, the single-object and named-argument settings;
-    /// <c>[JsonRpcIgnore]</c> leaves a method out. This package's <c>[OpenRpcMethod]</c>, <c>[OpenRpcError]</c> and the
-    /// ASP.NET Core endpoint attributes still describe the rest. Non-public methods are not described, even with
-    /// <see cref="JsonRpcTargetOptions.AllowNonPublicInvocation"/>.
+    /// <c>[JsonRpcMethod]</c> sets a method's name, which <see cref="JsonRpcTargetOptions.MethodNameTransform"/> still
+    /// applies to, and, per method, the single-object and named-argument settings; <c>[JsonRpcIgnore]</c> leaves a method
+    /// out. Both are found on the method or on the interface method it implements, as StreamJsonRpc finds them.
+    /// <c>[JsonRpcParameter]</c> names a parameter. This package's <c>[OpenRpcMethod]</c> does not name a method, since
+    /// StreamJsonRpc does not read it; it, <c>[OpenRpcError]</c> and the ASP.NET Core endpoint attributes still describe
+    /// the rest. Non-public methods are not described, even with <see cref="JsonRpcTargetOptions.AllowNonPublicInvocation"/>.
     /// </remarks>
     /// <example>
     /// <code>
@@ -37,27 +38,58 @@ public static class StreamJsonRpcOpenRpcOptionsExtensions
     /// jsonRpc.AddLocalRpcTarget(calculator, targetOptions);
     /// </code>
     /// </example>
-    public static OpenRpcOptions AddStreamJsonRpcTarget<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] TTarget>(
+    public static OpenRpcOptions AddStreamJsonRpcTarget<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods | DynamicallyAccessedMemberTypes.Interfaces)] TTarget>(
         this OpenRpcOptions options,
         JsonRpcTargetOptions? targetOptions = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
         targetOptions ??= new JsonRpcTargetOptions();
+        var transform = targetOptions.MethodNameTransform;
         var conventions = new ReflectionMethodConventions
         {
-            ExplicitName = method => method.GetCustomAttribute<JsonRpcMethodAttribute>()?.Name
-                ?? method.GetCustomAttribute<OpenRpcMethodAttribute>()?.Name,
-            IsIgnored = method => method.GetCustomAttribute<JsonRpcIgnoreAttribute>() is not null
+            // StreamJsonRpc transforms explicit names too.
+            ExplicitName = method => FindAttribute<JsonRpcMethodAttribute, TTarget>(method)?.Name is { } name
+                ? transform?.Invoke(name) ?? name
+                : null,
+            IsIgnored = method => FindAttribute<JsonRpcIgnoreAttribute, TTarget>(method) is not null
                 || method.GetCustomAttribute<ExcludeFromDescriptionAttribute>() is not null,
-            MethodNameTransform = targetOptions.MethodNameTransform,
+            MethodNameTransform = transform,
+            // Only the implementation's parameter attribute counts; StreamJsonRpc ignores one on the interface.
+            ExplicitParameterName = parameter => parameter.GetCustomAttribute<JsonRpcParameterAttribute>()?.Name,
             ParameterNameTransform = targetOptions.ParameterNameTransform,
             UsesSingleObjectParameter = method => targetOptions.UseSingleObjectParameterDeserialization
-                || method.GetCustomAttribute<JsonRpcMethodAttribute>()?.UseSingleObjectParameterDeserialization == true,
+                || FindAttribute<JsonRpcMethodAttribute, TTarget>(method)?.UseSingleObjectParameterDeserialization == true,
             RequiresNamedArguments = method => targetOptions.ClientRequiresNamedArguments
-                || method.GetCustomAttribute<JsonRpcMethodAttribute>()?.ClientRequiresNamedArguments == true,
+                || FindAttribute<JsonRpcMethodAttribute, TTarget>(method)?.ClientRequiresNamedArguments == true,
         };
 
         return options.AddMethodProvider(new ReflectionOpenRpcMethodProvider(typeof(TTarget), conventions));
+    }
+
+    /// <summary>
+    /// A StreamJsonRpc attribute of a target method: on the method itself, or else on an interface method it implements,
+    /// as StreamJsonRpc looks it up.
+    /// </summary>
+    internal static TAttribute? FindAttribute<TAttribute, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods | DynamicallyAccessedMemberTypes.Interfaces)] TTarget>(MethodInfo method)
+        where TAttribute : Attribute
+    {
+        if (method.GetCustomAttribute<TAttribute>() is { } own)
+        {
+            return own;
+        }
+
+        foreach (var contract in typeof(TTarget).GetInterfaces())
+        {
+            var map = typeof(TTarget).GetInterfaceMap(contract);
+            // Compared by handle: the same method reflected through another type is not equal.
+            var index = Array.FindIndex(map.TargetMethods, target => target.MethodHandle == method.MethodHandle);
+            if (index >= 0 && map.InterfaceMethods[index].GetCustomAttribute<TAttribute>() is { } inherited)
+            {
+                return inherited;
+            }
+        }
+
+        return null;
     }
 }

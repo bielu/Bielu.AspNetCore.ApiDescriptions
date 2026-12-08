@@ -50,6 +50,8 @@ public static class OpenRpcDiscoveryJsonRpcExtensions
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.Number when value.TryGetValue<long>(out var integer) => integer,
+            JsonValueKind.Number when value.TryGetValue<ulong>(out var unsigned) => unsigned,
+            // Not decimal, which MessagePack writes as a string.
             JsonValueKind.Number => value.GetValue<double>(),
             JsonValueKind.String => value.GetValue<string>(),
             _ => null,

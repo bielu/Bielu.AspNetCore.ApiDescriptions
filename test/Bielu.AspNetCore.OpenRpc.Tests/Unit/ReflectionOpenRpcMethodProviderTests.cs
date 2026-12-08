@@ -1,5 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Bielu.AspNetCore.OpenRpc.Methods;
 using Bielu.AspNetCore.OpenRpc.Schemas;
 using Bielu.AspNetCore.OpenRpc.Tests.Fixtures;
@@ -190,6 +192,85 @@ public class ReflectionOpenRpcMethodProviderTests
         method.Params.Single().Value!.Name.ShouldBe("value");
     }
 
+    [Fact]
+    public async Task GetMethodsAsync_SingleObjectParameter_DescribesThePropertiesDeserializationFills()
+    {
+        // Arrange
+        var conventions = new ReflectionMethodConventions { UsesSingleObjectParameter = _ => true };
+
+        // Act
+        var (methods, _) = await DescribeWithAsync(typeof(SingleObjectTarget<FillsRequest>), conventions);
+        var (bound, _) = await DescribeWithAsync(typeof(SingleObjectTarget<FillsBound>), conventions);
+
+        // Assert
+        methods.Single().Params.Select(p => p.Value!.Name).ShouldBe(["required", "setOnly", "settable", "populated"]);
+        bound.Single().Params.Select(p => p.Value!.Name).ShouldBe(["name"]);
+    }
+
+    [Fact]
+    public async Task GetMethodsAsync_SingleObjectPropertyWithItsOwnConverter_KeepsItInItsSchema()
+    {
+        // Arrange
+        var conventions = new ReflectionMethodConventions { UsesSingleObjectParameter = _ => true };
+
+        // Act
+        var (methods, schemas) = await DescribeWithAsync(typeof(SingleObjectTarget<ConvertedRequest>), conventions);
+
+        // Assert
+        var parameters = methods.Single().Params.ToDictionary(p => p.Value!.Name, p => p.Value!.Schema);
+        parameters["color"]["enum"]!.AsArray().Select(v => v!.GetValue<string>()).ShouldBe(["Red", "Blue"]);
+        parameters["shade"]["enum"]!.AsArray().Select(v => v?.GetValue<string>()).ShouldBe(["Red", "Blue", null]);
+        Types(parameters["plain"]).ShouldBe(["integer"]);
+        parameters["pet"]["anyOf"]![0]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Pet");
+        schemas.Components.ShouldNotContainKey(nameof(ConvertedRequest));
+    }
+
+    [Fact]
+    public async Task GetMethodsAsync_ExplicitParameterName_IsTransformedToo()
+    {
+        // Arrange
+        var conventions = new ReflectionMethodConventions
+        {
+            ExplicitParameterName = parameter => parameter.Name == "input" ? "value" : null,
+            ParameterNameTransform = name => "p_" + name,
+        };
+
+        // Act
+        var (methods, _) = await DescribeWithAsync(typeof(RenamedParameter), conventions);
+
+        // Assert
+        methods.Single().Params.Select(p => p.Value!.Name).ShouldBe(["p_value", "p_other"]);
+    }
+
+    [Fact]
+    public void GetPropertySchema_PropertyReferringToItsContainingType_StoresThatTypesComponent()
+    {
+        // Arrange
+        var schemas = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict);
+
+        // Act
+        var next = schemas.GetPropertySchema(typeof(Chain), "next")!;
+        var missing = schemas.GetPropertySchema(typeof(Chain), "absent");
+
+        // Assert
+        next["anyOf"]![0]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Chain");
+        schemas.Components.ShouldContainKey("Chain");
+        missing.ShouldBeNull();
+    }
+
+    private static async Task<(List<OpenRpcMethod> Methods, OpenRpcSchemaRegistry Schemas)> DescribeWithAsync(Type type, ReflectionMethodConventions conventions)
+    {
+        var provider = new ReflectionOpenRpcMethodProvider(type, conventions);
+        var schemas = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict);
+        var context = new OpenRpcMethodProviderContext
+        {
+            DocumentName = "v1",
+            ApplicationServices = new ServiceCollection().BuildServiceProvider(),
+            Schemas = schemas,
+        };
+        return ([.. await provider.GetMethodsAsync(context, CancellationToken.None)], schemas);
+    }
+
     private static async Task<IEnumerable<OpenRpcMethod>> DescribeAllAsync(Type type)
     {
         var provider = new ReflectionOpenRpcMethodProvider(type, (Func<string, string>?)null);
@@ -204,8 +285,71 @@ public class ReflectionOpenRpcMethodProviderTests
 
     private static async Task<OpenRpcMethod> DescribeSingleAsync(Type type) => (await DescribeAllAsync(type)).Single();
 
-    private static string[] Types(System.Text.Json.Nodes.JsonNode schema) =>
-        schema["type"]!.AsArray().Select(t => t!.GetValue<string>()).ToArray();
+    private static string[] Types(JsonNode schema) =>
+        schema["type"] is JsonArray types ? [.. types.Select(t => t!.GetValue<string>())] : [schema["type"]!.GetValue<string>()];
+
+    public enum Hue
+    {
+        Red,
+        Blue,
+    }
+
+    public sealed class FillsRequest
+    {
+        public string SetOnly
+        {
+            set => _ = value;
+        }
+
+        public string GetOnly { get; } = string.Empty;
+
+        public string? Settable { get; set; }
+
+        [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+        public List<string> Populated { get; } = [];
+
+        public required string Required { get; init; }
+    }
+
+    public sealed class FillsBound(string name)
+    {
+        public string Name { get; } = name;
+    }
+
+    public sealed class ConvertedRequest
+    {
+        [JsonConverter(typeof(JsonStringEnumConverter<Hue>))]
+        public Hue Color { get; set; }
+
+        [JsonConverter(typeof(JsonStringEnumConverter<Hue>))]
+        public Hue? Shade { get; set; }
+
+        public int Plain { get; set; }
+
+        public Pet? Pet { get; set; }
+    }
+
+    public sealed class Chain
+    {
+        [JsonConverter(typeof(JsonStringEnumConverter<Hue>))]
+        public Hue Color { get; set; }
+
+        public Chain? Next { get; set; }
+    }
+
+    private sealed class SingleObjectTarget<T>
+    {
+        public void Call(T request)
+        {
+        }
+    }
+
+    private sealed class RenamedParameter
+    {
+        public void Call(int input, int other)
+        {
+        }
+    }
 
     private sealed class OptionalWithoutDefault
     {

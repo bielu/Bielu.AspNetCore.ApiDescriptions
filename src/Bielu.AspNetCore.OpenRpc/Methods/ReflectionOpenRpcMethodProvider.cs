@@ -2,6 +2,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Bielu.AspNetCore.OpenRpc.Attributes;
 using Bielu.AspNetCore.OpenRpc.Schemas;
 using Bielu.OpenRpc.Models;
@@ -87,27 +89,47 @@ internal sealed class ReflectionOpenRpcMethodProvider(
     [
         .. parameters.Select((parameter, i) => new OpenRpcContentDescriptor
         {
-            Name = ParamName(parameter.Name ?? $"arg{i}"),
+            Name = ParamName(conventions.ExplicitParameterName(parameter) ?? parameter.Name ?? $"arg{i}"),
             Description = parameter.GetCustomAttribute<DescriptionAttribute>()?.Description,
             Required = parameter.HasDefaultValue ? null : true,
             Schema = Schema(parameter.ParameterType, nullability.Create(parameter), context),
         }),
     ];
 
-    /// <summary>The params of a method that takes them as the properties of its single parameter, as its JSON contract names them.</summary>
+    /// <summary>
+    /// The params of a method that takes them as the properties of its single parameter, as its JSON contract names
+    /// them: the properties deserialization can fill, through a setter, a constructor parameter or by populating.
+    /// </summary>
     private static List<OpenRpcContentDescriptor> ObjectProperties(Type type, OpenRpcMethodProviderContext context) =>
     [
         .. context.Schemas.SerializerOptions.GetTypeInfo(type).Properties
-            .Where(property => property.Get is not null)
+            .Where(property => property.Set is not null
+                || property.AssociatedParameter is not null
+                || property.ObjectCreationHandling == JsonObjectCreationHandling.Populate)
             .Select(property => new OpenRpcContentDescriptor
             {
                 Name = property.Name,
                 Required = property.IsRequired ? true : null,
                 Schema = !property.PropertyType.IsValueType && property.IsSetNullable
-                    ? OpenRpcSchemaRegistry.AllowNull(context.Schemas.GetSchema(property.PropertyType))
-                    : context.Schemas.GetSchema(property.PropertyType),
+                    ? OpenRpcSchemaRegistry.AllowNull(PropertySchema(type, property, context))
+                    : PropertySchema(type, property, context),
             }),
     ];
+
+    /// <summary>
+    /// The schema of a property. A property's own converter or number handling is part of its containing type's
+    /// contract, not of its own type's, so such a property's schema is taken from the containing type's schema.
+    /// </summary>
+    private static JsonNode PropertySchema(Type containingType, JsonPropertyInfo property, OpenRpcMethodProviderContext context)
+    {
+        if (property.CustomConverter is null && property.NumberHandling is null)
+        {
+            return context.Schemas.GetSchema(property.PropertyType);
+        }
+
+        return context.Schemas.GetPropertySchema(containingType, property.Name)
+            ?? context.Schemas.GetSchema(property.PropertyType);
+    }
 
     private string ParamName(string name) => conventions.ParameterNameTransform?.Invoke(name) ?? name;
 

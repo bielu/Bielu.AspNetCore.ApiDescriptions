@@ -26,7 +26,10 @@ internal sealed record ReflectionMethodConventions
     /// <summary>Turns a CLR method name into its JSON-RPC name.</summary>
     public Func<string, string>? MethodNameTransform { get; init; }
 
-    /// <summary>Turns a CLR parameter name into its JSON-RPC param name.</summary>
+    /// <summary>A parameter's name when set explicitly; <see cref="ParameterNameTransform"/> still applies to it.</summary>
+    public Func<ParameterInfo, string?> ExplicitParameterName { get; init; } = _ => null;
+
+    /// <summary>Turns a parameter's name into its JSON-RPC param name.</summary>
     public Func<string, string>? ParameterNameTransform { get; init; }
 
     /// <summary>Whether the method takes its params as the properties of its single parameter, which must then be passed by name.</summary>

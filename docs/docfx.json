@@ -22,6 +22,7 @@
             "src/Bielu.OpenRpc/**",
             "src/Bielu.OpenRpc.Readers/**",
             "src/Bielu.AspNetCore.OpenRpc/**",
+            "src/Bielu.AspNetCore.OpenRpc.StreamJsonRpc/**",
             "src/Bielu.Spec.Shared/**",
             "src/Bielu.AspNetCore.ApiCatalog/**",
             "src/Bielu.AspNetCore.AsyncApi.Templates/**",

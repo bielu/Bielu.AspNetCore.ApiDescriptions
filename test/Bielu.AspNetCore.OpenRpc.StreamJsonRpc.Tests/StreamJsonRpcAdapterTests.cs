@@ -21,12 +21,14 @@ public class StreamJsonRpcAdapterTests
         ParameterNameTransform = CommonMethodNameTransforms.CamelCase,
     };
 
-    private static ServiceProvider CreateServices(JsonRpcTargetOptions? targetOptions)
+    private static ServiceProvider CreateServices(JsonRpcTargetOptions? targetOptions, Action<OpenRpcOptions>? configure = null)
     {
         var services = new ServiceCollection();
-        services.AddOpenRpc(options => options
-            .WithInfo("Calculator", "1.0.0")
-            .AddStreamJsonRpcTarget<Calculator>(targetOptions));
+        services.AddOpenRpc(options =>
+        {
+            options.WithInfo("Calculator", "1.0.0").AddStreamJsonRpcTarget<Calculator>(targetOptions);
+            configure?.Invoke(options);
+        });
         return services.BuildServiceProvider();
     }
 
@@ -136,6 +138,93 @@ public class StreamJsonRpcAdapterTests
         await Should.ThrowAsync<RemoteMethodNotFoundException>(() => client.InvokeAsync<int>("hidden"));
     }
 
+    private static readonly JsonRpcTargetOptions Prefixed = new()
+    {
+        MethodNameTransform = name => "api." + name,
+        ParameterNameTransform = name => "p_" + name,
+    };
+
+    [Fact]
+    public async Task AddStreamJsonRpcTarget_NamesMethodsAndParamsAsStreamJsonRpcDoes()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddOpenRpc(options => options.WithInfo("Renamed", "1.0.0").AddStreamJsonRpcTarget<Renamed>(Prefixed));
+        await using var provider = services.BuildServiceProvider();
+
+        // Act
+        var document = await provider.GetRequiredKeyedService<IOpenRpcDocumentProvider>("v1").GetOpenRpcDocumentAsync();
+
+        // Assert
+        var methods = ByName(document);
+        methods.Keys.ShouldBe(["api.sum", "api.Other", "api.isum", "api.Negate", "api.ibase"], ignoreOrder: true);
+        methods["api.Negate"].Params.Single().Value!.Name.ShouldBe("p_value");
+        methods["api.isum"].Params.Select(p => p.Value!.Name).ShouldBe(["p_a", "p_b"]);
+    }
+
+    [Fact]
+    public async Task DescribedMethodsAndParams_AreTheOnesStreamJsonRpcDispatches()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddOpenRpc(options => options.WithInfo("Renamed", "1.0.0").AddStreamJsonRpcTarget<Renamed>(Prefixed));
+        await using var provider = services.BuildServiceProvider();
+        var document = await provider.GetRequiredKeyedService<IOpenRpcDocumentProvider>("v1").GetOpenRpcDocumentAsync();
+        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
+        using var server = new JsonRpc(serverStream);
+        server.AddLocalRpcTarget(new Renamed(), Prefixed);
+        server.StartListening();
+        using var client = new JsonRpc(clientStream);
+        client.StartListening();
+
+        // Act
+        var results = new Dictionary<string, int>();
+        foreach (var method in ByName(document).Values)
+        {
+            var arguments = method.Params.ToDictionary(p => p.Value!.Name, object? (_) => 2);
+            results[method.Name] = await client.InvokeWithParameterObjectAsync<int>(method.Name, arguments);
+        }
+
+        // Assert
+        results.ShouldBe(new Dictionary<string, int>
+        {
+            ["api.sum"] = 4,
+            ["api.Other"] = 1,
+            ["api.isum"] = 4,
+            ["api.Negate"] = -2,
+            ["api.ibase"] = 3,
+        }, ignoreOrder: true);
+        await Should.ThrowAsync<RemoteMethodNotFoundException>(() => client.InvokeAsync<int>("api.IHidden"));
+        await Should.ThrowAsync<RemoteMethodNotFoundException>(() => client.InvokeAsync<int>("api.orpc"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddOpenRpcDiscovery_KeepsIntegersBeyondLong(bool systemTextJson)
+    {
+        // Arrange
+        await using var services = CreateServices(null, options => options.AddSerializedDocumentTransformer((json, _, _) =>
+        {
+            var document = JsonNode.Parse(json)!;
+            document["x-big"] = JsonNode.Parse("18446744073709551615");
+            return ValueTask.FromResult(document.ToJsonString());
+        }));
+        var (client, server) = Connect(services, null, systemTextJson ? () => new SystemTextJsonFormatter() : null);
+        using var _ = client;
+        using var __ = server;
+        var expected = await services.GetOpenRpcDiscoveryDocumentAsync();
+
+        // Act
+        var discovered = systemTextJson
+            ? await client.InvokeAsync<JsonNode>(OpenRpcDiscoveryExtensions.DiscoverMethodName)
+            : JsonNode.Parse((await client.InvokeAsync<JToken>(OpenRpcDiscoveryExtensions.DiscoverMethodName)).ToString());
+
+        // Assert
+        discovered!["x-big"]!.ToJsonString().ShouldBe("18446744073709551615");
+        JsonNode.DeepEquals(discovered, expected).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task AddOpenRpcDiscovery_ReturnsTheServedDocument_WithNewtonsoftFormatter()
     {
@@ -174,13 +263,13 @@ public class StreamJsonRpcAdapterTests
     public void ToPlainObject_KeepsEveryJsonValueKind()
     {
         // Arrange
-        var node = JsonNode.Parse("""{ "a": [1, 1.5, "s", true, false, null], "o": {} }""");
+        var node = JsonNode.Parse("""{ "a": [1, 1.5, "s", true, false, null, 18446744073709551615], "o": {} }""");
 
         // Act
         var plain = (Dictionary<string, object?>)OpenRpcDiscoveryJsonRpcExtensions.ToPlainObject(node)!;
 
         // Assert
-        ((List<object?>)plain["a"]!).ShouldBe([1L, 1.5, "s", true, false, null]);
+        ((List<object?>)plain["a"]!).ShouldBe([1L, 1.5, "s", true, false, null, ulong.MaxValue]);
         ((Dictionary<string, object?>)plain["o"]!).ShouldBeEmpty();
     }
 
@@ -202,6 +291,38 @@ public class StreamJsonRpcAdapterTests
         public int Limit { get; init; } = 10;
 
         public string? Category { get; init; }
+    }
+
+    public interface IRenamed
+    {
+        [JsonRpcMethod("isum")]
+        int ISum(int a, int b);
+
+        [JsonRpcIgnore]
+        int IHidden();
+
+        [JsonRpcMethod("ibase")]
+        int IBase(int value);
+    }
+
+    public class RenamedBase
+    {
+        public int IBase(int value) => value + 1;
+    }
+
+    public sealed class Renamed : RenamedBase, IRenamed
+    {
+        [JsonRpcMethod("sum")]
+        public int Sum(int a, int b) => a + b;
+
+        [OpenRpcMethod("orpc")]
+        public int Other() => 1;
+
+        public int ISum(int a, int b) => a + b;
+
+        public int IHidden() => 0;
+
+        public int Negate([JsonRpcParameter("value")] int input) => -input;
     }
 
     public sealed class Calculator

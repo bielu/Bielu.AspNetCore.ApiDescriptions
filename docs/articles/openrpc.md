@@ -67,9 +67,11 @@ jsonRpc.AddOpenRpcDiscovery(app.Services);
 
 | StreamJsonRpc | OpenRPC |
 | --- | --- |
-| `[JsonRpcMethod("name")]` | `name` (no transform applied) |
+| `[JsonRpcMethod("name")]`, on the method or the interface method it implements | `name`, with `MethodNameTransform` applied |
+| `[JsonRpcParameter("name")]` | the param's `name`, with `ParameterNameTransform` applied |
 | `MethodNameTransform`, `ParameterNameTransform` | method and param names |
-| `[JsonRpcIgnore]` | left out |
+| `[JsonRpcIgnore]`, on the method or the interface method it implements | left out |
+| `[OpenRpcMethod("name")]` | not used for the name, since StreamJsonRpc does not read it |
 | `UseSingleObjectParameterDeserialization` | the parameter type's properties as params, `paramStructure: by-name` |
 | `ClientRequiresNamedArguments` | `paramStructure: by-name` |
 
