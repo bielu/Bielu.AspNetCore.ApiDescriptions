@@ -157,6 +157,22 @@ public class JsonNodeToYamlConverterTests
     }
 
     [Fact]
+    public void Serialize_Fractions_AreWrittenAsInTheDocument()
+    {
+        // Arrange
+        var node = JsonNode.Parse("""{ "whole": 3.0, "padded": 1.50, "max": 18446744073709551615, "huge": 1e400 }""");
+
+        // Act
+        var yaml = JsonNodeToYamlConverter.Serialize(node);
+
+        // Assert
+        yaml.ShouldContain("whole: 3.0");
+        yaml.ShouldContain("padded: 1.50");
+        yaml.ShouldContain("max: 18446744073709551615");
+        yaml.ShouldNotContain(".inf");
+    }
+
+    [Fact]
     public void Serialize_Null_ProducesAnEmptyDocument()
     {
         // Arrange & Act

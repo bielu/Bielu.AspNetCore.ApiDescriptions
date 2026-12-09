@@ -13,6 +13,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Bielu.AspNetCore.OpenRpc\Bielu.AspNetCore.OpenRpc.csproj" />
+        <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
     </ItemGroup>
 
     <ItemGroup>

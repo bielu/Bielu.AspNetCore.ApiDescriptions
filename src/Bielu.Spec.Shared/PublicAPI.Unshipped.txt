@@ -1,1 +1,6 @@
 ﻿#nullable enable
+Bielu.Spec.Shared.JsonFractionPreference
+Bielu.Spec.Shared.JsonFractionPreference.Decimal = 0 -> Bielu.Spec.Shared.JsonFractionPreference
+Bielu.Spec.Shared.JsonFractionPreference.Double = 1 -> Bielu.Spec.Shared.JsonFractionPreference
+Bielu.Spec.Shared.JsonNodePlainObjectConverter
+static Bielu.Spec.Shared.JsonNodePlainObjectConverter.ToPlainObject(System.Text.Json.Nodes.JsonNode? node, Bielu.Spec.Shared.JsonFractionPreference fractions = Bielu.Spec.Shared.JsonFractionPreference.Decimal) -> object?
