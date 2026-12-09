@@ -9,6 +9,7 @@
     <Project Path="examples/ArazzoScalar/ArazzoScalar.csproj" />
     <Project Path="examples/BuildTimeDocuments/BuildTimeDocuments.csproj" />
     <Project Path="examples/GrpcGreeter/GrpcGreeter.csproj" />
+    <Project Path="examples/JsonRpcCalculator/JsonRpcCalculator.csproj" />
     <Project Path="examples/OverlayDemo/OverlayDemo.csproj" />
     <Project Path="examples/SignalRChat/SignalRChat.csproj" />
     <Project Path="examples/StreetlightsAPI/StreetlightsAPI.csproj" />

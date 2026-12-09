@@ -18,6 +18,9 @@ var app = builder.Build();
 app.MapOpenRpc(); // /openrpc/v1.json
 ```
 
+The [JsonRpcCalculator example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/JsonRpcCalculator)
+runs a StreamJsonRpc server on a WebSocket with its OpenRPC document, `rpc.discover` and an API catalog.
+
 The packages underneath can also be used on their own, with no ASP.NET Core:
 
 | Package | Use |
