@@ -502,6 +502,36 @@ public sealed class AsyncApiOptions
     internal List<Func<Models.Metadata.AsyncApiTypeMetadata, Models.Metadata.AsyncApiMemberMetadata, bool>> MemberFilters { get; } = [];
 
     /// <summary>
+    /// Adds a predicate that decides whether a declared member (an <c>[AsyncApi]</c> class or one of its
+    /// <c>[Channel]</c> methods or properties) is used in this document.
+    /// </summary>
+    /// <remarks>
+    /// A member is used only when every filter returns <see langword="true"/>, including the ones integrations
+    /// such as API versioning add. Filters run on the metadata provider's output, before any channel, message,
+    /// schema or operation is created, so they apply to the reflection-based and source-generated providers
+    /// alike. A filtered-out member contributes nothing: its channel, messages and operations are all left out.
+    /// Channels that document transformers add (Wolverine's, for example) are not members and are not filtered.
+    /// </remarks>
+    /// <param name="filter">
+    /// Receives the declaring type and the member, and returns <see langword="true"/> to keep the member.
+    /// For a class-level <c>[Channel]</c>, the member is the type itself.
+    /// </param>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("public", options => options
+    ///     .AddMemberFilter((type, member) => type.Type.Namespace?.EndsWith(".Internal") != true));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddMemberFilter(
+        Func<Models.Metadata.AsyncApiTypeMetadata, Models.Metadata.AsyncApiMemberMetadata, bool> filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        MemberFilters.Add(filter);
+        return this;
+    }
+
+    /// <summary>
     /// Adds an operation binding.
     /// </summary>
     public AsyncApiOptions AddOperationBinding(string name, IOperationBinding binding)

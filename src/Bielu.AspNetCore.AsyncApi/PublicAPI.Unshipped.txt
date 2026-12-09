@@ -1,3 +1,4 @@
 #nullable enable
 Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.SpecVersion.get -> string?
 Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.SpecVersion.set -> void
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.AddMemberFilter(System.Func<Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiTypeMetadata!, Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiMemberMetadata!, bool>! filter) -> Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions!
