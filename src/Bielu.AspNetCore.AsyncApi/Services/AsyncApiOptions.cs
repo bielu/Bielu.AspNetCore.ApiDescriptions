@@ -551,8 +551,8 @@ public sealed class AsyncApiOptions
     /// A channel is kept when it lists one of the kept servers. A channel that lists no server is kept only when it
     /// has a binding of one of the protocols (for example a <c>kafka</c> channel binding); otherwise it is removed,
     /// although AsyncAPI reads a channel without servers as available on every server. Kept channels lose their
-    /// references to removed servers, operations on removed channels are removed, and a reply on a removed channel
-    /// is dropped from its operation.
+    /// references to removed servers, and operations on removed channels are removed. A reply on a removed channel
+    /// loses its channel and messages, and is removed when it has no address left.
     /// </para>
     /// </remarks>
     public ISet<string> IncludedProtocols { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

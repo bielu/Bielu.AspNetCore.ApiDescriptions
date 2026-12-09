@@ -100,7 +100,8 @@ builder.Services.AddAsyncApi("kafka", options => options
   example a `kafka` channel binding registered with `AddChannelBinding`. Otherwise it is removed, even
   though AsyncAPI reads a channel without servers as available on every server.
 - Kept channels lose their references to removed servers. Operations on removed channels are removed,
-  and a reply on a removed channel is dropped from its operation. Messages and schemas they used stay in
+  and a reply on a removed channel loses its channel and messages (the whole reply goes when it has no
+  address). Messages and schemas they used stay in
   `components`.
 - The filter runs after the document transformers, so it covers every channel, including those that
   integrations such as [Wolverine](wolverine.md) add, not only `[Channel]` members.

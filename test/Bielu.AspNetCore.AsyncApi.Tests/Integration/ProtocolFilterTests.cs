@@ -26,12 +26,22 @@ public class ProtocolFilterTests
     public sealed class Channels
     {
         [Channel("orders/created", Servers = ["broker"])]
-        [SendOperation(typeof(OrderEvent), OperationId = "orderCreated", ReplyChannel = "orders/queued")]
+        [SendOperation(typeof(OrderEvent), OperationId = "orderCreated",
+            ReplyChannel = "orders/queued", ReplyMessageIds = ["orderQueuedEvent"])]
         public void Created()
         {
         }
 
+        [Channel("orders/confirmed", Servers = ["broker"])]
+        [SendOperation(typeof(OrderEvent), OperationId = "orderConfirmed",
+            ReplyChannel = "orders/queued", ReplyMessageIds = ["orderQueuedEvent"],
+            ReplyAddressLocation = "$message.header#/replyTo")]
+        public void Confirmed()
+        {
+        }
+
         [Channel("orders/queued", Servers = ["queues"])]
+        [Message(typeof(OrderEvent), MessageId = "orderQueuedEvent")]
         [SendOperation(typeof(OrderEvent), OperationId = "orderQueued")]
         public void Queued()
         {
@@ -64,7 +74,10 @@ public class ProtocolFilterTests
 
         // Assert
         document.Servers.Keys.ShouldBe(["broker", "queues"], ignoreOrder: true);
-        document.Channels.Keys.ShouldBe(["orderscreated", "ordersqueued", "ordersmirrored", "stockchanged", "audit", "late"], ignoreOrder: true);
+        document.Channels.Keys.ShouldBe(
+            ["orderscreated", "ordersconfirmed", "ordersqueued", "ordersmirrored", "stockchanged", "audit", "late"],
+            ignoreOrder: true);
+        document.Operations["orderCreated"].Reply.ShouldNotBeNull().Messages.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -75,8 +88,21 @@ public class ProtocolFilterTests
 
         // Assert
         document.Servers.Keys.ShouldBe(["broker"]);
-        document.Channels.Keys.ShouldBe(["orderscreated", "ordersmirrored", "stockchanged"], ignoreOrder: true);
-        document.Operations.Keys.ShouldBe(["orderCreated", "orderMirrored", "stockChanged"], ignoreOrder: true);
+        document.Channels.Keys.ShouldBe(["orderscreated", "ordersconfirmed", "ordersmirrored", "stockchanged"], ignoreOrder: true);
+        document.Operations.Keys.ShouldBe(["orderCreated", "orderConfirmed", "orderMirrored", "stockChanged"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_IncludedProtocol_LeavesNoReferenceToRemovedServersOrChannels()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("kafka"));
+        var json = AsyncApiSerializationHelper.SerializeV3ToJson(document);
+
+        // Assert
+        json.ShouldNotContain("#/servers/queues");
+        json.ShouldNotContain("#/channels/ordersqueued");
+        json.ShouldNotContain("#/channels/late");
     }
 
     [Fact]
@@ -91,13 +117,26 @@ public class ProtocolFilterTests
     }
 
     [Fact]
-    public async Task GetAsyncApiDocument_IncludedProtocol_DropsReplyOnRemovedChannel()
+    public async Task GetAsyncApiDocument_IncludedProtocol_RemovesReplyOnRemovedChannel()
     {
         // Act
         var document = await GetDocumentAsync(options => options.AddIncludedProtocol("kafka"));
 
         // Assert
-        document.Operations["orderCreated"].Reply.ShouldNotBeNull().Channel.ShouldBeNull();
+        document.Operations["orderCreated"].Reply.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_IncludedProtocol_KeepsOnlyTheAddressOfReplyOnRemovedChannel()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("kafka"));
+
+        // Assert
+        var reply = document.Operations["orderConfirmed"].Reply.ShouldNotBeNull();
+        reply.Address.ShouldNotBeNull().Location.ShouldBe("$message.header#/replyTo");
+        reply.Channel.ShouldBeNull();
+        reply.Messages.ShouldBeNull();
     }
 
     [Fact]
