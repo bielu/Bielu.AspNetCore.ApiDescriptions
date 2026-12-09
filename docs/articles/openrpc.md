@@ -149,3 +149,7 @@ dotnet openrpc convert --file openrpc.json --output openrpc.yaml
 `diff` reports what a client would notice: a removed method or param, a new required param, params inserted or
 reordered by position, and a changed schema are breaking; new methods, new optional params and deprecation are not.
 Use it in CI against the document `dotnet getdocument` writes, to catch a breaking change before it ships.
+
+`diff` and `convert` refuse a document with errors, since a document read with errors is only partly there:
+`diff` needs both documents to read cleanly, and `convert` also applies `validate`'s rules. Warnings do not stop
+either command.

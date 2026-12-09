@@ -1,5 +1,7 @@
 ﻿using Bielu.Cli.Shared;
+using System.Text.Json;
 using Bielu.OpenRpc.Readers;
+using Bielu.OpenRpc.Validation;
 using Bielu.OpenRpc.Writers;
 
 namespace Bielu.OpenRpc.Cli.Commands;
@@ -76,6 +78,19 @@ internal sealed class ConvertCommandWorker
             return CliExitCode.Failure;
         }
 
+        // The same rules as validate, so a document validate rejects is not converted either. Warnings do not stop it.
+        var validationErrors = OpenRpcValidator.Validate(result.Document).Where(d => !d.IsWarning).ToList();
+        if (validationErrors.Count > 0)
+        {
+            foreach (var error in validationErrors)
+            {
+                _logger.Error($"{error.Path}: {error.Message}");
+            }
+
+            _logger.Error($"{_context.InputPath} is not a valid OpenRPC document, so it was not converted.");
+            return CliExitCode.Failure;
+        }
+
         var converted = yaml ? OpenRpcYamlWriter.Write(result.Document) : OpenRpcJsonWriter.Write(result.Document);
         if (_context.OutputPath.Length == 0)
         {
@@ -110,11 +125,28 @@ internal sealed class ConvertCommandWorker
             case "":
                 yaml = _context.OutputPath.Length > 0
                     ? _context.OutputPath.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || _context.OutputPath.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)
-                    : content.TrimStart().StartsWith('{');
+                    : IsJson(content);
                 return true;
             default:
                 _logger.Error($"Unknown format '{_context.Format}'; use json or yaml.");
                 return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="content"/> is JSON, so it converts to YAML. A YAML flow mapping also starts with
+    /// <c>{</c>, so only parsing tells them apart.
+    /// </summary>
+    private static bool IsJson(string content)
+    {
+        try
+        {
+            using var _ = JsonDocument.Parse(content);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 }

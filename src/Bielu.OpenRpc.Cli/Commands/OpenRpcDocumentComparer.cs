@@ -1,6 +1,8 @@
 ﻿using System.Text.Json.Nodes;
 using Bielu.Cli.Shared.Diff;
 using Bielu.OpenRpc.Models;
+using Bielu.OpenRpc.Readers;
+using Bielu.OpenRpc.Writers;
 
 namespace Bielu.OpenRpc.Cli.Commands;
 
@@ -20,21 +22,30 @@ internal sealed class OpenRpcDocumentComparer
     /// <summary>Keywords whose object value maps names to schemas, so the keys are not keywords.</summary>
     private static readonly HashSet<string> SchemaMaps = ["properties", "patternProperties", "definitions", "$defs", "dependencies"];
 
+    private readonly List<string> _warnings = [];
+
+    /// <summary>
+    /// What the last <see cref="Compare"/> could not compare, such as a method given as a reference that does not
+    /// resolve within its document.
+    /// </summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
     public IReadOnlyList<DocumentChange> Compare(OpenRpcDocument @base, OpenRpcDocument head)
     {
         ArgumentNullException.ThrowIfNull(@base);
         ArgumentNullException.ThrowIfNull(head);
 
+        _warnings.Clear();
         var changes = new List<DocumentChange>();
         CompareMethods(@base, head, changes);
         CompareSchemas(@base.Components?.Schemas, head.Components?.Schemas, changes);
         return changes;
     }
 
-    private static void CompareMethods(OpenRpcDocument @base, OpenRpcDocument head, List<DocumentChange> changes)
+    private void CompareMethods(OpenRpcDocument @base, OpenRpcDocument head, List<DocumentChange> changes)
     {
-        var baseMethods = InlineMethods(@base);
-        var headMethods = InlineMethods(head);
+        var baseMethods = Methods(@base, "base");
+        var headMethods = Methods(head, "head");
 
         foreach (var (name, method) in baseMethods)
         {
@@ -66,7 +77,7 @@ internal sealed class OpenRpcDocumentComparer
                 headStructure == OpenRpcParamStructure.Either ? ChangeSeverity.NonBreaking : ChangeSeverity.Breaking));
         }
 
-        CompareParams(name, Resolve(@base.Params, baseDocument), Resolve(head.Params, headDocument), headStructure, changes);
+        CompareParams(name, Resolve(@base.Params, baseDocument), Resolve(head.Params, headDocument), baseStructure, headStructure, changes);
         CompareResult(name, @base.Result, baseDocument, head.Result, headDocument, changes);
         CompareErrors(name, @base.Errors, baseDocument, head.Errors, headDocument, changes);
 
@@ -76,7 +87,7 @@ internal sealed class OpenRpcDocumentComparer
         }
     }
 
-    private static void CompareParams(string method, List<OpenRpcContentDescriptor> @base, List<OpenRpcContentDescriptor> head, OpenRpcParamStructure headStructure, List<DocumentChange> changes)
+    private static void CompareParams(string method, List<OpenRpcContentDescriptor> @base, List<OpenRpcContentDescriptor> head, OpenRpcParamStructure baseStructure, OpenRpcParamStructure headStructure, List<DocumentChange> changes)
     {
         var baseByName = @base.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
         var headByName = head.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
@@ -112,7 +123,9 @@ internal sealed class OpenRpcDocumentComparer
                 param.Required == true ? ChangeSeverity.Breaking : ChangeSeverity.NonBreaking));
         }
 
-        if (headStructure == OpenRpcParamStructure.ByName)
+        // Order only matters to by-position calls: ones the base allowed and the head still allows. A by-name base has
+        // no by-position callers to break, and a by-name head rejects them anyway (reported as a paramStructure change).
+        if (baseStructure == OpenRpcParamStructure.ByName || headStructure == OpenRpcParamStructure.ByName)
         {
             return;
         }
@@ -195,18 +208,102 @@ internal sealed class OpenRpcDocumentComparer
         }
     }
 
-    private static Dictionary<string, OpenRpcMethod> InlineMethods(OpenRpcDocument document)
+    /// <summary>
+    /// The methods of <paramref name="document"/> by name. An entry given as a reference is resolved within the
+    /// document, following references that point at other references; one that does not resolve to a Method Object
+    /// (an external reference, say) is reported in <see cref="Warnings"/> instead of being compared.
+    /// </summary>
+    private Dictionary<string, OpenRpcMethod> Methods(OpenRpcDocument document, string which)
     {
         var methods = new Dictionary<string, OpenRpcMethod>(StringComparer.Ordinal);
-        foreach (var method in document.Methods)
+        JsonNode? root = null;
+        for (var i = 0; i < document.Methods.Count; i++)
         {
-            if (method.Value is { } inline)
+            var entry = document.Methods[i];
+            if (entry.Value is { } inline)
             {
                 methods[inline.Name] = inline;
+                continue;
+            }
+
+            if (entry.Reference is not { } reference)
+            {
+                continue;
+            }
+
+            root ??= JsonNode.Parse(OpenRpcJsonWriter.Write(document));
+            if (ResolveMethod(root, reference.Ref) is { } resolved)
+            {
+                methods[resolved.Name] = resolved;
+            }
+            else
+            {
+                _warnings.Add($"The {which} document's methods/{i} reference '{reference.Ref}' does not resolve to a Method Object in the document, so that method was not compared.");
             }
         }
 
         return methods;
+    }
+
+    /// <summary>The Method Object an internal reference points at, read with the document reader so every field is kept.</summary>
+    private static OpenRpcMethod? ResolveMethod(JsonNode? root, string reference)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var target = (JsonNode?)null;
+        var next = reference;
+        while (next is not null)
+        {
+            if (!next.StartsWith('#') || !visited.Add(next) || ResolvePointer(root, next) is not JsonObject obj)
+            {
+                return null;
+            }
+
+            target = obj;
+            next = obj["$ref"] is JsonValue value && value.TryGetValue<string>(out var nested) ? nested : null;
+        }
+
+        // The reader reads whole documents, so the method is wrapped in the smallest one. References inside it, such
+        // as a param's, are resolved against the real document by the comparison.
+        var wrapper = new JsonObject
+        {
+            ["openrpc"] = root?["openrpc"]?.DeepClone(),
+            ["info"] = new JsonObject { ["title"] = "", ["version"] = "" },
+            ["methods"] = new JsonArray(target!.DeepClone()),
+        };
+        var result = OpenRpcStringReader.Read(wrapper.ToJsonString());
+        return result.HasErrors ? null : result.Document?.Methods.FirstOrDefault()?.Value;
+    }
+
+    /// <summary>The node a <c>#/...</c> JSON Pointer reference points at, or <see langword="null"/> when there is none.</summary>
+    private static JsonNode? ResolvePointer(JsonNode? root, string reference)
+    {
+        var pointer = Uri.UnescapeDataString(reference[1..]);
+        if (pointer.Length == 0)
+        {
+            return root;
+        }
+
+        if (!pointer.StartsWith('/'))
+        {
+            return null;
+        }
+
+        var node = root;
+        foreach (var token in pointer[1..].Split('/').Select(t => t.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal)))
+        {
+            node = node switch
+            {
+                JsonObject obj => obj.TryGetPropertyValue(token, out var child) ? child : null,
+                JsonArray array when int.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index) && index < array.Count => array[index],
+                _ => null,
+            };
+            if (node is null)
+            {
+                return null;
+            }
+        }
+
+        return node;
     }
 
     private static List<OpenRpcContentDescriptor> Resolve(IList<OpenRpcReferenceable<OpenRpcContentDescriptor>> items, OpenRpcDocument document) =>

@@ -112,6 +112,21 @@ public class OpenRpcDocumentComparerTests
     }
 
     [Fact]
+    public void Compare_ReorderedParams_FromByNameToEither_AreNotBreaking()
+    {
+        // Arrange
+        // Every existing call is by name, so the order the new by-position form uses breaks none of them.
+        var ab = $"{Param("a")},{Param("b")}";
+        var ba = $"{Param("b")},{Param("a")}";
+
+        // Act
+        var changes = Compare(With(Method("m", ab, extra: """, "paramStructure": "by-name" """)), With(Method("m", ba, extra: """, "paramStructure": "either" """)));
+
+        // Assert
+        changes.Summary().ShouldBe([("methods/m/paramStructure", ChangeSeverity.NonBreaking)]);
+    }
+
+    [Fact]
     public void Compare_OptionalParamInsertedBeforeExistingOne_IsBreakingByPosition()
     {
         // Act
@@ -192,6 +207,42 @@ public class OpenRpcDocumentComparerTests
 
         // Assert
         changes.Summary().ShouldBe([("methods/m/params/limit/schema", ChangeSeverity.Breaking), ("methods/m/errors/5", ChangeSeverity.NonBreaking)]);
+    }
+
+    [Fact]
+    public void Compare_ReferencedMethods_AreResolved()
+    {
+        // Arrange
+        // The base lists the method through a reference into an extension, following a second reference; the head
+        // drops the entry but keeps the extension, so the method is gone.
+        const string methods = """{ "openrpc": "1.4.0", "info": { "title": "T", "version": "1" }, "x-methods": { "alias": { "$ref": "#/x-methods/add" }, "add": { "name": "add", "params": [{ "name": "a", "required": true, "schema": { "type": "integer" } }] } }, "methods": [METHODS] }""";
+        var @base = Readers.OpenRpcStringReader.Read(methods.Replace("METHODS", """{ "$ref": "#/x-methods/alias" }""")).Document!;
+        var head = Readers.OpenRpcStringReader.Read(methods.Replace("METHODS", "")).Document!;
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(@base, head);
+
+        // Assert
+        changes.Summary().ShouldBe([("methods/add", ChangeSeverity.Breaking)]);
+        comparer.Warnings.ShouldBeEmpty();
+        comparer.Compare(@base, @base).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Compare_UnresolvedMethodReference_IsReportedAsAWarning()
+    {
+        // Arrange
+        var document = Readers.OpenRpcStringReader.Read("""{ "openrpc": "1.4.0", "info": { "title": "T", "version": "1" }, "methods": [{ "$ref": "#/x-missing" }] }""").Document!;
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(document, document);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        comparer.Warnings.Count.ShouldBe(2);
+        comparer.Warnings.ShouldAllBe(warning => warning.Contains("'#/x-missing'"));
     }
 
     [Fact]

@@ -46,16 +46,42 @@ internal sealed class DiffCommandWorker
 
         var baseResult = OpenRpcStringReader.Read(baseContent);
         var headResult = OpenRpcStringReader.Read(headContent);
-        if (baseResult.Document is null || headResult.Document is null)
+
+        // A document read with errors is only partly there (a malformed field is left at its default), so comparing it
+        // could hide a change. Both must read cleanly; warnings do not stop the comparison.
+        var baseReadable = IsReadable(baseResult, _context.BasePath);
+        var headReadable = IsReadable(headResult, _context.HeadPath);
+        if (!baseReadable || !headReadable)
         {
-            _logger.Error("Unable to parse one or both documents.");
             return CliExitCode.Failure;
         }
 
-        var changes = new OpenRpcDocumentComparer().Compare(baseResult.Document, headResult.Document);
+        var comparer = new OpenRpcDocumentComparer();
+        var changes = comparer.Compare(baseResult.Document!, headResult.Document!);
+        foreach (var warning in comparer.Warnings)
+        {
+            _logger.Warning(warning);
+        }
+
         DiffReportWriter.Write(changes, _context.Format, "OpenRPC Diff Report", _logger);
 
         return _context.FailOnBreaking && DiffReportWriter.HasBreakingChanges(changes) ? CliExitCode.Failure : CliExitCode.Success;
+    }
+
+    private bool IsReadable(OpenRpcReadResult result, string path)
+    {
+        if (result.Document is not null && !result.HasErrors)
+        {
+            return true;
+        }
+
+        foreach (var error in result.Diagnostics.Where(d => !d.IsWarning))
+        {
+            _logger.Error($"{path}: {error.Path}: {error.Message}");
+        }
+
+        _logger.Error($"{path} is not a readable OpenRPC document, so the documents were not compared.");
+        return false;
     }
 
     private bool TryRead(string path, string which, out string content)

@@ -122,6 +122,25 @@ public class ValidateCommandWorkerTests
     }
 
     [Fact]
+    public void Process_GlobInMissingDirectory_IsReportedAndOtherFilesAreStillChecked()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        var context = new ValidateCommandContext
+        {
+            Files = { workspace.Write("calc.json", Documents.Calculator), workspace.Path(System.IO.Path.Combine("absent", "*.json")) },
+        };
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        workspace.AllMessages.ShouldContain("File not found.");
+        workspace.AllMessages.ShouldContain("calc.json");
+    }
+
+    [Fact]
     public void Process_GlobWithoutMatches_Fails()
     {
         using var workspace = new CliTestWorkspace();
@@ -256,7 +275,51 @@ public class DiffCommandWorkerTests
         Run(workspace, new DiffCommandContext { BasePath = good, HeadPath = junk }).ShouldBe(CliExitCode.Failure);
         workspace.Errors.ShouldContain(error => error.StartsWith("Base file not found"));
         workspace.Errors.ShouldContain(error => error.StartsWith("Head file not found"));
-        workspace.Errors.ShouldContain("Unable to parse one or both documents.");
+        workspace.Errors.ShouldContain(error => error.EndsWith("so the documents were not compared."));
+    }
+
+    [Fact]
+    public void Process_ReaderError_FailsInsteadOfComparingAPartialDocument()
+    {
+        // Arrange
+        // An info that is not an object is a reader error; the methods are the same, so a comparison would find nothing.
+        using var workspace = new CliTestWorkspace();
+        var broken = Documents.Calculator.Replace("""{ "title": "Calculator", "version": "1.0.0" }""", "\"x\"");
+        var context = new DiffCommandContext { BasePath = workspace.Write("base.json", Documents.Calculator), HeadPath = workspace.Write("head.json", broken) };
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        workspace.Errors.ShouldContain(error => error.Contains("head.json") && error.Contains("/info"));
+    }
+
+    [Fact]
+    public void Process_WarningsOnly_AreCompared()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        var warned = Documents.Calculator.Replace("\"1.4.0\"", "\"1.9.0\"");
+        var context = new DiffCommandContext { BasePath = workspace.Write("base.json", Documents.Calculator), HeadPath = workspace.Write("head.json", warned), FailOnBreaking = true };
+
+        // Act & Assert
+        Run(workspace, context).ShouldBe(CliExitCode.Success);
+    }
+
+    [Fact]
+    public void Process_UnresolvedMethodReference_IsWarned()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        var external = """{ "openrpc": "1.4.0", "info": { "title": "T", "version": "1" }, "methods": [{ "$ref": "https://example.com/methods.json#/add" }] }""";
+        var context = new DiffCommandContext { BasePath = workspace.Write("base.json", external), HeadPath = workspace.Write("head.json", external) };
+
+        // Act
+        Run(workspace, context);
+
+        // Assert
+        workspace.Warnings.ShouldContain(warning => warning.Contains("https://example.com/methods.json#/add"));
     }
 
     [Fact]
@@ -356,6 +419,49 @@ public class ConvertCommandWorkerTests
 
         Run(workspace, context).ShouldBe(CliExitCode.Failure);
         workspace.Errors.Single().ShouldContain("Unknown format 'xml'");
+    }
+
+    [Fact]
+    public void Process_RuleViolation_IsNotConverted()
+    {
+        // Arrange
+        // Reads cleanly, but validate rejects the duplicate method name.
+        using var workspace = new CliTestWorkspace();
+        var duplicate = """{ "openrpc": "1.4.0", "info": { "title": "T", "version": "1" }, "methods": [{ "name": "add", "params": [] }, { "name": "add", "params": [] }] }""";
+        var context = new ConvertCommandContext { InputPath = workspace.Write("dup.json", duplicate), OutputPath = workspace.Path("out.yaml") };
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        File.Exists(workspace.Path("out.yaml")).ShouldBeFalse();
+        workspace.Errors.ShouldContain(error => error.EndsWith("is not a valid OpenRPC document, so it was not converted."));
+    }
+
+    [Fact]
+    public void Process_WarningsOnly_AreConverted()
+    {
+        using var workspace = new CliTestWorkspace();
+        var warned = Documents.Calculator.Replace("\"1.4.0\"", "\"1.9.0\"");
+
+        Run(workspace, new ConvertCommandContext { InputPath = workspace.Write("warn.json", warned) }).ShouldBe(CliExitCode.Success);
+    }
+
+    [Fact]
+    public void Process_YamlFlowMapping_ConvertsToJson()
+    {
+        // Arrange
+        // YAML that starts with '{' like JSON, but is not JSON.
+        using var workspace = new CliTestWorkspace();
+        var context = new ConvertCommandContext { InputPath = workspace.Write("flow.yaml", "{ openrpc: 1.4.0, info: { title: T, version: '1' }, methods: [] }") };
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Success);
+        workspace.Output.Single().ShouldContain("\"openrpc\": \"1.4.0\"");
     }
 
     [Fact]
