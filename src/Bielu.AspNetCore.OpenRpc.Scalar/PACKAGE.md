@@ -33,6 +33,21 @@ the plugin bundle.
 > **Requires `Scalar.AspNetCore` 3.0.1 or later**, the first release bundling plugin document types
 > (`@scalar/api-reference` 1.80.0, [scalar/scalar#10816](https://github.com/scalar/scalar/pull/10816)).
 
+## Try it
+
+Each method has a **Try it** console that calls it from the page: over a WebSocket for `ws://`/`wss://` servers
+(one shared, long-lived socket per URL), or one `POST` per call for `http://`/`https://` servers. Its params start
+from the method's first example pairing, shaped by `paramStructure`; **Check connection** calls `rpc.discover`.
+
+> **CORS:** an HTTP JSON-RPC server on another origin than the Scalar page must allow the call, or the browser blocks
+> it:
+>
+> ```csharp
+> builder.Services.AddCors(o => o.AddPolicy("scalar", p => p
+>     .WithOrigins("https://docs.example.com").AllowAnyHeader().WithMethods("POST")));
+> app.UseCors("scalar");
+> ```
+
 ## Documentation
 
 - [Full documentation](https://apidescriptions.bielu.pl/)

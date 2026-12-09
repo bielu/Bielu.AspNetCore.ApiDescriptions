@@ -23,6 +23,23 @@ stands in for it. As of `@scalar/api-reference` 1.80.0 that search indexes only 
 entries: plugin document types get no search hook, and their sidebar entries are typed `plugin`, which the index
 skips.
 
+## Try it
+
+Each method has a **Try it** console that calls it from the page. The server's URL scheme picks the transport:
+
+- `ws://` / `wss://`: one WebSocket per server URL, shared by every method and kept open across calls
+  (Connect/Disconnect). Responses are matched to requests by `id`; the server's own notifications show in the log.
+- `http://` / `https://`: one `POST` with an `application/json` body per call.
+
+The params start from the method's first example pairing, else from its param schemas, as an object (by name) or an
+array (by position) following `paramStructure`. A call can go out as a notification (no `id`, no response).
+**Check connection** calls `rpc.discover`.
+
+> **CORS:** the browser only lets the page call an HTTP server on another origin when that server allows it: it must
+> answer the `OPTIONS` preflight for `POST` with `Content-Type: application/json` (in ASP.NET Core, `AddCors` +
+> `UseCors` with `WithOrigins(...)`, `AllowAnyHeader()` and `WithMethods("POST")`). WebSockets are not subject to
+> CORS, but a server may still check the `Origin` header.
+
 Any source whose `openrpc` is a version string and whose `methods` is an array is claimed.
 
 ```bash

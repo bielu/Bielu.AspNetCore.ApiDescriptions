@@ -1,0 +1,17 @@
+/*
+ * The try-it console's styles: Tailwind utilities on Scalar's theme, generated from the classes in
+ * ../components/console and in the @scalar/components it uses (ScalarButton, ScalarTextArea,
+ * ScalarTextInput). The utilities themselves are emitted by the `.bielu-openrpc` block in
+ * scalar-components.css, scoped like every other rule of the view; this file only adds the files they
+ * are generated from. The recipes the SignalR, gRPC and broker consoles share (bielu-card,
+ * bielu-select, bielu-pill, bielu-result, bielu-log, bielu-caption) come from @bielu/scalar-core's
+ * tailwind.css.
+ *
+ * The components carry Tailwind classes in their compiled templates, and Scalar's page stylesheet
+ * does not contain all of them. The package sits in ./node_modules when this folder is installed on
+ * its own (the npm CI job) and in the repository root's node_modules when the workspace is installed
+ * from there (the .NET build); Tailwind skips whichever path does not exist.
+ */
+@source "../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarTextArea,ScalarTextInput}/*.js";
+@source "../../../../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarTextArea,ScalarTextInput}/*.js";
+@source "../components/console";
