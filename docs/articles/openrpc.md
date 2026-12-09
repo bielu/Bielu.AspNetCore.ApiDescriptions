@@ -80,8 +80,8 @@ formatters. Two kinds of number can't be carried exactly as numbers, so they cha
 
 - A fraction that only `decimal` holds exactly, beyond about 17 significant digits, is written as a string by the
   MessagePack formatter. The JSON formatters write it as a number.
-- A number beyond the range of `double`, such as `1e400`, is returned as its JSON text in a string, under every
-  formatter.
+- A number beyond the range of `double`, such as `1e400`, or so close to zero that `double` holds only zero, such as
+  `1e-400`, is returned as its JSON text in a string, under every formatter.
 
 ## Schemas
 

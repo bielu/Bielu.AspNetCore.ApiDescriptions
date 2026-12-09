@@ -278,15 +278,21 @@ public class StreamJsonRpcAdapterTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AddOpenRpcDiscovery_NumberBeyondDouble_IsReturnedAsItsText(bool systemTextJson)
+    [InlineData(false, "1e400")]
+    [InlineData(true, "1e400")]
+    [InlineData(false, "1e-400")]
+    [InlineData(true, "1e-400")]
+    [InlineData(false, "1e-2147483649")]
+    [InlineData(true, "1e-2147483649")]
+    [InlineData(false, "-1E+99999999999999999999")]
+    [InlineData(true, "-1E+99999999999999999999")]
+    public async Task AddOpenRpcDiscovery_NumberBeyondDouble_IsReturnedAsItsText(bool systemTextJson, string number)
     {
         // Arrange
         await using var services = CreateServices(null, options => options.AddSerializedDocumentTransformer((json, _, _) =>
         {
             var document = JsonNode.Parse(json)!;
-            document["x-huge"] = JsonNode.Parse("1e400");
+            document["x-huge"] = JsonNode.Parse(number);
             return ValueTask.FromResult(document.ToJsonString());
         }));
         var (client, server) = Connect(services, null, systemTextJson ? () => new SystemTextJsonFormatter() : null);
@@ -299,7 +305,7 @@ public class StreamJsonRpcAdapterTests
             : JsonNode.Parse((await client.InvokeAsync<JToken>(OpenRpcDiscoveryExtensions.DiscoverMethodName)).ToString());
 
         // Assert
-        discovered!["x-huge"]!.GetValue<string>().ShouldBe("1e400");
+        discovered!["x-huge"]!.GetValue<string>().ShouldBe(number);
         discovered["openrpc"]!.GetValue<string>().ShouldNotBeNullOrEmpty();
     }
 
@@ -315,6 +321,11 @@ public class StreamJsonRpcAdapterTests
     [InlineData("0.1", typeof(double))]
     [InlineData("1e400", typeof(string))]
     [InlineData("-1E+400", typeof(string))]
+    [InlineData("1e-400", typeof(string))]
+    [InlineData("-1e-2147483649", typeof(string))]
+    [InlineData("1e2147483648", typeof(string))]
+    [InlineData("0.0", typeof(double))]
+    [InlineData("5e-324", typeof(double))]
     [InlineData("-2.50E-3", typeof(double))]
     [InlineData("0.1234567890123456789012345678", typeof(decimal))]
     [InlineData("-1234567890.123456789", typeof(decimal))]
