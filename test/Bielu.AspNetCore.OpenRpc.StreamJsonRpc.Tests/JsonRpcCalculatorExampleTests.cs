@@ -65,6 +65,26 @@ public sealed class JsonRpcCalculatorExampleTests : IClassFixture<WebApplication
     }
 
     [Fact]
+    public async Task Summarize_ResultUsesThePropertyNamesOfItsSchema()
+    {
+        // Arrange
+        var document = JsonNode.Parse(await _factory.CreateClient().GetStringAsync("/openrpc/v1.json"))!;
+        var result = document["methods"]!.AsArray().Single(m => (string?)m!["name"] == "summarize")!["result"]!["schema"]!;
+        var schema = result["$ref"] is { } reference
+            ? document["components"]!["schemas"]![((string)reference!).Split('/')[^1]]!
+            : result;
+        var documented = schema["properties"]!.AsObject().Select(p => p.Key).ToList();
+
+        // Act
+        var raw = await _client.InvokeWithParameterObjectAsync<JObject>("summarize", new { values = new[] { 1.0, 2.0, 4.0 } });
+
+        // Assert
+        documented.ShouldBe(["count", "min", "max", "mean"], ignoreOrder: true);
+        raw.Properties().Select(p => p.Name).ShouldBe(documented, ignoreOrder: true);
+        raw["mean"]!.Value<double>().ShouldBe(2.33);
+    }
+
+    [Fact]
     public async Task Divide_ByZero_ReturnsTheDocumentedError()
     {
         // Act

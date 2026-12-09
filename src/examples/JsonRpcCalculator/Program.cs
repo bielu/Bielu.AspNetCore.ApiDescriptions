@@ -1,4 +1,6 @@
-﻿using Bielu.AspNetCore.ApiCatalog;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
+using Bielu.AspNetCore.ApiCatalog;
 using Bielu.AspNetCore.OpenRpc.Extensions;
 using Bielu.AspNetCore.OpenRpc.StreamJsonRpc;
 using JsonRpcCalculator;
@@ -13,10 +15,18 @@ var targetOptions = new JsonRpcTargetOptions
     ParameterNameTransform = CommonMethodNameTransforms.CamelCase,
 };
 
-builder.Services.AddOpenRpc(options => options
-    .WithInfo("Calculator", "1.0.0", "A calculator served over JSON-RPC on a WebSocket.")
-    .AddServer("ws://localhost:5280/rpc", "local")
-    .AddStreamJsonRpcTarget<Calculator>(targetOptions));
+// The same serializer options write the results and describe them, so a result carries the property names its schema
+// gives (camelCase). StreamJsonRpc's default formatter would write the CLR names (Count, Mean) instead.
+var serializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web) { NumberHandling = JsonNumberHandling.Strict };
+
+builder.Services.AddOpenRpc(options =>
+{
+    options.SerializerOptions = serializerOptions;
+    options
+        .WithInfo("Calculator", "1.0.0", "A calculator served over JSON-RPC on a WebSocket.")
+        .AddServer("ws://localhost:5280/rpc", "local")
+        .AddStreamJsonRpcTarget<Calculator>(targetOptions);
+});
 builder.Services.AddApiCatalog();
 
 var app = builder.Build();
@@ -33,7 +43,9 @@ app.Map("/rpc", async context =>
     }
 
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    using var jsonRpc = new JsonRpc(new WebSocketMessageHandler(socket));
+    // A copy, since the formatter adds its own converters to the options it is given.
+    var formatter = new SystemTextJsonFormatter { JsonSerializerOptions = new JsonSerializerOptions(serializerOptions) };
+    using var jsonRpc = new JsonRpc(new WebSocketMessageHandler(socket, formatter));
     jsonRpc.AddLocalRpcTarget(new Calculator(), targetOptions);
     jsonRpc.AddOpenRpcDiscovery(app.Services);
     jsonRpc.StartListening();
