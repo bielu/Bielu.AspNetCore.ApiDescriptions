@@ -66,6 +66,7 @@ public class GeneratedMetadataProviderTests
         }
 
         [AsyncApi("__DOC__")]
+        [AsyncApiTags("billing")]
         public sealed class Channels
         {
             [Channel("invoices/issued")]
@@ -88,6 +89,8 @@ public class GeneratedMetadataProviderTests
             public void Disputed() { }
 
             [Channel("invoices/requested")]
+            [AsyncApiTags("internal", "quoted \"tag\"")]
+            [AsyncApiTags("billing")]
             [ReceiveOperation(typeof(InvoiceRequested), OperationId = "invoiceRequestedOperation")]
             public void Requested() { }
 
@@ -202,6 +205,39 @@ public class GeneratedMetadataProviderTests
         generatedJson.ShouldContain("Invoice issued");
     }
 
+    [Fact]
+    public void GetMetadata_GeneratedProvider_CarriesTheTagsOfTypeAndMembers()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(Source, documentName);
+
+        // Act
+        var type = compiled.Provider.GetMetadata(documentName).Single(metadata => metadata.Type.Name == "Channels");
+
+        // Assert
+        type.Tags.ShouldBe(["billing"]);
+        type.Members.Single(member => member.Member.Name == "Requested").Tags
+            .ShouldBe(["internal", "quoted \"tag\"", "billing"]);
+        type.Members.Single(member => member.Member.Name == "Issued").Tags.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_GeneratedProvider_AddsTagsToOperations()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(Source, documentName);
+
+        // Act
+        var document = await GetDocumentAsync(documentName, compiled.Provider);
+
+        // Assert
+        document.Operations["invoiceRequestedOperation"].Tags.Select(tag => tag.Name)
+            .ShouldBe(["billing", "internal", "quoted \"tag\""]);
+        document.Operations["invoiceVoidedOperation"].Tags.Select(tag => tag.Name).ShouldBe(["invoices", "billing"]);
+    }
+
     [Theory]
     [InlineData("invoiceIssuedOperation", AsyncApiAction.Send)]
     [InlineData("invoiceRequestedOperation", AsyncApiAction.Receive)]
@@ -233,7 +269,7 @@ public class GeneratedMetadataProviderTests
         var archived = document.Operations["invoiceArchivedOperation"];
         archived.Description.ShouldBe($"Archived (Expired) after {1.5} years.");
         archived.Summary.ShouldBe("Moved to cold storage.");
-        archived.Tags.ShouldHaveSingleItem().Name.ShouldBe("invoices");
+        archived.Tags.Select(tag => tag.Name).ShouldBe(["invoices", "billing"]);
         archived.Messages.ShouldHaveSingleItem();
         compiled.Diagnostics.ShouldBeEmpty();
     }

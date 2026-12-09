@@ -15,6 +15,7 @@ namespace Bielu.AspNetCore.AsyncApi.SourceGenerators
     {
         private const string AsyncApiAttributeName = "Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiAttribute";
         private const string MessageAttributeName = "Bielu.AspNetCore.AsyncApi.Attributes.MessageAttribute";
+        private const string TagsAttributeName = "Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute";
 
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
@@ -247,11 +248,11 @@ namespace Bielu.AspNetCore.AsyncApi.SourceGenerators
                         sb.AppendLine($"                            new MessageExampleAttribute {{ Name = {nameValue}, Summary = {summaryValue}, Json = {jsonValue}, ProviderType = {providerValue} }},");
                     }
                     sb.AppendLine("                        }");
-                    sb.AppendLine("                    ),");
+                    sb.AppendLine($"                    ){GetTagsInitializer(attrs)},");
                 }
 
                 sb.AppendLine("                }");
-                sb.AppendLine("            );");
+                sb.AppendLine($"            ){GetTagsInitializer(symbol.GetAttributes())};");
                 sb.AppendLine("        }");
             }
 
@@ -436,6 +437,25 @@ namespace Bielu.AspNetCore.AsyncApi.SourceGenerators
             return argument.IsNull || argument.Kind != TypedConstantKind.Array
                 ? string.Empty
                 : $", {name} = {GetArrayInitialization(argument)}";
+        }
+
+        /// <summary>
+        /// Emits <c> { Tags = new string[] { ... } }</c> for the [AsyncApiTags] among <paramref name="attributes"/>,
+        /// mirroring the reflection provider: the tags of every instance, without duplicates.
+        /// </summary>
+        private static string GetTagsInitializer(IEnumerable<AttributeData> attributes)
+        {
+            var tags = attributes
+                .Where(a => a.AttributeClass?.ToDisplayString() == TagsAttributeName)
+                .SelectMany(a => a.ConstructorArguments.Length == 1 && a.ConstructorArguments[0].Kind == TypedConstantKind.Array
+                    ? a.ConstructorArguments[0].Values.Select(v => v.Value as string)
+                    : Enumerable.Empty<string?>())
+                .Where(tag => tag != null)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            return tags.Count == 0
+                ? string.Empty
+                : $" {{ Tags = new string[] {{ {string.Join(", ", tags.Select(ToStringLiteral))} }} }}";
         }
 
         private static string GetExternalDocsInitializers(AttributeData attr) =>
