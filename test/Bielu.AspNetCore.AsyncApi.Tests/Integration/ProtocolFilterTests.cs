@@ -1,0 +1,203 @@
+﻿using Bielu.AspNetCore.AsyncApi.Attributes;
+using Bielu.AspNetCore.AsyncApi.Extensions;
+using Bielu.AspNetCore.AsyncApi.Services;
+using ByteBard.AsyncAPI.Bindings.Kafka;
+using ByteBard.AsyncAPI.Models;
+using ByteBard.AsyncAPI.Models.Interfaces;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using Xunit;
+
+namespace Bielu.AspNetCore.AsyncApi.Tests.Integration;
+
+/// <summary>
+/// <see cref="AsyncApiOptions.IncludedProtocols"/> keeps only the servers of the listed protocols and the channels
+/// on them, including channels a document transformer adds.
+/// </summary>
+public class ProtocolFilterTests
+{
+    private const string DocumentName = "protocol-filter";
+
+    public sealed record OrderEvent(string OrderId);
+
+    [AsyncApi(DocumentName)]
+    public sealed class Channels
+    {
+        [Channel("orders/created", Servers = ["broker"])]
+        [SendOperation(typeof(OrderEvent), OperationId = "orderCreated", ReplyChannel = "orders/queued")]
+        public void Created()
+        {
+        }
+
+        [Channel("orders/queued", Servers = ["queues"])]
+        [SendOperation(typeof(OrderEvent), OperationId = "orderQueued")]
+        public void Queued()
+        {
+        }
+
+        [Channel("orders/mirrored", Servers = ["broker", "queues"])]
+        [SendOperation(typeof(OrderEvent), OperationId = "orderMirrored")]
+        public void Mirrored()
+        {
+        }
+
+        [Channel("stock/changed")]
+        [SendOperation(typeof(OrderEvent), OperationId = "stockChanged")]
+        public void StockChanged()
+        {
+        }
+
+        [Channel("audit")]
+        [SendOperation(typeof(OrderEvent), OperationId = "audited")]
+        public void Audited()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_NoIncludedProtocols_KeepsEverything()
+    {
+        // Act
+        var document = await GetDocumentAsync(_ => { });
+
+        // Assert
+        document.Servers.Keys.ShouldBe(["broker", "queues"], ignoreOrder: true);
+        document.Channels.Keys.ShouldBe(["orderscreated", "ordersqueued", "ordersmirrored", "stockchanged", "audit", "late"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_IncludedProtocol_KeepsItsServersAndChannels()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("KAFKA"));
+
+        // Assert
+        document.Servers.Keys.ShouldBe(["broker"]);
+        document.Channels.Keys.ShouldBe(["orderscreated", "ordersmirrored", "stockchanged"], ignoreOrder: true);
+        document.Operations.Keys.ShouldBe(["orderCreated", "orderMirrored", "stockChanged"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_IncludedProtocol_RemovesReferencesToRemovedServers()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("kafka"));
+
+        // Assert
+        document.Channels["ordersmirrored"].Servers.Select(server => server.Reference.Reference)
+            .ShouldBe(["#/servers/broker"]);
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_IncludedProtocol_DropsReplyOnRemovedChannel()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("kafka"));
+
+        // Assert
+        document.Operations["orderCreated"].Reply.ShouldNotBeNull().Channel.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_OtherProtocol_RemovesChannelsWithoutServersOrBindings()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("sqs"));
+
+        // Assert: "late" comes from a document transformer, so the filter runs after transformers.
+        document.Servers.Keys.ShouldBe(["queues"]);
+        document.Channels.Keys.ShouldBe(["ordersqueued", "ordersmirrored", "late"], ignoreOrder: true);
+        document.Operations.Keys.ShouldBe(["orderQueued", "orderMirrored", "lateOperation"], ignoreOrder: true);
+        document.Operations["orderQueued"].Reply.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_UnknownProtocol_RemovesEveryServerAndChannel()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedProtocol("mqtt"));
+
+        // Assert
+        document.Servers.ShouldBeEmpty();
+        document.Channels.ShouldBeEmpty();
+        document.Operations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AddIncludedProtocol_AddsToCaseInsensitiveSet()
+    {
+        // Arrange
+        var options = new AsyncApiOptions();
+
+        // Act
+        var result = options.AddIncludedProtocol("Kafka");
+
+        // Assert
+        result.ShouldBe(options);
+        options.IncludedProtocols.Contains("kafka").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AddIncludedProtocol_ThrowsForNullProtocol()
+    {
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => new AsyncApiOptions().AddIncludedProtocol(null!));
+    }
+
+    [Fact]
+    public void Apply_PrefixedBindingKey_MatchesTheProtocol()
+    {
+        // Arrange: custom protocols register their bindings under an "x-" key, like the gRPC one.
+        var channel = new AsyncApiChannel { Address = "greeter" };
+        channel.Bindings = new AsyncApiBindings<IChannelBinding> { ["x-grpc"] = new KafkaChannelBinding() };
+        var document = new AsyncApiDocument
+        {
+            Channels = new Dictionary<string, AsyncApiChannel> { ["greeter"] = channel },
+        };
+
+        // Act
+        AsyncApiProtocolFilter.Apply(document, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "grpc" });
+
+        // Assert
+        document.Channels.Keys.ShouldBe(["greeter"]);
+    }
+
+    private static async Task<AsyncApiDocument> GetDocumentAsync(Action<AsyncApiOptions> configure)
+    {
+        // Arrange
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddAsyncApi(DocumentName, options =>
+        {
+            // Classes without a document name join every document, so keep only this test's class.
+            options.AddMemberFilter((type, _) => type.Type == typeof(Channels))
+                .AddServer("broker", "localhost:9092", "kafka")
+                .AddServer("queues", "sqs.eu-west-1.amazonaws.com", "sqs")
+                .AddChannelBinding("stock/changed", new KafkaChannelBinding { Topic = "stock" })
+                .AddDocumentTransformer((document, _, _) =>
+                {
+                    var late = new AsyncApiChannel { Address = "late" };
+                    late.Servers.Add(new AsyncApiServerReference("#/servers/queues"));
+                    document.Channels["late"] = late;
+                    document.Operations["lateOperation"] = new AsyncApiOperation
+                    {
+                        Action = AsyncApiAction.Send,
+                        Channel = new AsyncApiChannelReference("#/channels/late"),
+                    };
+                    return Task.CompletedTask;
+                });
+            configure(options);
+        });
+
+        await using var app = builder.Build();
+        await app.StartAsync();
+
+        var document = await app.Services.GetRequiredKeyedService<IAsyncApiDocumentProvider>(DocumentName)
+            .GetAsyncApiDocumentAsync();
+        await app.StopAsync();
+
+        return document;
+    }
+}

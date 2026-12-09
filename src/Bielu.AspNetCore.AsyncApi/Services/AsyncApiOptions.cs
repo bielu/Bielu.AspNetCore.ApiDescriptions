@@ -539,6 +539,42 @@ public sealed class AsyncApiOptions
     }
 
     /// <summary>
+    /// When non-empty, the document keeps only the servers whose <c>protocol</c> is in this set, and only the
+    /// channels on those servers. Comparison is case-insensitive.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The filter runs after the document transformers, so it applies to every channel, including those that
+    /// integrations such as Wolverine add, not only to <c>[Channel]</c> members.
+    /// </para>
+    /// <para>
+    /// A channel is kept when it lists one of the kept servers. A channel that lists no server is kept only when it
+    /// has a binding of one of the protocols (for example a <c>kafka</c> channel binding); otherwise it is removed,
+    /// although AsyncAPI reads a channel without servers as available on every server. Kept channels lose their
+    /// references to removed servers, operations on removed channels are removed, and a reply on a removed channel
+    /// is dropped from its operation.
+    /// </para>
+    /// </remarks>
+    public ISet<string> IncludedProtocols { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Adds a protocol, such as <c>kafka</c> or <c>sqs</c>, to <see cref="IncludedProtocols"/>.</summary>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("kafka", options => options
+    ///     .AddServer("broker", "localhost:9092", "kafka")
+    ///     .AddServer("queues", "sqs.eu-west-1.amazonaws.com", "sqs")
+    ///     .AddIncludedProtocol("kafka"));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddIncludedProtocol(string protocol)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        IncludedProtocols.Add(protocol);
+        return this;
+    }
+
+    /// <summary>
     /// Predicates an integration (such as API versioning) uses to leave declared members out of this document.
     /// A member is used only when every predicate returns <see langword="true"/>. They run on the metadata
     /// provider's output, before any channel, message, schema or operation is created, so they apply to the
