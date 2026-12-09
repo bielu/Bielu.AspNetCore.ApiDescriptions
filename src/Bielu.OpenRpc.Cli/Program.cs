@@ -118,7 +118,8 @@ int RunDiff(string[] commandArgs)
         return CliExitCode.Failure;
     }
 
-    return new DiffCommandWorker(context, logger.Info, logger.Warning, logger.Error).Process();
+    // Warnings go to stderr, like errors, so stdout stays the report alone: valid JSON or Markdown with those formats.
+    return new DiffCommandWorker(context, logger.Info, message => Console.Error.WriteLine($"warn: {message}"), logger.Error).Process();
 }
 
 int RunConvert(string[] commandArgs)

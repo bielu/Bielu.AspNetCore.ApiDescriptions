@@ -263,6 +263,192 @@ public class OpenRpcDocumentComparerTests
     }
 
     [Fact]
+    public void Compare_ExternalParamReferenceWithChangedTarget_IsUnresolvedNotUnchanged()
+    {
+        // Arrange
+        // The release-review repro: the referenced descriptor's schema went from string to integer in another file.
+        var @base = With(Method("getUser", """{ "$ref": "./descriptors.json#/id" }"""));
+        var head = With(Method("getUser", """{ "$ref": "./descriptors.json#/id" }"""));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(@base, head);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        comparer.UnresolvedReferences.ShouldBe(
+        [
+            new UnresolvedReference("base", "methods/getUser/params/0", "./descriptors.json#/id"),
+            new UnresolvedReference("head", "methods/getUser/params/0", "./descriptors.json#/id"),
+        ]);
+        comparer.Warnings.ShouldContain(warning => warning.Contains("The base document's methods/getUser/params/0 reference './descriptors.json#/id' points outside the document")
+            && warning.Contains("the params of method 'getUser' were not compared"));
+    }
+
+    [Fact]
+    public void Compare_InlineParamInBase_UnresolvedReferenceInHead_DoesNotReportRemoval()
+    {
+        // Arrange
+        var @base = With(Method("m", $"{Param("a")},{Param("b")}"));
+        var head = With(Method("m", $$"""{{Param("a")}},{ "$ref": "#/components/contentDescriptors/missing" }"""));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(@base, head);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        comparer.UnresolvedReferences.ShouldBe([new UnresolvedReference("head", "methods/m/params/1", "#/components/contentDescriptors/missing")]);
+        comparer.Warnings.ShouldHaveSingleItem().ShouldContain("does not resolve within the document");
+    }
+
+    [Fact]
+    public void Compare_InlineMethodInBase_UnresolvedMethodInHead_DoesNotReportRemovalOrAddition()
+    {
+        // Arrange
+        var @base = With(Method("add"));
+        var head = With("""{ "$ref": "https://example.com/methods.json#/add" }""", Method("sub"));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var removed = comparer.Compare(@base, head);
+        var removedWarnings = comparer.Warnings.ToList();
+        var added = comparer.Compare(head, @base);
+
+        // Assert
+        removed.Summary().ShouldBe([("methods/sub", ChangeSeverity.NonBreaking)]);
+        removedWarnings.ShouldContain(warning => warning.Contains("Method 'add' is not in the head document") && warning.Contains("not reported as removed"));
+        added.Summary().ShouldBe([("methods/sub", ChangeSeverity.Breaking)]);
+        comparer.Warnings.ShouldContain(warning => warning.Contains("Method 'add' is not in the base document") && warning.Contains("not reported as added"));
+        comparer.UnresolvedReferences.ShouldHaveSingleItem().Document.ShouldBe("base");
+    }
+
+    [Fact]
+    public void Compare_UnresolvedResultReference_WarnsInsteadOfReportingTheResultGone()
+    {
+        // Arrange
+        var @base = With(Method("m", result: Result()));
+        var head = With(Method("m", result: """{ "$ref": "results.json#/sum" }"""));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(@base, head);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        comparer.UnresolvedReferences.ShouldBe([new UnresolvedReference("head", "methods/m/result", "results.json#/sum")]);
+        comparer.Warnings.ShouldHaveSingleItem().ShouldContain("the result of method 'm' was not compared");
+    }
+
+    [Fact]
+    public void Compare_UnresolvedErrorReference_WarnsInsteadOfReportingErrorsGone()
+    {
+        // Arrange
+        var @base = With(Method("m", extra: """, "errors": [{ "code": 1, "message": "a" }]"""));
+        var head = With(Method("m", extra: """, "errors": [{ "code": 1, "message": "a" }, { "$ref": "#/components/errors/missing" }]"""));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(@base, head);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        comparer.UnresolvedReferences.ShouldBe([new UnresolvedReference("head", "methods/m/errors/1", "#/components/errors/missing")]);
+        comparer.Warnings.ShouldHaveSingleItem().ShouldContain("the errors of method 'm' were not compared");
+    }
+
+    [Fact]
+    public void Compare_ReferenceChains_AreFollowed_AndAChangeBehindOneIsBreaking()
+    {
+        // Arrange
+        // The param points at an extension that points at the component; the error and the result go through
+        // pointers outside components too.
+        const string document = """
+            { "openrpc": "1.4.0", "info": { "title": "T", "version": "1" },
+              "x-refs": { "id": { "$ref": "#/components/contentDescriptors/id" }, "error": { "$ref": "#/x-error" } },
+              "x-error": { "code": 7, "message": "m" },
+              "x-result": { "name": "user", "schema": { "type": "object" } },
+              "methods": [{ "name": "getUser", "params": [{ "$ref": "#/x-refs/id" }], "result": { "$ref": "#/x-result" }, "errors": [{ "$ref": "#/x-refs/error" }] }],
+              "components": { "contentDescriptors": { "id": { "name": "id", "required": true, "schema": { "type": "SCHEMA" } } } } }
+            """;
+        var @base = Readers.OpenRpcStringReader.Read(document.Replace("SCHEMA", "string")).Document!;
+        var head = Readers.OpenRpcStringReader.Read(document.Replace("SCHEMA", "integer")).Document!;
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var same = comparer.Compare(@base, @base);
+        var changed = comparer.Compare(@base, head);
+
+        // Assert
+        same.ShouldBeEmpty();
+        changed.Summary().ShouldBe([("methods/getUser/params/id/schema", ChangeSeverity.Breaking)]);
+        comparer.UnresolvedReferences.ShouldBeEmpty();
+        comparer.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Compare_CyclicReference_IsUnresolved()
+    {
+        // Arrange
+        const string document = """
+            { "openrpc": "1.4.0", "info": { "title": "T", "version": "1" },
+              "x-a": { "$ref": "#/x-b" }, "x-b": { "$ref": "#/x-a" },
+              "methods": [{ "name": "m", "params": [{ "$ref": "#/x-a" }] }] }
+            """;
+        var parsed = Readers.OpenRpcStringReader.Read(document).Document!;
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(parsed, parsed);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        comparer.UnresolvedReferences.Select(r => r.Path).ShouldBe(["methods/m/params/0", "methods/m/params/0"]);
+    }
+
+    [Fact]
+    public void Compare_ExternalSchemaReference_IsUnresolved_ButInternalOnesAreNot()
+    {
+        // Arrange
+        var @base = With(Method("m", Param("a", """{ "$ref": "schemas.json#/Id" }"""), Result("""{ "$ref": "#/components/schemas/Sum" }""")));
+        var head = With(Method("m", Param("a", """{ "$ref": "schemas.json#/Id" }"""), Result("""{ "$ref": "#/components/schemas/Sum" }""")));
+        var enumOnly = With(Method("m", Param("a", """{ "enum": [{ "$ref": "not-a-reference" }] }""")));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(@base, head);
+        var unresolved = comparer.UnresolvedReferences.ToList();
+        comparer.Compare(enumOnly, enumOnly);
+
+        // Assert
+        changes.ShouldBeEmpty();
+        unresolved.ShouldBe(
+        [
+            new UnresolvedReference("base", "methods/m/params/a/schema", "schemas.json#/Id"),
+            new UnresolvedReference("head", "methods/m/params/a/schema", "schemas.json#/Id"),
+        ]);
+        comparer.UnresolvedReferences.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Compare_ExternalReferenceInComponentSchema_IsUnresolved()
+    {
+        // Arrange
+        var document = WithComponents("""{ "schemas": { "User": { "type": "object", "properties": { "id": { "$ref": "ids.json" } } }, "Admin": { "allOf": [{ "$ref": "#/components/schemas/User" }, { "$ref": "roles.json" }] } } }""");
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        comparer.Compare(document, document);
+
+        // Assert
+        comparer.UnresolvedReferences.Select(r => (r.Document, r.Path)).ShouldBe(
+        [
+            ("base", "components/schemas/User/properties/id"), ("head", "components/schemas/User/properties/id"),
+            ("base", "components/schemas/Admin/allOf/1"), ("head", "components/schemas/Admin/allOf/1"),
+        ]);
+    }
+
+    [Fact]
     public void Compare_ThrowsForNullDocuments()
     {
         var document = With(Method("m"));
