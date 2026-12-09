@@ -1,0 +1,301 @@
+{
+  "openrpc": "1.4.0",
+  "info": {
+    "title": "Users",
+    "description": "A hand-written document that exercises every kind of reference the view resolves, and the ones it cannot.",
+    "version": "2.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://api.example.com/rpc",
+      "name": "production"
+    }
+  ],
+  "methods": [
+    {
+      "$ref": "#/components/methods/getUser"
+    },
+    {
+      "name": "createUser",
+      "summary": "Creates a user.",
+      "description": "Creates a user and returns it. **Deprecated:** use `users.create`.",
+      "deprecated": true,
+      "paramStructure": "by-name",
+      "tags": [
+        {
+          "$ref": "#/components/tags/users"
+        }
+      ],
+      "servers": [
+        {
+          "url": "https://write.example.com/rpc",
+          "name": "write",
+          "summary": "The write replica."
+        }
+      ],
+      "params": [
+        {
+          "$ref": "#/components/contentDescriptors/UserName"
+        },
+        {
+          "$ref": "#/components/contentDescriptors/AliasedAge"
+        }
+      ],
+      "result": {
+        "$ref": "#/components/contentDescriptors/UserResult"
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "links": [
+        {
+          "$ref": "#/components/links/GetCreatedUser"
+        }
+      ],
+      "examples": [
+        {
+          "$ref": "#/components/examplePairings/CreateAda"
+        }
+      ],
+      "x-rate-limit": 10
+    },
+    {
+      "name": "listUsers",
+      "summary": "Lists users.",
+      "paramStructure": "by-position",
+      "params": [
+        {
+          "$ref": "#/components/contentDescriptors/Loop"
+        },
+        {
+          "name": "limit",
+          "schema": {
+            "type": "integer",
+            "default": 20
+          }
+        }
+      ],
+      "result": {
+        "name": "users",
+        "schema": {
+          "$ref": "https://example.com/schemas/users.json"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Missing"
+        }
+      ]
+    },
+    {
+      "name": "notify",
+      "summary": "Sends a message; no answer comes back.",
+      "params": [
+        {
+          "name": "message",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "examples": [
+        {
+          "name": "hello",
+          "params": [
+            {
+              "name": "message",
+              "value": "Hello"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "components": {
+    "methods": {
+      "getUser": {
+        "name": "getUser",
+        "summary": "Gets a user by id.",
+        "params": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "result": {
+          "name": "user",
+          "schema": {
+            "$ref": "#/components/schemas/User"
+          }
+        },
+        "examples": [
+          {
+            "name": "byId",
+            "params": [
+              {
+                "name": "id",
+                "value": 42
+              }
+            ],
+            "result": {
+              "name": "user",
+              "value": {
+                "id": 42,
+                "name": "Grace"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "contentDescriptors": {
+      "UserName": {
+        "name": "name",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "AliasedAge": {
+        "$ref": "#/components/contentDescriptors/Age"
+      },
+      "Age": {
+        "name": "age",
+        "summary": "Age in years.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "UserResult": {
+        "name": "user",
+        "schema": {
+          "$ref": "#/components/schemas/User"
+        }
+      },
+      "Loop": {
+        "$ref": "#/components/contentDescriptors/LoopBack"
+      },
+      "LoopBack": {
+        "$ref": "#/components/contentDescriptors/Loop"
+      }
+    },
+    "schemas": {
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["admin", "member"]
+          },
+          "address": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "friends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User"
+            }
+          },
+          "contact": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "email"
+              },
+              {
+                "type": "string",
+                "format": "phone"
+              }
+            ]
+          }
+        },
+        "required": ["id", "name"]
+      },
+      "Address": {
+        "type": "object",
+        "properties": {
+          "street": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "errors": {
+      "Conflict": {
+        "code": 409,
+        "message": "A user with that name exists.",
+        "data": {
+          "field": "name"
+        }
+      }
+    },
+    "tags": {
+      "users": {
+        "name": "users",
+        "description": "User management."
+      }
+    },
+    "links": {
+      "GetCreatedUser": {
+        "name": "getCreatedUser",
+        "summary": "Reads the user back.",
+        "method": "getUser",
+        "params": {
+          "id": "$result.id"
+        }
+      }
+    },
+    "examples": {
+      "AdaName": {
+        "name": "name",
+        "value": "Ada"
+      },
+      "AdaAge": {
+        "name": "age",
+        "value": 36
+      },
+      "AdaUser": {
+        "name": "user",
+        "value": {
+          "id": 1,
+          "name": "Ada"
+        }
+      }
+    },
+    "examplePairings": {
+      "CreateAda": {
+        "name": "createAda",
+        "summary": "Creates Ada.",
+        "params": [
+          {
+            "$ref": "#/components/examples/AdaName"
+          },
+          {
+            "$ref": "#/components/examples/AdaAge"
+          }
+        ],
+        "result": {
+          "$ref": "#/components/examples/AdaUser"
+        }
+      }
+    }
+  }
+}

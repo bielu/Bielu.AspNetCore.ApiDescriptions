@@ -1,0 +1,189 @@
+/* A method's section: its params, result, errors, examples and links, the schemas inside them, and references. */
+.bielu-openrpc .bo-method-title {
+  @apply flex flex-wrap items-center gap-2;
+}
+.bielu-openrpc .bo-subtitle {
+  @apply mt-6 mb-2 text-c-1;
+  font-weight: 600;
+  font-size: var(--scalar-font-size-3, 16px);
+}
+.bielu-openrpc .bo-label {
+  @apply text-c-2 font-medium;
+  font-size: var(--scalar-mini, 12px);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.bielu-openrpc .bo-badges {
+  @apply flex flex-wrap gap-1.5 my-2 mx-0;
+}
+.bielu-openrpc .bo-badge code {
+  font-size: inherit;
+}
+.bielu-openrpc .bo-param-structure {
+  @apply flex flex-wrap items-baseline gap-2 mt-3;
+}
+.bielu-openrpc .bo-required {
+  @apply text-orange;
+  font-size: var(--scalar-mini, 12px);
+}
+.bielu-openrpc .bo-optional {
+  @apply text-c-3;
+  font-size: var(--scalar-mini, 12px);
+}
+.bielu-openrpc .bo-descriptors,
+.bielu-openrpc .bo-errors,
+.bielu-openrpc .bo-links {
+  @apply m-0 p-0;
+  list-style: none;
+}
+.bielu-openrpc .bo-descriptors > li,
+.bielu-openrpc .bo-errors > li,
+.bielu-openrpc .bo-links > li {
+  @apply py-2 border-b border-b-border;
+}
+.bielu-openrpc .bo-descriptors > li:last-child,
+.bielu-openrpc .bo-errors > li:last-child,
+.bielu-openrpc .bo-links > li:last-child {
+  border-bottom: none;
+}
+.bielu-openrpc .bo-descriptor-heading,
+.bielu-openrpc .bo-error-heading,
+.bielu-openrpc .bo-link-heading,
+.bielu-openrpc .bo-example-heading,
+.bielu-openrpc .bo-request-heading {
+  @apply flex flex-wrap items-baseline gap-2;
+}
+.bielu-openrpc .bo-descriptor-name,
+.bielu-openrpc .bo-link-name,
+.bielu-openrpc .bo-example-name {
+  @apply font-medium;
+}
+.bielu-openrpc .bo-descriptor-summary,
+.bielu-openrpc .bo-descriptor-description {
+  @apply mt-1 mb-0;
+}
+.bielu-openrpc .bo-code {
+  @apply my-1 py-2.5 px-3 overflow-auto rounded bg-b-2;
+  font-size: var(--scalar-small, 13px);
+}
+.bielu-openrpc .bo-code code {
+  background: none;
+  padding: 0;
+}
+.bielu-openrpc .bo-code-inline {
+  @apply my-0 py-1 px-2;
+}
+.bielu-openrpc .bo-key-values {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  @apply gap-x-3 gap-y-1 m-0;
+}
+.bielu-openrpc .bo-key-values dd {
+  @apply m-0 min-w-0;
+}
+.bielu-openrpc .bo-examples {
+  @apply flex flex-col gap-4;
+}
+.bielu-openrpc .bo-example {
+  @apply p-3 rounded-lg border border-border;
+}
+.bielu-openrpc .bo-example-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  @apply gap-3 mt-2;
+}
+.bielu-openrpc .bo-example-side {
+  @apply min-w-0;
+}
+.bielu-openrpc .bo-request {
+  @apply mt-3;
+}
+.bielu-openrpc .bo-request-note {
+  @apply my-1;
+}
+.bielu-openrpc .bo-button {
+  @apply py-0.5 px-2 rounded border border-border bg-b-1 text-c-1 cursor-pointer;
+  font-size: var(--scalar-mini, 12px);
+  min-height: 24px;
+}
+.bielu-openrpc .bo-button:hover {
+  @apply bg-b-2;
+}
+.bielu-openrpc .bo-unresolved {
+  @apply inline-flex flex-wrap items-baseline gap-1 py-0.5 px-1.5 rounded text-c-1;
+  border: 1px dashed var(--scalar-color-red, #ef4444);
+  font-size: var(--scalar-small, 13px);
+}
+
+/* Schemas: one line per schema, its properties beneath, nested ones folding. */
+.bielu-openrpc .bo-schema {
+  @apply mt-1;
+}
+.bielu-openrpc .bo-schema-heading {
+  @apply flex flex-wrap items-baseline gap-2;
+}
+.bielu-openrpc .bo-schema-name {
+  @apply font-medium;
+}
+.bielu-openrpc .bo-schema-type,
+.bielu-openrpc .bo-schema-detail {
+  @apply text-c-3;
+  font-size: var(--scalar-small, 13px);
+}
+.bielu-openrpc .bo-schema-description {
+  @apply mt-1;
+  font-size: var(--scalar-small, 13px);
+}
+.bielu-openrpc .bo-schema-label {
+  @apply text-c-2;
+  font-size: var(--scalar-mini, 12px);
+}
+.bielu-openrpc .bo-schema-properties,
+.bielu-openrpc .bo-schema-options {
+  @apply m-0 p-0;
+  list-style: none;
+}
+.bielu-openrpc .bo-schema-properties > li,
+.bielu-openrpc .bo-schema-options > li {
+  @apply py-1.5 border-b border-b-border;
+}
+.bielu-openrpc .bo-schema-properties > li:last-child,
+.bielu-openrpc .bo-schema-options > li:last-child {
+  border-bottom: none;
+}
+.bielu-openrpc .bo-schema-children {
+  @apply mt-1.5;
+}
+.bielu-openrpc div.bo-schema-children,
+.bielu-openrpc .bo-schema-children > .bo-schema,
+.bielu-openrpc details.bo-schema-children > :not(summary) {
+  @apply ml-1.5 pl-3 border-l border-l-border;
+}
+.bielu-openrpc :is(.bo-schema-children, .bo-extensions) > summary {
+  @apply flex items-center gap-2 w-fit py-1 px-1.5 rounded text-c-2 cursor-pointer;
+  font-size: var(--scalar-mini, 12px);
+  list-style: none;
+}
+.bielu-openrpc :is(.bo-schema-children, .bo-extensions) > summary::-webkit-details-marker {
+  @apply hidden;
+}
+.bielu-openrpc :is(.bo-schema-children, .bo-extensions) > summary::before {
+  @apply w-1.5 h-1.5 shrink-0;
+  content: '';
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.bielu-openrpc :is(.bo-schema-children, .bo-extensions)[open] > summary::before {
+  transform: rotate(45deg);
+}
+.bielu-openrpc :is(.bo-schema-children, .bo-extensions) > summary:hover {
+  @apply bg-b-2 text-c-1;
+}
+.bielu-openrpc .bo-extensions {
+  @apply mt-2;
+}
+.bielu-openrpc :is(button, summary, a):focus-visible {
+  @apply outline-2 outline-c-accent;
+  outline-offset: 3px;
+}

@@ -6,7 +6,11 @@ same app:
 
 - each method gets a sidebar entry, in document order, and the components one more;
 - the document's title, version, description and servers head the page;
-- a method listed through `$ref` is kept, titled by its reference, never dropped.
+- each method shows its summary, description, deprecation, tags, how it takes its params (`paramStructure`),
+  its params in order with their schemas, its result, errors, servers, links and `x-*` extensions;
+- each example pairing shows its params and result side by side, with the JSON-RPC request they make;
+- internal `$ref`s are followed, through chains; one that cannot be (external, missing, or a cycle) reads as
+  "Unresolved reference" in place, never dropped.
 
 Any source whose `openrpc` is a version string and whose `methods` is an array is claimed.
 

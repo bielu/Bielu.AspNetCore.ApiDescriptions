@@ -10,3 +10,5 @@
 @import "@bielu/scalar-core/document.css";
 
 @import "./styles/document.css";
+@import "./styles/method.css";
+@import "./styles/scalar-components.css";
