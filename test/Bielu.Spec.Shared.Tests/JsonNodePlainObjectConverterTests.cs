@@ -82,6 +82,8 @@ public class JsonNodePlainObjectConverterTests
     [InlineData("1.5", typeof(decimal))]
     [InlineData("3.0", typeof(decimal))]
     [InlineData("1.50", typeof(decimal))]
+    [InlineData("0.00", typeof(decimal))]
+    [InlineData("-0.0", typeof(decimal))]
     [InlineData("-2.50E-3", typeof(decimal))]
     [InlineData("1E+300", typeof(double))]
     [InlineData("5e-324", typeof(double))]

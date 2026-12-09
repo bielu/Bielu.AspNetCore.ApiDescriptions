@@ -160,7 +160,7 @@ public class JsonNodeToYamlConverterTests
     public void Serialize_Fractions_AreWrittenAsInTheDocument()
     {
         // Arrange
-        var node = JsonNode.Parse("""{ "whole": 3.0, "padded": 1.50, "max": 18446744073709551615, "huge": 1e400 }""");
+        var node = JsonNode.Parse("""{ "whole": 3.0, "padded": 1.50, "zero": 0.00, "max": 18446744073709551615, "huge": 1e400 }""");
 
         // Act
         var yaml = JsonNodeToYamlConverter.Serialize(node);
@@ -168,6 +168,7 @@ public class JsonNodeToYamlConverterTests
         // Assert
         yaml.ShouldContain("whole: 3.0");
         yaml.ShouldContain("padded: 1.50");
+        yaml.ShouldContain("zero: 0.00");
         yaml.ShouldContain("max: 18446744073709551615");
         yaml.ShouldNotContain(".inf");
     }

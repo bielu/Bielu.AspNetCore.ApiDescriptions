@@ -89,7 +89,7 @@ public static class JsonNodePlainObjectConverter
         var text = Canonical(json);
         double.TryParse(json, NumberStyles.Float, CultureInfo.InvariantCulture, out var floating);
         var exactDouble = double.IsFinite(floating) && Canonical(floating.ToString("R", CultureInfo.InvariantCulture)) == text;
-        var isDecimal = decimal.TryParse(json, NumberStyles.Float, CultureInfo.InvariantCulture, out var @decimal) && @decimal != 0;
+        var isDecimal = decimal.TryParse(json, NumberStyles.Float, CultureInfo.InvariantCulture, out var @decimal);
         var exactDecimal = isDecimal && Canonical(@decimal.ToString(CultureInfo.InvariantCulture)) == text;
 
         return (fractions, exactDouble, exactDecimal) switch
@@ -97,7 +97,8 @@ public static class JsonNodePlainObjectConverter
             (JsonFractionPreference.Decimal, _, true) => @decimal,
             (_, true, _) => floating,
             (_, _, true) => @decimal,
-            (JsonFractionPreference.Decimal, _, _) when isDecimal => @decimal,
+            // A rounded decimal is only kept when it is not zero: 1e-400 parses as a decimal zero.
+            (JsonFractionPreference.Decimal, _, _) when isDecimal && @decimal != 0 => @decimal,
             _ when double.IsFinite(floating) && floating != 0 => floating,
             _ => json,
         };
