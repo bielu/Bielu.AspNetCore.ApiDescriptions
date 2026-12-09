@@ -1,0 +1,5 @@
+#nullable enable
+Bielu.AspNetCore.OpenRpc.StreamJsonRpc.OpenRpcDiscoveryJsonRpcExtensions
+Bielu.AspNetCore.OpenRpc.StreamJsonRpc.StreamJsonRpcOpenRpcOptionsExtensions
+static Bielu.AspNetCore.OpenRpc.StreamJsonRpc.OpenRpcDiscoveryJsonRpcExtensions.AddOpenRpcDiscovery(this StreamJsonRpc.JsonRpc! jsonRpc, System.IServiceProvider! services, string! documentName = "v1") -> StreamJsonRpc.JsonRpc!
+static Bielu.AspNetCore.OpenRpc.StreamJsonRpc.StreamJsonRpcOpenRpcOptionsExtensions.AddStreamJsonRpcTarget<TTarget>(this Bielu.AspNetCore.OpenRpc.OpenRpcOptions! options, StreamJsonRpc.JsonRpcTargetOptions? targetOptions = null) -> Bielu.AspNetCore.OpenRpc.OpenRpcOptions!

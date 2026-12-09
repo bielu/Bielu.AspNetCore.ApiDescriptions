@@ -30,10 +30,16 @@ public sealed class OpenRpcSchemaRegistry
     // there carries no type of its own, so it takes its nullability from its target.
     private readonly Dictionary<string, bool> _nullableAtPath = new(StringComparer.Ordinal);
 
+    // Whether the schema being exported keeps its own root inline rather than becoming a component.
+    private bool _keepRootInline;
+
     internal OpenRpcSchemaRegistry(JsonSerializerOptions serializerOptions)
     {
         _serializerOptions = serializerOptions;
     }
+
+    /// <summary>The options schemas are generated with, which also give the JSON contract of a type.</summary>
+    internal JsonSerializerOptions SerializerOptions => _serializerOptions;
 
     /// <summary>The schemas registered so far, keyed by component name.</summary>
     internal IDictionary<string, JsonNode?> Components => _components;
@@ -45,6 +51,31 @@ public sealed class OpenRpcSchemaRegistry
     {
         ArgumentNullException.ThrowIfNull(type);
 
+        return Export(type);
+    }
+
+    /// <summary>
+    /// Returns the schema of one property of <paramref name="containingType"/> as that type's contract describes it,
+    /// with its own converter and number handling, without making <paramref name="containingType"/> a component.
+    /// </summary>
+    /// <returns>The property's schema, or <see langword="null"/> when the type's schema has no such property.</returns>
+    internal JsonNode? GetPropertySchema(Type containingType, string propertyName)
+    {
+        _keepRootInline = true;
+        try
+        {
+            return Export(containingType) is JsonObject root && root["properties"]?[propertyName] is { } property
+                ? property.DeepClone()
+                : null;
+        }
+        finally
+        {
+            _keepRootInline = false;
+        }
+    }
+
+    private JsonNode Export(Type type)
+    {
         _nullableAtPath.Clear();
         var exporterOptions = new JsonSchemaExporterOptions
         {
@@ -62,6 +93,19 @@ public sealed class OpenRpcSchemaRegistry
     {
         if (schema is not JsonObject obj)
         {
+            return schema;
+        }
+
+        if (_keepRootInline && context.Path.Length == 0)
+        {
+            // A property that refers back to the root type points at its component, so that one is stored after all.
+            if (_referencedTypes.Contains(context.TypeInfo.Type) && NameOf(context.TypeInfo.Type) is var rootName && !_components.ContainsKey(rootName))
+            {
+                var stored = (JsonObject)obj.DeepClone();
+                RemoveNullType(stored);
+                _components[rootName] = stored;
+            }
+
             return schema;
         }
 

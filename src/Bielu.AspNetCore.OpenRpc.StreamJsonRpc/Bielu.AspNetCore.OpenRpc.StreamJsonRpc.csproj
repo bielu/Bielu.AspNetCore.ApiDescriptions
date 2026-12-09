@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <RootNamespace>Bielu.AspNetCore.OpenRpc.StreamJsonRpc</RootNamespace>
+        <Description>StreamJsonRpc adapter for Bielu.AspNetCore.OpenRpc: describes JSON-RPC targets by StreamJsonRpc's own attributes and JsonRpcTargetOptions, and adds rpc.discover to a JsonRpc connection.</Description>
+        <PackageTags>openrpc;json-rpc;jsonrpc;streamjsonrpc;aspnetcore;api-description</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="StreamJsonRpc" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Bielu.AspNetCore.OpenRpc\Bielu.AspNetCore.OpenRpc.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Bielu.AspNetCore.OpenRpc.StreamJsonRpc.Tests" />
+    </ItemGroup>
+
+</Project>

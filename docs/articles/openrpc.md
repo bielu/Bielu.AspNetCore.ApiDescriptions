@@ -49,6 +49,40 @@ The attributes are ASP.NET Core's own endpoint metadata attributes, except `[Ope
 Methods described another way can be added with `AddMethod(new OpenRpcMethod { ... })`, or a source of them with
 `AddMethodProvider(...)`. Methods appear in the order they were added.
 
+## StreamJsonRpc
+
+`Bielu.AspNetCore.OpenRpc.StreamJsonRpc` describes a [StreamJsonRpc](https://github.com/microsoft/vs-streamjsonrpc) target
+by StreamJsonRpc's own rules. Pass it the `JsonRpcTargetOptions` you give `AddLocalRpcTarget`, so the document names
+methods and params the way the server dispatches them:
+
+```csharp
+var targetOptions = new JsonRpcTargetOptions { MethodNameTransform = CommonMethodNameTransforms.CamelCase };
+
+builder.Services.AddOpenRpc(options => options.AddStreamJsonRpcTarget<Calculator>(targetOptions));
+
+// For each connection:
+jsonRpc.AddLocalRpcTarget(calculator, targetOptions);
+jsonRpc.AddOpenRpcDiscovery(app.Services);
+```
+
+| StreamJsonRpc | OpenRPC |
+| --- | --- |
+| `[JsonRpcMethod("name")]`, on the method or the interface method it implements | `name`, with `MethodNameTransform` applied |
+| `[JsonRpcParameter("name")]` | the param's `name`, with `ParameterNameTransform` applied |
+| `MethodNameTransform`, `ParameterNameTransform` | method and param names |
+| `[JsonRpcIgnore]`, on the method or the interface method it implements | left out |
+| `[OpenRpcMethod("name")]` | not used for the name, since StreamJsonRpc does not read it |
+| `UseSingleObjectParameterDeserialization` | the parameter type's properties as params, `paramStructure: by-name` |
+| `ClientRequiresNamedArguments` | `paramStructure: by-name` |
+
+`AddOpenRpcDiscovery()` answers `rpc.discover` with the document `MapOpenRpc()` serves, under any of StreamJsonRpc's
+formatters. Two kinds of number can't be carried exactly as numbers, so they change type:
+
+- A fraction that only `decimal` holds exactly, beyond about 17 significant digits, is written as a string by the
+  MessagePack formatter. The JSON formatters write it as a number.
+- A number beyond the range of `double`, such as `1e400`, or so close to zero that `double` holds only zero, such as
+  `1e-400`, is returned as its JSON text in a string, under every formatter.
+
 ## Schemas
 
 Parameter and result schemas are generated with `System.Text.Json`'s `JsonSchemaExporter`, using
