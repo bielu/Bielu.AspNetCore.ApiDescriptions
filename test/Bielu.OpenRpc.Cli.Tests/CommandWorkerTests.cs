@@ -322,6 +322,103 @@ public class DiffCommandWorkerTests
         workspace.Warnings.ShouldContain(warning => warning.Contains("https://example.com/methods.json#/add"));
     }
 
+    /// <summary>
+    /// The release-review repro: the same method's required <c>id</c> param is given through a reference to another
+    /// file, whose descriptor's schema is <c>string</c> for the base and <c>integer</c> for the head.
+    /// </summary>
+    private static DiffCommandContext ExternalParamReference(CliTestWorkspace workspace, bool failOnBreaking, string format = "text")
+    {
+        const string document = """{ "openrpc": "1.4.0", "info": { "title": "T", "version": "1" }, "methods": [{ "name": "getUser", "params": [{ "$ref": "./DESCRIPTORS#/id" }] }] }""";
+        workspace.Write("base-descriptors.json", """{ "id": { "name": "id", "required": true, "schema": { "type": "string" } } }""");
+        workspace.Write("head-descriptors.json", """{ "id": { "name": "id", "required": true, "schema": { "type": "integer" } } }""");
+        return new DiffCommandContext
+        {
+            BasePath = workspace.Write("base.json", document.Replace("DESCRIPTORS", "base-descriptors.json")),
+            HeadPath = workspace.Write("head.json", document.Replace("DESCRIPTORS", "head-descriptors.json")),
+            FailOnBreaking = failOnBreaking,
+            Format = format,
+        };
+    }
+
+    [Fact]
+    public void Process_UnresolvedReferenceWithFailOnBreaking_FailsAsIncomplete()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        var context = ExternalParamReference(workspace, failOnBreaking: true);
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        workspace.Errors.ShouldContain(error => error.Contains("The comparison was incomplete"));
+        workspace.Errors.ShouldContain("  - base methods/getUser/params/0: './base-descriptors.json#/id'");
+        workspace.Errors.ShouldContain("  - head methods/getUser/params/0: './head-descriptors.json#/id'");
+        workspace.Warnings.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Process_UnresolvedReferenceWithoutFailOnBreaking_SucceedsAndWarns()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        var context = ExternalParamReference(workspace, failOnBreaking: false);
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Success);
+        workspace.Errors.ShouldBeEmpty();
+        workspace.Warnings.ShouldContain(warning => warning.Contains("methods/getUser/params/0") && warning.Contains("./head-descriptors.json#/id"));
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("markdown")]
+    public void Process_UnresolvedReference_KeepsTheReportAlone(string format)
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        using var console = new ConsoleCapture();
+        var context = ExternalParamReference(workspace, failOnBreaking: true, format);
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        console.Text.ShouldNotContain("descriptors.json");
+        if (format == "json")
+        {
+            System.Text.Json.Nodes.JsonNode.Parse(console.Text).ShouldBeOfType<System.Text.Json.Nodes.JsonArray>().ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public void Process_ResolvedReferenceWithBreakingChange_FailsOnBreakingOnly()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        const string document = """{ "openrpc": "1.4.0", "info": { "title": "T", "version": "1" }, "methods": [{ "name": "getUser", "params": [{ "$ref": "#/components/contentDescriptors/id" }] }], "components": { "contentDescriptors": { "id": { "name": "id", "required": true, "schema": { "type": "SCHEMA" } } } } }""";
+        var context = new DiffCommandContext
+        {
+            BasePath = workspace.Write("base.json", document.Replace("SCHEMA", "string")),
+            HeadPath = workspace.Write("head.json", document.Replace("SCHEMA", "integer")),
+            FailOnBreaking = true,
+        };
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        workspace.Errors.ShouldContain(error => error.Contains("methods/getUser/params/id/schema"));
+        workspace.Errors.ShouldNotContain(error => error.Contains("incomplete"));
+        workspace.Warnings.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Process_UnreadableInput_Fails()
     {
