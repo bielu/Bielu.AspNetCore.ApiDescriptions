@@ -72,6 +72,21 @@ public class CliFileResolverTests : IDisposable
     }
 
     [Fact]
+    public void ExpandFilePatterns_GlobInMissingDirectory_IsPassedThroughAndOtherPatternsStillExpand()
+    {
+        // Arrange
+        var missing = Path.Combine(_tempDir, "absent", "*.json");
+        var existing = Path.Combine(_tempDir, "*.yaml");
+
+        // Act
+        var result = CliFileResolver.ExpandFilePatterns([missing, existing]);
+
+        // Assert
+        // Passed through like a missing literal, so the caller reports it against the pattern and goes on.
+        result.ShouldBe([missing, Path.Combine(_tempDir, "c.yaml")]);
+    }
+
+    [Fact]
     public void ExpandFilePatterns_GlobWithoutDirectory_SearchesTheCurrentDirectory()
     {
         // Arrange

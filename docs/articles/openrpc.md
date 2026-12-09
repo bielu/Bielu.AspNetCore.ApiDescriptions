@@ -133,3 +133,23 @@ public sealed class Calculator(IServiceProvider services)
 `AddDocumentTransformer(...)` changes the document on its object model before it is validated.
 `AddSerializedDocumentTransformer(...)` rewrites the serialized text, after validation, and applies to the endpoint,
 build-time output and `rpc.discover` alike.
+
+## CLI
+
+`Bielu.OpenRpc.Cli` is a .NET tool, `dotnet openrpc`, that works on document files:
+
+```sh
+dotnet tool install --global Bielu.OpenRpc.Cli
+
+dotnet openrpc validate --file openrpc.json --strict
+dotnet openrpc diff --base old.json --head new.json --fail-on-breaking
+dotnet openrpc convert --file openrpc.json --output openrpc.yaml
+```
+
+`diff` reports what a client would notice: a removed method or param, a new required param, params inserted or
+reordered by position, and a changed schema are breaking; new methods, new optional params and deprecation are not.
+Use it in CI against the document `dotnet getdocument` writes, to catch a breaking change before it ships.
+
+`diff` and `convert` refuse a document with errors, since a document read with errors is only partly there:
+`diff` needs both documents to read cleanly, and `convert` also applies `validate`'s rules. Warnings do not stop
+either command.

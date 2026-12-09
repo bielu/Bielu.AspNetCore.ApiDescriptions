@@ -9,7 +9,9 @@ public static class CliFileResolver
     /// <summary>
     /// Expands each pattern: a literal path is passed through unchanged (even if it doesn't exist, so
     /// callers can report a clear "file not found"), while a pattern containing <c>*</c> or <c>?</c> is
-    /// resolved against its directory (or the current directory, if none is given).
+    /// resolved against its directory (or the current directory, if none is given). A pattern whose directory
+    /// cannot be listed (it does not exist, say) is passed through unchanged as well, so the caller reports it
+    /// like a missing file and still goes on to the other patterns.
     /// </summary>
     public static List<string> ExpandFilePatterns(IEnumerable<string> patterns)
     {
@@ -25,7 +27,14 @@ public static class CliFileResolver
                 }
 
                 var fileNamePattern = Path.GetFileName(pattern);
-                files.AddRange(Directory.GetFiles(directory, fileNamePattern, SearchOption.TopDirectoryOnly));
+                try
+                {
+                    files.AddRange(Directory.GetFiles(directory, fileNamePattern, SearchOption.TopDirectoryOnly));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    files.Add(pattern);
+                }
             }
             else
             {
