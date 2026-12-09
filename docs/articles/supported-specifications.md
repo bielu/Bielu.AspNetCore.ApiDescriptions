@@ -27,6 +27,22 @@ numbers below are the ones the code and the test suites actually cover.
 | `AsyncApiVersion.AsyncApi3_0` (default) | `3.1.0` |
 | `AsyncApiVersion.AsyncApi2_0` | `2.6.0` |
 
+`AsyncApiOptions.SpecVersion` declares an earlier minor version of the same major version instead, for a consumer
+that only reads that one (Confluent's AsyncAPI tooling reads `2.4.0`):
+
+```csharp
+builder.Services.AddAsyncApi("confluent", options =>
+{
+    options.AsyncApiVersion = AsyncApiVersion.AsyncApi2_0;
+    options.SpecVersion = "2.4.0";
+});
+```
+
+Only the declared version changes; the document is still written by the 2.6.0 (or 3.1.0) writer. Leave out fields the
+declared version doesn't know, such as a server's `tags` (added in 2.5.0). A `SpecVersion` that isn't a
+`major.minor.patch` version of the same major version fails generation. A 2.x document without channels is served with
+an empty `channels` object, which 2.x requires and allows to be empty.
+
 Generated documents for both versions are validated against the official AsyncAPI JSON Schemas in the test suite
 (`AsyncApiOfficialSchemaConformanceTests`), so output that drifts from the spec fails CI.
 

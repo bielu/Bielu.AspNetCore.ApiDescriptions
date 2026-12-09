@@ -40,6 +40,29 @@ public sealed class AsyncApiOptions
     public AsyncApiVersion AsyncApiVersion { get; set; } = AsyncApiVersion.AsyncApi3_0;
 
     /// <summary>
+    /// The specification version the document declares in its <c>asyncapi</c> field, when it should be an earlier
+    /// minor version than the one <see cref="AsyncApiVersion"/> writes (<c>2.6.0</c> or <c>3.1.0</c>), for example
+    /// <c>2.4.0</c> for a consumer that only reads that version. <see langword="null"/> (the default) declares the
+    /// writer's version. It must be a full <c>major.minor.patch</c> version with the same major version as
+    /// <see cref="AsyncApiVersion"/>; generation fails otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Only the declared version changes: the document is still written by the <see cref="AsyncApiVersion"/> writer,
+    /// so a field the declared version doesn't know (such as a 2.5 server's <c>tags</c>) is written when the document
+    /// has one. Leave those out of a document that declares an earlier version.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("confluent", options =>
+    /// {
+    ///     options.AsyncApiVersion = AsyncApiVersion.AsyncApi2_0;
+    ///     options.SpecVersion = "2.4.0";
+    /// });
+    /// </code>
+    /// </example>
+    public string? SpecVersion { get; set; }
+
+    /// <summary>
     /// The name of the AsyncApi document this <see cref="AsyncApiOptions"/> instance is associated with.
     /// </summary>
     public string DocumentName { get; internal set; } = AsyncApiGeneratorConstants.DefaultDocumentName;

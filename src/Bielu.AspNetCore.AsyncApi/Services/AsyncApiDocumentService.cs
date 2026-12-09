@@ -91,7 +91,7 @@ internal sealed class AsyncApiDocumentService(
                 Channels = new Dictionary<string, AsyncApiChannel>(StringComparer.Ordinal),
                 Operations = new Dictionary<string, AsyncApiOperation>(StringComparer.Ordinal)
             };
-            document.Asyncapi = _options.AsyncApiVersion == AsyncApiVersion.AsyncApi2_0 ? "2.6.0" : "3.1.0";
+            document.Asyncapi = DeclaredSpecVersion(_options);
             ApplyBindingsFromOptions(document);
             ApplySecurityFromOptions(document);
 
@@ -107,15 +107,8 @@ internal sealed class AsyncApiDocumentService(
                     StringComparer.Ordinal);
             }
 
-            // AsyncAPI 2.x requires at least one channel; per requirement, throw if none are defined
-            if (_options.AsyncApiVersion == AsyncApiVersion.AsyncApi2_0)
-            {
-                var hasChannels = document.Channels is not null && document.Channels.Count > 0;
-                if (!hasChannels)
-                {
-                    throw new InvalidOperationException("AsyncAPI 2.x requires at least one channel. No channels were discovered for this document.");
-                }
-            }
+            // A 2.x document without channels is still served: AsyncApiSerializationHelper writes the required
+            // 'channels' object empty, which the specification allows.
         }
         catch (Exception generationException)
         {
@@ -141,6 +134,31 @@ internal sealed class AsyncApiDocumentService(
         }
 
         return document;
+    }
+
+    /// <summary>
+    /// The version the document declares: <see cref="AsyncApiOptions.SpecVersion"/> when set, otherwise the version
+    /// the <see cref="AsyncApiOptions.AsyncApiVersion"/> writer targets.
+    /// </summary>
+    private static string DeclaredSpecVersion(AsyncApiOptions options)
+    {
+        var writerVersion = AsyncApiSerializationHelper.WriterSpecVersion(options.AsyncApiVersion);
+        if (options.SpecVersion is not { } specVersion)
+        {
+            return writerVersion;
+        }
+
+        var parts = specVersion.Split('.');
+        if (parts.Length != 3 || !parts.All(part => part.Length > 0 && part.All(char.IsAsciiDigit)) ||
+            parts[0] != writerVersion.Split('.')[0])
+        {
+            throw new InvalidOperationException(
+                $"The AsyncAPI document '{options.DocumentName}' declares SpecVersion '{specVersion}', which isn't a " +
+                $"major.minor.patch version of AsyncAPI {writerVersion.Split('.')[0]}.x, the version its " +
+                $"{nameof(AsyncApiOptions.AsyncApiVersion)} ({options.AsyncApiVersion}) writes.");
+        }
+
+        return specVersion;
     }
 
     public Task<AsyncApiDocument> GetAsyncApiDocumentAsync(CancellationToken cancellationToken = default)
