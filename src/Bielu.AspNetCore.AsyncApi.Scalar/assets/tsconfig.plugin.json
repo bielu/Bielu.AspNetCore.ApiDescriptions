@@ -1,5 +1,5 @@
 {
-  // The compiler options every document-type plugin package (`@bielu/scalar-arazzo`, `@bielu/scalar-likec4`) shares.
+  // The compiler options every document-type plugin package (`@bielu/scalar-arazzo`, `@bielu/scalar-likec4`, `@bielu/scalar-openrpc`) shares.
   // Path options (`baseUrl`, `paths`, `declarationDir`, `include`) resolve against the config that declares them,
   // so each package keeps those in its own tsconfig.json.
   "compilerOptions": {

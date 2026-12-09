@@ -1,0 +1,202 @@
+{
+  "openrpc": "1.4.0",
+  "info": {
+    "title": "Calculator",
+    "description": "A calculator served over JSON-RPC on a WebSocket.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "ws://localhost:5280/rpc",
+      "name": "local"
+    }
+  ],
+  "methods": [
+    {
+      "name": "add",
+      "summary": "Adds two numbers.",
+      "tags": [
+        {
+          "name": "calculator"
+        }
+      ],
+      "params": [
+        {
+          "name": "a",
+          "required": true,
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "b",
+          "required": true,
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "name": "subtract",
+      "summary": "Subtracts b from a.",
+      "tags": [
+        {
+          "name": "calculator"
+        }
+      ],
+      "params": [
+        {
+          "name": "a",
+          "required": true,
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "b",
+          "required": true,
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "name": "divide",
+      "summary": "Divides a by b.",
+      "tags": [
+        {
+          "name": "calculator"
+        }
+      ],
+      "params": [
+        {
+          "name": "a",
+          "required": true,
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "b",
+          "required": true,
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "number"
+        }
+      },
+      "errors": [
+        {
+          "code": 1,
+          "message": "Division by zero."
+        }
+      ]
+    },
+    {
+      "name": "summarize",
+      "summary": "Summarizes a list of numbers.",
+      "description": "Takes its params by name, as the properties of a single request object.",
+      "tags": [
+        {
+          "name": "calculator"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "values",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "name": "decimals",
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Statistics"
+        }
+      }
+    },
+    {
+      "name": "calc.version",
+      "description": "The version of the calculator.",
+      "tags": [
+        {
+          "name": "calculator"
+        }
+      ],
+      "params": [],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "components": {
+    "schemas": {
+      "Statistics": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "min": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "mean": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "min",
+          "max",
+          "mean"
+        ]
+      }
+    }
+  }
+}

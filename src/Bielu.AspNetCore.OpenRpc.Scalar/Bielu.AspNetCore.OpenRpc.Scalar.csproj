@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <RootNamespace>Bielu.AspNetCore.OpenRpc.Scalar</RootNamespace>
+        <Description>OpenRPC documents in the Scalar API Reference for ASP.NET Core. Serves a Scalar plugin that shows the methods of a JSON-RPC API, from its OpenRPC document, next to the OpenAPI and AsyncAPI documents of the same app.</Description>
+        <PackageTags>scalar;openrpc;json-rpc;jsonrpc;asyncapi;aspnetcore;api-reference</PackageTags>
+        <DefaultItemExcludes>$(DefaultItemExcludes);assets/node_modules/**;assets/dist/**</DefaultItemExcludes>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="Scalar.AspNetCore" />
+        <ProjectReference Include="..\Bielu.AspNetCore.AsyncApi.Scalar\Bielu.AspNetCore.AsyncApi.Scalar.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Bielu.AspNetCore.OpenRpc.Scalar.Tests" />
+    </ItemGroup>
+
+    <!-- The document view lives in the assets/ npm package (@bielu/scalar-openrpc). The shared
+         targets rebuild and embed the IIFE bundle incrementally; see ScalarPluginBundle.targets. -->
+    <Import Project="..\Bielu.AspNetCore.AsyncApi.Scalar\build\ScalarPluginBundle.targets" />
+
+</Project>

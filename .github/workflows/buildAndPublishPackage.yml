@@ -19,8 +19,9 @@ permissions:
 # The npm packages live at src/Bielu.AspNetCore.AsyncApi.Scalar.SignalR/assets (@bielu/scalar-signalr),
 # src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets (@bielu/scalar-grpc),
 # src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets (@bielu/scalar-broker),
-# src/Bielu.AspNetCore.Arazzo.Scalar/assets (@bielu/scalar-arazzo) and
-# src/Bielu.AspNetCore.LikeC4.Scalar/assets (@bielu/scalar-likec4); the changeset workspace
+# src/Bielu.AspNetCore.Arazzo.Scalar/assets (@bielu/scalar-arazzo),
+# src/Bielu.AspNetCore.LikeC4.Scalar/assets (@bielu/scalar-likec4) and
+# src/Bielu.AspNetCore.OpenRpc.Scalar/assets (@bielu/scalar-openrpc); the changeset workspace
 # root is the repository root (package.json + .changeset).
 #
 # Every path (PR, stable, beta, manual release) runs the same three stages:
@@ -96,6 +97,7 @@ jobs:
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
+          - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/ciCombined.yml@main
     with:
       suffix: "pr"
@@ -126,6 +128,7 @@ jobs:
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
+        npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
   # Pull request: require a changeset so the version bump + changelog are recorded.
   # Pull request: the Scalar plugins' Vue components are formatted with Scalar's own Prettier setup
@@ -388,6 +391,7 @@ jobs:
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
+          - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
     with:
       publish-nuget: false
@@ -420,6 +424,7 @@ jobs:
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
+        npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
   # Pushes the NuGet packages releaseStable built (NuGet --skip-duplicate makes a re-run a no-op). The
   # nuget.org trusted publishing policy references this repo + this workflow file.
@@ -547,6 +552,7 @@ jobs:
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
+          - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
     with:
       npm-version-override: ${{ fromJSON(needs.betaVersions.outputs.versions)[matrix.package] }}
@@ -583,6 +589,7 @@ jobs:
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
+        npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
   # Pushes the beta NuGet packages releaseBeta built (see publishNugetStable).
   publishNugetBeta:
@@ -644,6 +651,7 @@ jobs:
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
+          - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
     with:
       publish-nuget: false
@@ -672,6 +680,7 @@ jobs:
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
+        npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
   # Manual GitHub Release: push the NuGet packages `release` built (see publishNugetStable).
   publishNugetRelease:

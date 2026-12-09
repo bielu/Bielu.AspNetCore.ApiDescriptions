@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url'
 
 /**
- * The three bundles every document-type plugin package (`@bielu/scalar-arazzo`, `@bielu/scalar-likec4`) builds
+ * The three bundles every document-type plugin package (`@bielu/scalar-arazzo`, `@bielu/scalar-likec4`, `@bielu/scalar-openrpc`) builds
  * from one `vite.config.ts`, picked by `vite build --mode <target>`:
  *
  * - `iife` (the default mode, `production`): `dist/plugin.js`, a script that registers the document element and hooks

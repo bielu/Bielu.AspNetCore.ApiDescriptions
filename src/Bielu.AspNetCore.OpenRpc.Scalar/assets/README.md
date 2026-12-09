@@ -1,0 +1,38 @@
+# @bielu/scalar-openrpc
+
+An [OpenRPC](https://spec.open-rpc.org) document type for the [Scalar API Reference](https://github.com/scalar/scalar/tree/main/packages/api-reference)
+(1.80.0 or later). It shows the methods of a JSON-RPC API next to the OpenAPI and AsyncAPI documents of the
+same app:
+
+- each method gets a sidebar entry, in document order, and the components one more;
+- the document's title, version, description and servers head the page;
+- a method listed through `$ref` is kept, titled by its reference, never dropped.
+
+Any source whose `openrpc` is a version string and whose `methods` is an array is claimed.
+
+```bash
+npm install @scalar/api-reference @bielu/scalar-openrpc
+```
+
+```js
+import { createApiReference } from '@scalar/api-reference'
+import '@scalar/api-reference/style.css'
+import { createOpenRpcPlugin } from '@bielu/scalar-openrpc'
+
+createApiReference('#app', {
+  sources: [
+    { title: 'Calculator', url: '/openrpc/v1.json' },
+    { title: 'Orders API', url: '/asyncapi/orders.json' },
+  ],
+  plugins: [createOpenRpcPlugin()],
+})
+```
+
+The package also ships:
+
+- **`dist/plugin.js`**: a `<script>` bundle that adds the plugin to every `Scalar.createApiReference` call
+  on the page;
+- **`dist/scalar-plugin.mjs`**: a module for Scalar's `pluginUrls`.
+
+For ASP.NET Core, the [Bielu.AspNetCore.OpenRpc.Scalar](https://www.nuget.org/packages/Bielu.AspNetCore.OpenRpc.Scalar)
+NuGet package embeds and serves this bundle.

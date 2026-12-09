@@ -58,6 +58,7 @@
     <Project Path="../test/Bielu.Cli.Shared.Tests/Bielu.Cli.Shared.Tests.csproj" />
     <Project Path="../test/Bielu.AspNetCore.OpenRpc.Tests/Bielu.AspNetCore.OpenRpc.Tests.csproj" />
     <Project Path="../test/Bielu.AspNetCore.OpenRpc.StreamJsonRpc.Tests/Bielu.AspNetCore.OpenRpc.StreamJsonRpc.Tests.csproj" />
+    <Project Path="../test/Bielu.AspNetCore.OpenRpc.Scalar.Tests/Bielu.AspNetCore.OpenRpc.Scalar.Tests.csproj" />
     <Project Path="../test/Bielu.OpenRpc.Cli.Tests/Bielu.OpenRpc.Cli.Tests.csproj" />
     <Project Path="../test/Bielu.OpenRpc.Tests/Bielu.OpenRpc.Tests.csproj" />
     <Project Path="../test/Bielu.Overlay.Cli.Tests/Bielu.Overlay.Cli.Tests.csproj" />
@@ -128,6 +129,7 @@
   <Project Path="Bielu.Cli.Shared/Bielu.Cli.Shared.csproj" />
   <Project Path="Bielu.AspNetCore.OpenRpc/Bielu.AspNetCore.OpenRpc.csproj" />
   <Project Path="Bielu.AspNetCore.OpenRpc.StreamJsonRpc/Bielu.AspNetCore.OpenRpc.StreamJsonRpc.csproj" />
+  <Project Path="Bielu.AspNetCore.OpenRpc.Scalar/Bielu.AspNetCore.OpenRpc.Scalar.csproj" />
   <Project Path="Bielu.OpenRpc.Readers/Bielu.OpenRpc.Readers.csproj" />
   <Project Path="Bielu.OpenRpc/Bielu.OpenRpc.csproj" />
   <Project Path="Bielu.Overlay.Readers/Bielu.Overlay.Readers.csproj" />

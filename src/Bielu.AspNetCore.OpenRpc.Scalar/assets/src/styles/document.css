@@ -1,0 +1,43 @@
+/* The root element, the document's header, its servers, and each method's section. */
+/* The shared layout is @bielu/scalar-core's document.css; the rules here add what is OpenRPC's own. */
+.bielu-openrpc {
+  @apply plugin-document;
+}
+.bielu-openrpc code {
+  @apply plugin-code;
+}
+.bielu-openrpc a {
+  @apply plugin-link;
+}
+.bielu-openrpc .bo-kicker {
+  @apply plugin-kicker;
+}
+.bielu-openrpc .bo-title {
+  @apply plugin-title;
+}
+.bielu-openrpc .bo-muted {
+  @apply plugin-muted;
+}
+.bielu-openrpc .bo-markdown {
+  @apply plugin-markdown;
+}
+.bielu-openrpc .bo-render-error {
+  @apply rounded-lg border border-border p-3 text-c-2;
+  border-color: var(--scalar-color-red, #ef4444);
+}
+.bielu-openrpc .bo-section {
+  @apply plugin-section;
+}
+.bielu-openrpc .bo-section-title {
+  @apply plugin-section-title;
+}
+.bielu-openrpc .bo-servers {
+  @apply p-0 mt-2 mb-0;
+  list-style: none;
+}
+.bielu-openrpc .bo-servers > li {
+  @apply flex flex-wrap items-baseline gap-2 py-1;
+}
+.bielu-openrpc .bo-server-name {
+  @apply font-medium;
+}
