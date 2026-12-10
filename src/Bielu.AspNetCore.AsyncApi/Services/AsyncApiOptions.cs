@@ -503,7 +503,7 @@ public sealed class AsyncApiOptions
 
     /// <summary>
     /// Adds a predicate that decides whether a declared member (an <c>[AsyncApi]</c> class or one of its
-    /// <c>[Channel]</c> methods or properties) is used in this document.
+    /// <c>[Channel]</c> methods) is used in this document.
     /// </summary>
     /// <remarks>
     /// A member is used only when every filter returns <see langword="true"/>, including the ones integrations

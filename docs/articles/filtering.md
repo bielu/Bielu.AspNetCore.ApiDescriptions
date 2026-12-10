@@ -13,7 +13,7 @@ channel is in the document only when every one of them keeps it.
 ## Member filters
 
 `AddMemberFilter` takes a predicate over the declaring type and one of its members: a `[Channel]`
-method or property, or the class itself for a class-level `[Channel]`. Return `false` to leave the
+method, or the class itself for a class-level `[Channel]`. Return `false` to leave the
 member out.
 
 ```csharp
