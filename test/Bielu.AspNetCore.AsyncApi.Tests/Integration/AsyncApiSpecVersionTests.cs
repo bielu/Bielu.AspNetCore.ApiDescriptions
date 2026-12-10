@@ -121,6 +121,30 @@ public class AsyncApiSpecVersionTests
     }
 
     [Fact]
+    public async Task GetAsyncApiDocument_InvalidSpecVersionCorrectedByReload_DeclaresTheCorrectedVersion()
+    {
+        // Arrange: the first request creates the document service with the invalid options and fails.
+        await using var app = await StartAppAsync(DocumentName, "2.4", AsyncApiVersion.AsyncApi2_0);
+        var route = AsyncApiGeneratorConstants.DefaultAsyncApiRoute.Replace("{documentName}", DocumentName);
+        using (var first = await app.GetTestClient().GetAsync(route))
+        {
+            first.IsSuccessStatusCode.ShouldBeFalse();
+        }
+
+        var cache = app.Services.GetRequiredService<IOptionsMonitorCache<AsyncApiOptions>>();
+        cache.TryRemove(DocumentName);
+        cache.TryAdd(DocumentName, new AsyncApiOptions { AsyncApiVersion = AsyncApiVersion.AsyncApi2_0, SpecVersion = "2.4.0" });
+
+        // Act
+        using var response = await app.GetTestClient().GetAsync(route);
+        var body = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        response.IsSuccessStatusCode.ShouldBeTrue(body);
+        DeclaredVersion(body, "json").ShouldBe("2.4.0");
+    }
+
+    [Fact]
     public async Task GetAsyncApiDocument_V2WithSpecVersion_ConformsToThatVersionsSchema()
     {
         // Act

@@ -92,7 +92,9 @@ internal sealed class AsyncApiDocumentService(
                 Operations = new Dictionary<string, AsyncApiOperation>(StringComparer.Ordinal)
             };
             // Validates SpecVersion here so generation fails early; serialization declares the version itself.
-            document.Asyncapi = AsyncApiSerializationHelper.DeclaredSpecVersion(_options, _options.AsyncApiVersion);
+            // The current snapshot, not the one cached with this service, so a reload that corrects it takes effect.
+            var currentOptions = optionsMonitor.Get(documentName);
+            document.Asyncapi = AsyncApiSerializationHelper.DeclaredSpecVersion(currentOptions, currentOptions.AsyncApiVersion);
             ApplyBindingsFromOptions(document);
             ApplySecurityFromOptions(document);
 
