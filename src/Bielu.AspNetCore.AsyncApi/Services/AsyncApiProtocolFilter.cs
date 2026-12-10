@@ -1,5 +1,6 @@
 ﻿using Bielu.AspNetCore.AsyncApi.Helpers;
 using ByteBard.AsyncAPI.Models;
+using ByteBard.AsyncAPI.Models.Interfaces;
 
 namespace Bielu.AspNetCore.AsyncApi.Services;
 
@@ -22,6 +23,8 @@ namespace Bielu.AspNetCore.AsyncApi.Services;
 /// </item>
 /// </list>
 /// References are compared as decoded JSON Pointers, so <c>#/channels/%71ueue</c> is a reference to <c>queue</c>.
+/// A channel or server that is a <c>$ref</c> to <c>#/components/channels/…</c> or <c>#/components/servers/…</c> is
+/// judged by its target, and a kept one keeps its <c>$ref</c>.
 /// Components (messages, schemas) the removed channels and operations used are left in place.
 /// </remarks>
 internal static class AsyncApiProtocolFilter
@@ -40,7 +43,7 @@ internal static class AsyncApiProtocolFilter
         {
             foreach (var (key, server) in servers.ToList())
             {
-                if (server.Protocol is { } protocol && protocols.Contains(protocol))
+                if (Resolve(server, "servers", document.Components?.Servers).Protocol is { } protocol && protocols.Contains(protocol))
                 {
                     keptServers.Add(key);
                 }
@@ -54,8 +57,10 @@ internal static class AsyncApiProtocolFilter
         var removedChannels = new HashSet<string>(StringComparer.Ordinal);
         if (document.Channels is { } channels)
         {
-            foreach (var (key, channel) in channels.ToList())
+            foreach (var (key, root) in channels.ToList())
             {
+                // A $ref to a component channel is judged, and cleared of removed servers, on the component itself.
+                var channel = Resolve(root, "channels", document.Components?.Channels);
                 if (!Keeps(channel, keptServers, protocols))
                 {
                     channels.Remove(key);
@@ -96,6 +101,27 @@ internal static class AsyncApiProtocolFilter
         return channel.Bindings is { } bindings
                && bindings.Keys.Any(key => protocols.Contains(key)
                                            || (key.StartsWith("x-", StringComparison.Ordinal) && protocols.Contains(key[2..])));
+    }
+
+    /// <summary>
+    /// Follows a <c>$ref</c> to <c>#/components/{section}/…</c> to the component it names, through chains of such
+    /// references. Anything else, including a reference that cannot be followed, is returned as it is.
+    /// </summary>
+    private static T Resolve<T>(T item, string section, IDictionary<string, T>? components)
+        where T : class
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (item is IAsyncApiReferenceable { Reference.Reference: { } reference }
+               && AsyncApiLocalReference.Tokens(reference) is ["components", var componentSection, var key]
+               && componentSection == section
+               && seen.Add(key)
+               && components is not null
+               && components.TryGetValue(key, out var target))
+        {
+            item = target;
+        }
+
+        return item;
     }
 
     private static string ServerKey(AsyncApiServerReference reference) =>

@@ -246,6 +246,53 @@ public class ProtocolFilterTests
         document.Operations["kept"].Reply.ShouldBeNull();
     }
 
+    [Fact]
+    public void Apply_ChannelsAndServersReferencingComponents_AreJudgedByTheirTargets()
+    {
+        // Arrange: a transformer may keep channels and servers in components and point at them with $ref.
+        var shared = new AsyncApiChannel
+        {
+            Bindings = new AsyncApiBindings<IChannelBinding> { new KafkaChannelBinding { Topic = "orders" } },
+        };
+        var onRemote = ChannelOn("#/servers/remote", "#/servers/queues");
+        var document = new AsyncApiDocument
+        {
+            Servers = new Dictionary<string, AsyncApiServer>
+            {
+                ["remote"] = new AsyncApiServerReference("#/components/servers/kafkaBroker"),
+                ["queues"] = new() { Host = "sqs.eu-west-1.amazonaws.com", Protocol = "sqs" },
+            },
+            Channels = new Dictionary<string, AsyncApiChannel>
+            {
+                ["orders"] = new AsyncApiChannelReference("#/components/channels/shared"),
+                ["remote"] = new AsyncApiChannelReference("#/components/channels/onRemote"),
+                ["dangling"] = new AsyncApiChannelReference("#/components/channels/missing"),
+            },
+            Components = new AsyncApiComponents
+            {
+                Servers = new Dictionary<string, AsyncApiServer>
+                {
+                    ["kafkaBroker"] = new() { Host = "localhost:9092", Protocol = "kafka" },
+                },
+                Channels = new Dictionary<string, AsyncApiChannel>
+                {
+                    ["shared"] = shared,
+                    ["onRemote"] = onRemote,
+                },
+            },
+        };
+
+        // Act
+        AsyncApiProtocolFilter.Apply(document, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "kafka" });
+
+        // Assert
+        document.Servers.Keys.ShouldBe(["remote"]);
+        document.Channels.Keys.ShouldBe(["orders", "remote"], ignoreOrder: true);
+        document.Channels["orders"].ShouldBeOfType<AsyncApiChannelReference>().Reference.Reference
+            .ShouldBe("#/components/channels/shared");
+        onRemote.Servers.Select(server => server.Reference.Reference).ShouldBe(["#/servers/remote"]);
+    }
+
     private static AsyncApiChannel ChannelOn(params string[] servers)
     {
         var channel = new AsyncApiChannel();
