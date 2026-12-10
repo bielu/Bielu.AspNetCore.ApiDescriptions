@@ -203,6 +203,63 @@ public class ProtocolFilterTests
         document.Channels.Keys.ShouldBe(["greeter"]);
     }
 
+    [Fact]
+    public void Apply_ReferencesSpelledDifferently_MatchTheKeysTheyDecodeTo()
+    {
+        // Arrange: percent-encoding and the JSON Pointer escapes ~0 and ~1 spell the same keys differently.
+        var document = new AsyncApiDocument
+        {
+            Servers = new Dictionary<string, AsyncApiServer>
+            {
+                ["broker"] = new() { Host = "localhost:9092", Protocol = "kafka" },
+                ["queues"] = new() { Host = "sqs.eu-west-1.amazonaws.com", Protocol = "sqs" },
+            },
+            Channels = new Dictionary<string, AsyncApiChannel>
+            {
+                ["kept"] = ChannelOn("#/servers/%62roker", "#/servers/qu%65ues"),
+                ["queue"] = ChannelOn("#/servers/%71ueues"),
+                ["a/b"] = ChannelOn("#/servers/queues"),
+                ["a~b"] = ChannelOn("#/servers/queues"),
+            },
+            Operations = new Dictionary<string, AsyncApiOperation>
+            {
+                ["encoded"] = OperationOn("#/channels/%71ueue"),
+                ["slash"] = OperationOn("#/channels/a~1b"),
+                ["tilde"] = OperationOn("#/channels/a~0b"),
+                ["kept"] = OperationOn("#/channels/kept"),
+            },
+        };
+        document.Operations["kept"].Reply = new AsyncApiOperationReply
+        {
+            Channel = new AsyncApiChannelReference("#/channels/%71ueue"),
+            Messages = [new AsyncApiMessageReference("#/channels/%71ueue/messages/queued")],
+        };
+
+        // Act
+        AsyncApiProtocolFilter.Apply(document, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "kafka" });
+        AsyncApiReplyReconciler.Apply(document);
+
+        // Assert
+        document.Channels.Keys.ShouldBe(["kept"]);
+        document.Channels["kept"].Servers.Select(server => server.Reference.Reference).ShouldBe(["#/servers/%62roker"]);
+        document.Operations.Keys.ShouldBe(["kept"]);
+        document.Operations["kept"].Reply.ShouldBeNull();
+    }
+
+    private static AsyncApiChannel ChannelOn(params string[] servers)
+    {
+        var channel = new AsyncApiChannel();
+        foreach (var server in servers)
+        {
+            channel.Servers.Add(new AsyncApiServerReference(server));
+        }
+
+        return channel;
+    }
+
+    private static AsyncApiOperation OperationOn(string channel) =>
+        new() { Action = AsyncApiAction.Send, Channel = new AsyncApiChannelReference(channel) };
+
     private static async Task<AsyncApiDocument> GetDocumentAsync(Action<AsyncApiOptions> configure)
     {
         // Arrange
