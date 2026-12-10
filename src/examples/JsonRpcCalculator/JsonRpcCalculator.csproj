@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <!-- A StreamJsonRpc server over WebSockets, described by an OpenRPC document it serves and returns from rpc.discover. -->
+  <!-- A StreamJsonRpc server over WebSockets, described by an OpenRPC document it serves, returns from rpc.discover and shows in Scalar. -->
   <PropertyGroup>
     <TargetFramework>$(BieluExampleTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
@@ -9,9 +9,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\Bielu.AspNetCore.OpenRpc\Bielu.AspNetCore.OpenRpc.csproj" />
     <ProjectReference Include="..\..\Bielu.AspNetCore.OpenRpc.StreamJsonRpc\Bielu.AspNetCore.OpenRpc.StreamJsonRpc.csproj" />
     <ProjectReference Include="..\..\Bielu.AspNetCore.ApiCatalog\Bielu.AspNetCore.ApiCatalog.csproj" />
+    <!-- The OpenRPC document in the Scalar API Reference, with a Try it console per method. -->
+    <ProjectReference Include="..\..\Bielu.AspNetCore.OpenRpc.Scalar\Bielu.AspNetCore.OpenRpc.Scalar.csproj" />
   </ItemGroup>
 
 </Project>

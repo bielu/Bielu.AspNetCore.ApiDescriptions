@@ -46,7 +46,7 @@ transformations, an [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727) API catal
 | Describe payloads as Avro, Protobuf, OpenAPI schemas or CloudEvents | The [payload format packages](#asyncapi) |
 | Document workflows that span HTTP calls and messages | [`Bielu.AspNetCore.Arazzo`](#arazzo-overlay-and-discovery), validated against the app's own documents |
 | Patch generated documents without touching code | [`Bielu.AspNetCore.AsyncApi.Overlay`](#asyncapi) or the framework-free [`Bielu.Overlay.NET`](#arazzo-overlay-and-discovery) |
-| Browse and try it all in one UI | The [Scalar plugins](#scalar-plugins): SignalR, gRPC and broker consoles, Arazzo and LikeC4 views |
+| Browse and try it all in one UI | The [Scalar plugins](#scalar-plugins): SignalR, gRPC and broker consoles, Arazzo and LikeC4 views, OpenRPC methods with a JSON-RPC console |
 | Let clients, registries and AI agents find my APIs | The [API catalog](#arazzo-overlay-and-discovery), [xRegistry](#asyncapi) and the [MCP server](#tooling) |
 | Validate, diff and merge documents in CI | The [CLI tools](#tooling) |
 
@@ -143,6 +143,8 @@ Run the app and open `/asyncapi/v1.json` for the document or `/scalar` for the U
   they call
 - LikeC4 architecture models generated from the AsyncAPI documents and drawn in Scalar, with a check that a
   hand-drawn model still matches the documents
+- OpenRPC documents in Scalar: each JSON-RPC method, its components, and a console that calls it over a WebSocket or
+  HTTP
 
 **Tooling**
 
@@ -229,6 +231,7 @@ AppHost's Scalar resource.
 | [`Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka`](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka?label=)](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka/) | Kafka driver for the broker console |
 | [`Bielu.AspNetCore.Arazzo.Scalar`](https://www.nuget.org/packages/Bielu.AspNetCore.Arazzo.Scalar/) (+ `.Aspire`) | [![NuGet](https://img.shields.io/nuget/v/Bielu.AspNetCore.Arazzo.Scalar?label=)](https://www.nuget.org/packages/Bielu.AspNetCore.Arazzo.Scalar/) | Arazzo workflows in the Scalar API Reference, next to the OpenAPI/AsyncAPI documents their steps call |
 | [`Bielu.AspNetCore.LikeC4.Scalar`](https://www.nuget.org/packages/Bielu.AspNetCore.LikeC4.Scalar/) (+ `.Aspire`) | [![NuGet](https://img.shields.io/nuget/v/Bielu.AspNetCore.LikeC4.Scalar?label=)](https://www.nuget.org/packages/Bielu.AspNetCore.LikeC4.Scalar/) | The views of a LikeC4 model (`likec4 export json`) in the Scalar API Reference |
+| [`Bielu.AspNetCore.OpenRpc.Scalar`](https://www.nuget.org/packages/Bielu.AspNetCore.OpenRpc.Scalar/) | [![NuGet](https://img.shields.io/nuget/v/Bielu.AspNetCore.OpenRpc.Scalar?label=)](https://www.nuget.org/packages/Bielu.AspNetCore.OpenRpc.Scalar/) | OpenRPC documents in the Scalar API Reference, with a Try it console per JSON-RPC method |
 
 The plugins are on npm too, for a JavaScript app or a static page with no ASP.NET Core app behind it
 (see [NPM packages](https://apidescriptions.bielu.pl/articles/npm/overview.html)):
@@ -240,6 +243,7 @@ The plugins are on npm too, for a JavaScript app or a static page with no ASP.NE
 | [`@bielu/scalar-signalr`](https://www.npmjs.com/package/@bielu/scalar-signalr) | [![npm](https://img.shields.io/npm/v/@bielu/scalar-signalr?label=)](https://www.npmjs.com/package/@bielu/scalar-signalr) | [![npm downloads](https://img.shields.io/npm/dm/@bielu/scalar-signalr?label=)](https://www.npmjs.com/package/@bielu/scalar-signalr) | A live SignalR console: connect to hubs, invoke methods, watch server events |
 | [`@bielu/scalar-grpc`](https://www.npmjs.com/package/@bielu/scalar-grpc) | [![npm](https://img.shields.io/npm/v/@bielu/scalar-grpc?label=)](https://www.npmjs.com/package/@bielu/scalar-grpc) | [![npm downloads](https://img.shields.io/npm/dm/@bielu/scalar-grpc?label=)](https://www.npmjs.com/package/@bielu/scalar-grpc) | A live gRPC-Web console for unary and server-streaming methods |
 | [`@bielu/scalar-broker`](https://www.npmjs.com/package/@bielu/scalar-broker) | [![npm](https://img.shields.io/npm/v/@bielu/scalar-broker?label=)](https://www.npmjs.com/package/@bielu/scalar-broker) | [![npm downloads](https://img.shields.io/npm/dm/@bielu/scalar-broker?label=)](https://www.npmjs.com/package/@bielu/scalar-broker) | A Kafka/MQTT/AMQP console; needs the bridge `Bielu.AspNetCore.AsyncApi.Scalar.Broker` mounts |
+| [`@bielu/scalar-openrpc`](https://www.npmjs.com/package/@bielu/scalar-openrpc) | [![npm](https://img.shields.io/npm/v/@bielu/scalar-openrpc?label=)](https://www.npmjs.com/package/@bielu/scalar-openrpc) | [![npm downloads](https://img.shields.io/npm/dm/@bielu/scalar-openrpc?label=)](https://www.npmjs.com/package/@bielu/scalar-openrpc) | An OpenRPC document type: JSON-RPC methods and components, with a console that calls them |
 
 ### Tooling
 
@@ -267,6 +271,7 @@ The [`src/examples`](src/examples) folder has runnable samples:
 | [`SignalRChat`](src/examples/SignalRChat) | SignalR hub with the interactive Scalar console |
 | [`GrpcGreeter`](src/examples/GrpcGreeter) | gRPC service with the interactive gRPC-Web console |
 | [`ArazzoScalar`](src/examples/ArazzoScalar) | Arazzo workflows in Scalar, next to the OpenAPI and AsyncAPI documents their steps call |
+| [`JsonRpcCalculator`](src/examples/JsonRpcCalculator) | StreamJsonRpc server on a WebSocket, its OpenRPC document, and the document in Scalar with a Try it console |
 | [`aspire`](src/examples/aspire) | .NET Aspire microservices behind a YARP gateway that merges their AsyncAPI documents |
 | [`OverlayDemo`](src/examples/OverlayDemo) | Overlays applied to an AsyncAPI and an Arazzo document |
 | [`AotStreetlights`](src/examples/AotStreetlights) | `PublishAot` with the source-generated metadata provider |
@@ -289,7 +294,7 @@ The full documentation lives at **[apidescriptions.bielu.pl](https://apidescript
 | Build and ship | [Build-time generation](https://apidescriptions.bielu.pl/articles/build-time-generation.html) · [Native AOT](https://apidescriptions.bielu.pl/articles/native-aot.html) · [CLI](https://apidescriptions.bielu.pl/articles/cli.html) · [Merger and API gateway](https://apidescriptions.bielu.pl/articles/merger-gateway.html) |
 | Protocols | [Broker bindings](https://apidescriptions.bielu.pl/articles/protocols-broker-bindings.html) · [SignalR](https://apidescriptions.bielu.pl/articles/protocols-signalr.html) · [gRPC](https://apidescriptions.bielu.pl/articles/protocols-grpc.html) · [SSE](https://apidescriptions.bielu.pl/articles/protocols-sse.html) · [WebRTC](https://apidescriptions.bielu.pl/articles/protocols-webrtc.html) · [Wolverine](https://apidescriptions.bielu.pl/articles/wolverine.html) |
 | Payloads | [CloudEvents](https://apidescriptions.bielu.pl/articles/cloudevents.html) · [Avro](https://apidescriptions.bielu.pl/articles/avro.html) · [OpenAPI schema](https://apidescriptions.bielu.pl/articles/openapi-schema.html) · [Protobuf](https://apidescriptions.bielu.pl/articles/protobuf.html) · [Union types](https://apidescriptions.bielu.pl/articles/union-types.html) |
-| UI and visualization | [Scalar consoles](https://apidescriptions.bielu.pl/articles/scalar-consoles.html) · [Arazzo in Scalar](https://apidescriptions.bielu.pl/articles/arazzo/scalar.html) · [LikeC4 models](https://apidescriptions.bielu.pl/articles/likec4.html) · [LikeC4 in Scalar](https://apidescriptions.bielu.pl/articles/likec4-scalar.html) · [NPM packages](https://apidescriptions.bielu.pl/articles/npm/overview.html) |
+| UI and visualization | [Scalar consoles](https://apidescriptions.bielu.pl/articles/scalar-consoles.html) · [Arazzo in Scalar](https://apidescriptions.bielu.pl/articles/arazzo/scalar.html) · [LikeC4 models](https://apidescriptions.bielu.pl/articles/likec4.html) · [LikeC4 in Scalar](https://apidescriptions.bielu.pl/articles/likec4-scalar.html) · [OpenRPC in Scalar](https://apidescriptions.bielu.pl/articles/scalar-openrpc.html) · [NPM packages](https://apidescriptions.bielu.pl/articles/npm/overview.html) |
 | Arazzo, Overlay, discovery | [Arazzo](https://apidescriptions.bielu.pl/articles/arazzo/overview.html) · [Arazzo CLI](https://apidescriptions.bielu.pl/articles/arazzo/cli.html) · [Overlay](https://apidescriptions.bielu.pl/articles/overlay/overview.html) · [Overlays in the pipeline](https://apidescriptions.bielu.pl/articles/overlay/pipeline-integration.html) · [Overlay CLI](https://apidescriptions.bielu.pl/articles/overlay/cli.html) · [API catalog](https://apidescriptions.bielu.pl/articles/api-catalog/overview.html) · [xRegistry](https://apidescriptions.bielu.pl/articles/xregistry.html) · [MCP server](https://apidescriptions.bielu.pl/articles/mcp.html) |
 | Upgrading | [Migrating to 3.0](https://apidescriptions.bielu.pl/articles/migration-to-3.0.html) · [Migrating to 2.0](https://apidescriptions.bielu.pl/articles/migration-to-2.0.html) · [Migrating from Saunter](https://apidescriptions.bielu.pl/articles/migration-from-saunter.html) |
 

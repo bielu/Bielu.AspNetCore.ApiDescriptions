@@ -2,8 +2,10 @@
 using System.Text.Json.Serialization;
 using Bielu.AspNetCore.ApiCatalog;
 using Bielu.AspNetCore.OpenRpc.Extensions;
+using Bielu.AspNetCore.OpenRpc.Scalar;
 using Bielu.AspNetCore.OpenRpc.StreamJsonRpc;
 using JsonRpcCalculator;
+using Scalar.AspNetCore;
 using StreamJsonRpc;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -54,6 +56,13 @@ app.Map("/rpc", async context =>
 
 app.MapOpenRpc();    // GET /openrpc/v1.json
 app.MapApiCatalog(); // GET /.well-known/api-catalog, listing the OpenRPC document
+
+// The document in the Scalar API Reference at /scalar: a page per method, the components, and a Try it console
+// that calls the methods on the ws:// server the document lists.
+app.MapScalarOpenRpcAssets(); // GET /bielu/scalar/openrpc/plugin.js
+app.MapScalarApiReference(options => options
+    .AddOpenRpcDocument("v1", "Calculator")
+    .WithOpenRpc());
 
 app.Run();
 

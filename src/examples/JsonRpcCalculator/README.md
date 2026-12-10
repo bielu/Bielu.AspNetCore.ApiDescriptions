@@ -12,8 +12,35 @@ dotnet run
 | `ws://localhost:5280/rpc` | The JSON-RPC endpoint, one connection per WebSocket |
 | `http://localhost:5280/openrpc/v1.json` | The OpenRPC document |
 | `http://localhost:5280/.well-known/api-catalog` | The API catalog, listing the OpenRPC document |
+| `http://localhost:5280/scalar` | The OpenRPC document in the Scalar API Reference, with a Try it console per method |
 
 The same document is returned by the `rpc.discover` method on the WebSocket.
+
+## In Scalar
+
+`dotnet run` opens `http://localhost:5280/scalar`. `Bielu.AspNetCore.OpenRpc.Scalar` shows the document there:
+
+```csharp
+app.MapScalarOpenRpcAssets();                 // GET /bielu/scalar/openrpc/plugin.js
+app.MapScalarApiReference(options => options
+    .AddOpenRpcDocument("v1", "Calculator")   // the document MapOpenRpc() serves at /openrpc/v1.json
+    .WithOpenRpc());
+```
+
+Each method has a sidebar entry, and `summarize`'s result schema, `Statistics`, is under **Components**. The filter box at the
+top of the page narrows both; Scalar's own `Ctrl K` search does not list plugin documents' entries.
+
+To call a method from the page:
+
+1. Open a method, for example `add`, and select **Try it**.
+2. The server is the document's `ws://localhost:5280/rpc`. Select **Connect** to open the WebSocket (it is shared by
+   every method's console), or **Check connection** to call `rpc.discover`.
+3. The params start from the method's param schemas, shaped by its `paramStructure`: an object for `summarize`
+   (`by-name`), while `add` takes either and can be switched between an object and an array. Edit them, for example to
+   `{"values": [1, 2, 4]}`, then select **Send**. The result, or the error (`divide` by `0` returns error `1`), shows
+   under the editor, and the call is added to the log.
+
+See [OpenRPC in Scalar](../../../docs/articles/scalar-openrpc.md) for everything the view and the console do.
 
 ## What it shows
 
