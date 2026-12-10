@@ -7,6 +7,7 @@ sidebar entry, under the document's title, version, description and servers.
 ## Installation
 
 ```sh
+dotnet add package Bielu.AspNetCore.OpenRpc         # AddOpenRpc / MapOpenRpc: generates the document
 dotnet add package Bielu.AspNetCore.OpenRpc.Scalar
 dotnet add package Scalar.AspNetCore
 ```
