@@ -1,3 +1,4 @@
+import { componentGroups } from './components'
 import type { OpenRpcDocument, PluginNavigationEntry } from '../types'
 
 /** `PluginNavigationEntry.kind` of a method entry. */
@@ -5,6 +6,12 @@ export const METHOD_KIND = 'method'
 
 /** `PluginNavigationEntry.kind` of the components entry. */
 export const COMPONENTS_KIND = 'components'
+
+/** `PluginNavigationEntry.kind` of a component group's entry (`schemas`, `errors`, …), under the components entry. */
+export const COMPONENT_GROUP_KIND = 'component-group'
+
+/** `PluginNavigationEntry.kind` of a component's entry, under its group's entry. */
+export const COMPONENT_KIND = 'component'
 
 /** The sidebar title of the components entry. */
 export const COMPONENTS_TITLE = 'Components'
@@ -66,9 +73,23 @@ export const methodEntryId = (documentId: string, name: string): string => `${do
 export const componentsEntryId = (documentId: string): string => `${documentId}/components`
 
 /**
+ * The components entry's children: one entry per group (`<documentId>/components/<group>`), each with one per
+ * component (`<documentId>/components/<group>/<name>`), the anchors references link to. As sidebar entries, Scalar
+ * scrolls to them, selects them and gives them a URL, the same as methods, so a link or a deep link to a component
+ * works like one to a method.
+ */
+const componentEntries = (documentId: string, document: Record<string, unknown>): PluginNavigationEntry[] =>
+  componentGroups(document, documentId).map((group) => ({
+    id: group.anchor,
+    title: group.title,
+    kind: COMPONENT_GROUP_KIND,
+    children: group.items.map((item) => ({ id: item.anchor, title: item.name, kind: COMPONENT_KIND })),
+  }))
+
+/**
  * Builds the sidebar entries: one per method, in document order, then one for the components when there are
- * any. The ids are prefixed with `documentId`, as Scalar requires, so they stay unique when several documents
- * are loaded.
+ * any, with an entry per component group and per component under it. The ids are prefixed with `documentId`, as
+ * Scalar requires, so they stay unique when several documents are loaded.
  */
 export const traverseOpenRpcDocument = ({
   documentId,
@@ -82,7 +103,16 @@ export const traverseOpenRpcDocument = ({
     title: method.name,
     kind: METHOD_KIND,
   })),
-  ...(hasComponents(document) ? [{ id: componentsEntryId(documentId), title: COMPONENTS_TITLE, kind: COMPONENTS_KIND }] : []),
+  ...(hasComponents(document)
+    ? [
+        {
+          id: componentsEntryId(documentId),
+          title: COMPONENTS_TITLE,
+          kind: COMPONENTS_KIND,
+          children: componentEntries(documentId, document),
+        },
+      ]
+    : []),
 ]
 
 /** A method paired with the sidebar entry Scalar scrolls to. */
@@ -107,3 +137,23 @@ export const toMethodSections = (
 /** The id of the components entry Scalar handed back, if there is one. */
 export const componentsSectionId = (navigation: PluginNavigationEntry[]): string | undefined =>
   navigation.find((entry) => entry.kind === COMPONENTS_KIND)?.id
+
+/**
+ * The ancestors of every nested sidebar entry, outermost first, by entry id (`…/components/schemas/User` →
+ * `[…/components, …/components/schemas]`). Read from the entries rather than from the ids, since a component's
+ * name can hold a `/`. Scalar expands an entry's parents when it scrolls to it, but not when the page reports the
+ * entry in view; the page expands them itself, so the selected entry is never hidden in a collapsed group.
+ */
+export const ancestorsOf = (navigation: PluginNavigationEntry[]): Map<string, string[]> => {
+  const ancestors = new Map<string, string[]>()
+  const walk = (entries: PluginNavigationEntry[], path: string[]) => {
+    for (const entry of entries) {
+      if (path.length) {
+        ancestors.set(entry.id, path)
+      }
+      walk(entry.children ?? [], [...path, entry.id])
+    }
+  }
+  walk(navigation, [])
+  return ancestors
+}

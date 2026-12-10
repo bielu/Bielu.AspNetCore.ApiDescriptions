@@ -58,7 +58,7 @@ describe('OpenRpcDocument', () => {
     expect(sections[0]!.find('code').text()).toBe('add')
     expect(sections[0]!.text()).toContain('Adds two numbers.')
     expect(view.find('section.bo-components').attributes('id')).toBe('v1/components')
-    expect(view.find('section.bo-components').text()).toContain('schemas: 1')
+    expect(view.find('section.bo-components .bo-component-group').attributes('id')).toBe('v1/components/schemas')
   })
 
   it('shows a $ref method with its reference, and a document without methods says so', async () => {

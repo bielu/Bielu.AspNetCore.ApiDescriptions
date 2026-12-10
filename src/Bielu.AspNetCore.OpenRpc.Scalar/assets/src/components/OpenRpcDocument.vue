@@ -6,18 +6,27 @@ import {
   onBeforeUnmount,
   onErrorCaptured,
   onMounted,
+  provide,
   ref,
   watch,
 } from 'vue'
 
+import { componentCount, componentGroups } from '../helpers/components'
 import { documentIdFrom } from '../helpers/format'
-import { componentsSectionId, toMethodSections } from '../helpers/navigation'
-import { methodEntries } from '../helpers/resolve'
+import { NAVIGATE_KEY, scrollToId } from '../helpers/navigate'
+import {
+  ancestorsOf,
+  componentsSectionId,
+  toMethodSections,
+} from '../helpers/navigation'
+import { componentOf, isReference, methodEntries } from '../helpers/resolve'
+import { filterEntries, filterSummary, searchEntries } from '../helpers/search'
 import type {
   OpenRpcDocument,
   PluginEventBus,
   PluginNavigationEntry,
 } from '../types'
+import OpenRpcComponents from './OpenRpcComponents.vue'
 import OpenRpcMethod from './OpenRpcMethod.vue'
 
 /**
@@ -74,17 +83,76 @@ const documentId = computed(() => documentIdFrom(props.navigation ?? []))
 
 const componentsId = computed(() => componentsSectionId(props.navigation ?? []))
 
-const componentGroups = computed(() =>
-  Object.entries(props.document?.components ?? {}).flatMap(([group, items]) =>
-    items && typeof items === 'object' && Object.keys(items).length
-      ? [{ group, count: Object.keys(items).length }]
-      : [],
+const groups = computed(() =>
+  documentId.value ? componentGroups(props.document, documentId.value) : [],
+)
+
+/** The method section each `#/components/methods/<name>` entry of `methods` is shown as, by component name. */
+const methodIds = computed(() =>
+  Object.fromEntries(
+    methods.value.flatMap((section, index) => {
+      const entry = entries.value[index]
+      const component = isReference(entry) ? componentOf(entry.$ref) : undefined
+      return component?.group === 'methods'
+        ? [[component.name, section.id]]
+        : []
+    }),
   ),
 )
 
+/** The text in the filter box; `filter` is what it leaves, everything when empty. */
+const query = ref('')
+const filter = computed(() =>
+  filterEntries(
+    searchEntries(props.document, methods.value, entries.value, groups.value),
+    query.value,
+  ),
+)
+const shown = (id: string) => !filter.value || filter.value.ids.has(id)
+
+/**
+ * Opens a section by id through Scalar's navigation, as a sidebar click does: methods, the components page and
+ * every component are sidebar entries, so Scalar scrolls there, expands the sidebar to the entry, selects it and
+ * updates the URL. A section the filter hides is shown first, by clearing the filter: a link must never lead
+ * nowhere.
+ */
+const navigate = async (id: string) => {
+  if (!shown(id)) {
+    query.value = ''
+    await nextTick()
+  }
+  if (props.eventBus) {
+    props.eventBus.emit('scroll-to:nav-item', { id })
+  } else {
+    scrollToId(id)
+  }
+}
+provide(NAVIGATE_KEY, navigate)
+
+/** The parents of each nested sidebar entry (a component's group and the components entry). */
+const ancestors = computed(() => ancestorsOf(props.navigation ?? []))
+
+/** The entry whose parents were last expanded, so they are expanded once per entry, not on every scroll step. */
+let expandedFor: string | undefined
+
+/** Whether the page is scrolled to its end, where the last sections can no longer reach the top band. */
+const atPageEnd = () =>
+  window.scrollY > 0 &&
+  window.innerHeight + window.scrollY >=
+    document.documentElement.scrollHeight - 2
+
+/** Whether a section shows anywhere in the viewport. */
+const onScreen = (element: HTMLElement) => {
+  const rect = element.getBoundingClientRect()
+  return rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0
+}
+
 /**
  * Keeps the sidebar and URL in sync while scrolling, which Scalar leaves to the plugin: the active entry is
- * the last section (in document order) inside the top band of the viewport.
+ * the last section (in document order) inside the top band of the viewport, or at the end of the page, where
+ * the last sections never reach that band, the last one on screen (so a link or deep link to one of them keeps
+ * it selected). A component's entry sits in collapsed groups, which Scalar does not open for an entry in view,
+ * so its parents are opened first.
  */
 let observer: IntersectionObserver | undefined
 const visible = new Set<Element>()
@@ -107,11 +175,18 @@ const observeSections = () => {
           visible.delete(record.target)
         }
       }
-      const active = elements.filter((element) => visible.has(element)).pop()
-      if (active?.dataset.navId) {
-        props.eventBus?.emit('intersecting:nav-item', {
-          id: active.dataset.navId,
-        })
+      const active = atPageEnd()
+        ? elements.filter(onScreen).pop()
+        : elements.filter((element) => visible.has(element)).pop()
+      const id = active?.dataset.navId
+      if (id) {
+        if (id !== expandedFor) {
+          expandedFor = id
+          for (const parent of ancestors.value.get(id) ?? []) {
+            props.eventBus?.emit('toggle:nav-item', { id: parent, open: true })
+          }
+        }
+        props.eventBus?.emit('intersecting:nav-item', { id })
       }
     },
     { rootMargin: '0px 0px -70% 0px' },
@@ -120,7 +195,7 @@ const observeSections = () => {
 }
 
 onMounted(observeSections)
-watch([methods, componentsId], () => nextTick(observeSections))
+watch([methods, groups], () => nextTick(observeSections))
 onBeforeUnmount(() => observer?.disconnect())
 </script>
 
@@ -182,8 +257,31 @@ onBeforeUnmount(() => observer?.disconnect())
       This document has no methods.
     </p>
 
+    <div
+      v-if="methods.length || groups.length"
+      class="bo-filter"
+      role="search">
+      <input
+        v-model="query"
+        aria-label="Filter methods and components"
+        class="bo-filter-input"
+        placeholder="Filter methods and components"
+        type="search" />
+      <span
+        aria-live="polite"
+        class="bo-muted">
+        <template v-if="filter">{{ filterSummary(filter) }}</template>
+      </span>
+    </div>
+    <p
+      v-if="filter && filter.ids.size === 0"
+      class="bo-muted bo-filter-empty">
+      No method or component matches “{{ query }}”.
+    </p>
+
     <section
       v-for="(section, index) in methods"
+      v-show="shown(section.id)"
       :id="section.id"
       :key="section.id"
       class="bo-section bo-method"
@@ -196,18 +294,23 @@ onBeforeUnmount(() => observer?.disconnect())
     </section>
 
     <section
-      v-if="componentsId"
+      v-if="componentsId && documentId"
+      v-show="!filter || filter.matchingComponents > 0"
       :id="componentsId"
       class="bo-section bo-components"
       :data-nav-id="componentsId">
-      <h2 class="bo-section-title">Components</h2>
-      <ul>
-        <li
-          v-for="entry in componentGroups"
-          :key="entry.group">
-          <code>{{ entry.group }}</code>: {{ entry.count }}
-        </li>
-      </ul>
+      <h2 class="bo-section-title">
+        Components
+        <span class="bo-muted bo-component-count">{{
+          componentCount(groups)
+        }}</span>
+      </h2>
+      <OpenRpcComponents
+        :document="document"
+        :document-id="documentId"
+        :filter="filter"
+        :groups="groups"
+        :method-ids="methodIds" />
     </section>
   </article>
 </template>
