@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 using ByteBard.AsyncAPI;
 using ByteBard.AsyncAPI.Models;
@@ -15,9 +16,12 @@ namespace Bielu.AspNetCore.AsyncApi.Services;
 /// <remarks>
 /// ByteBard writes the version its writer targets (<c>2.6.0</c> or <c>3.1.0</c>) whatever
 /// <see cref="AsyncApiDocument.Asyncapi"/> says, so a document declaring an earlier minor version
-/// (<see cref="AsyncApiOptions.SpecVersion"/>) gets that version written over ByteBard's. ByteBard always writes
-/// <c>asyncapi</c> as the document's first field; if it stops doing so, serialization fails rather than serving a
-/// document that declares the wrong version.
+/// (<see cref="AsyncApiOptions.SpecVersion"/>) gets that version written over ByteBard's. The version comes from the
+/// caller, resolved by <see cref="DeclaredSpecVersion"/> from the same options that picked the writer, never from
+/// the model: a transformer that changes <see cref="AsyncApiDocument.Asyncapi"/>, or a merged document carrying a
+/// source's version, can't declare a version the writer doesn't write. ByteBard always writes <c>asyncapi</c> as the
+/// document's first field; if it stops doing so, serialization fails rather than serving a document that declares
+/// the wrong version.
 /// </remarks>
 internal static partial class AsyncApiSerializationHelper
 {
@@ -29,6 +33,35 @@ internal static partial class AsyncApiSerializationHelper
         version == AsyncApiVersion.AsyncApi2_0 ? V2WriterSpecVersion : V3WriterSpecVersion;
 
     /// <summary>
+    /// The version a document written by the <paramref name="writer"/> writer declares:
+    /// <see cref="AsyncApiOptions.SpecVersion"/> when set, otherwise the writer's own version.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="AsyncApiOptions.SpecVersion"/> isn't a <c>major.minor.patch</c> version of the writer's major
+    /// version, or is newer than the version the writer writes.
+    /// </exception>
+    public static string DeclaredSpecVersion(AsyncApiOptions options, AsyncApiVersion writer)
+    {
+        var writerVersion = WriterSpecVersion(writer);
+        if (options.SpecVersion is not { } specVersion)
+        {
+            return writerVersion;
+        }
+
+        var declared = ParseVersion(specVersion);
+        var written = ParseVersion(writerVersion)!.Value;
+        if (declared is not { } version || version.Major != written.Major || version.CompareTo(written) > 0)
+        {
+            throw new InvalidOperationException(
+                $"The AsyncAPI document '{options.DocumentName}' declares SpecVersion '{specVersion}', which isn't a " +
+                $"major.minor.patch version of AsyncAPI {written.Major}.x no newer than {writerVersion}, the version " +
+                $"its {nameof(AsyncApiOptions.AsyncApiVersion)} ({writer}) writes.");
+        }
+
+        return specVersion;
+    }
+
+    /// <summary>
     /// Serializes an AsyncAPI V2 document to JSON.
     /// </summary>
     /// <remarks>
@@ -38,13 +71,16 @@ internal static partial class AsyncApiSerializationHelper
     /// 2.x requires the field (and allows it to be empty), so a document without channels gets an empty one.
     /// </remarks>
     /// <param name="document">The AsyncAPI document to serialize.</param>
+    /// <param name="declaredVersion">
+    /// The version to declare, from <see cref="DeclaredSpecVersion"/>; <see langword="null"/> declares the writer's.
+    /// </param>
     /// <returns>JSON string representation of the document.</returns>
-    public static string SerializeV2ToJson(AsyncApiDocument document)
+    public static string SerializeV2ToJson(AsyncApiDocument document, string? declaredVersion = null)
     {
         using var stringWriter = new StringWriter();
         var jsonWriter = new AsyncApiJsonWriter(stringWriter);
         document.SerializeV2(jsonWriter);
-        var serialized = DeclareJson(stringWriter.ToString(), V2WriterSpecVersion, document.Asyncapi);
+        var serialized = DeclareJson(stringWriter.ToString(), V2WriterSpecVersion, declaredVersion);
         return HasChannels(document) ? serialized : AddEmptyJsonChannels(serialized);
     }
 
@@ -52,13 +88,16 @@ internal static partial class AsyncApiSerializationHelper
     /// Serializes an AsyncAPI V2 document to YAML.
     /// </summary>
     /// <param name="document">The AsyncAPI document to serialize.</param>
+    /// <param name="declaredVersion">
+    /// The version to declare, from <see cref="DeclaredSpecVersion"/>; <see langword="null"/> declares the writer's.
+    /// </param>
     /// <returns>YAML string representation of the document.</returns>
-    public static string SerializeV2ToYaml(AsyncApiDocument document)
+    public static string SerializeV2ToYaml(AsyncApiDocument document, string? declaredVersion = null)
     {
         using var stringWriter = new StringWriter();
         var yamlWriter = new AsyncApiYamlWriter(stringWriter, null);
         document.SerializeV2(yamlWriter);
-        var serialized = DeclareYaml(stringWriter.ToString(), V2WriterSpecVersion, document.Asyncapi);
+        var serialized = DeclareYaml(stringWriter.ToString(), V2WriterSpecVersion, declaredVersion);
         return HasChannels(document) ? serialized : AddEmptyYamlChannels(serialized);
     }
 
@@ -68,13 +107,16 @@ internal static partial class AsyncApiSerializationHelper
     /// where writing directly to the response PipeWriter can cause truncated output.
     /// </summary>
     /// <param name="document">The AsyncAPI document to serialize.</param>
+    /// <param name="declaredVersion">
+    /// The version to declare, from <see cref="DeclaredSpecVersion"/>; <see langword="null"/> declares the writer's.
+    /// </param>
     /// <returns>JSON string representation of the document.</returns>
-    public static string SerializeV3ToJson(AsyncApiDocument document)
+    public static string SerializeV3ToJson(AsyncApiDocument document, string? declaredVersion = null)
     {
         using var stringWriter = new StringWriter();
         var jsonWriter = new AsyncApiJsonWriter(stringWriter);
         document.SerializeV3(jsonWriter);
-        return DeclareJson(stringWriter.ToString(), V3WriterSpecVersion, document.Asyncapi);
+        return DeclareJson(stringWriter.ToString(), V3WriterSpecVersion, declaredVersion);
     }
 
     /// <summary>
@@ -83,13 +125,31 @@ internal static partial class AsyncApiSerializationHelper
     /// where writing directly to the response PipeWriter can cause truncated output.
     /// </summary>
     /// <param name="document">The AsyncAPI document to serialize.</param>
+    /// <param name="declaredVersion">
+    /// The version to declare, from <see cref="DeclaredSpecVersion"/>; <see langword="null"/> declares the writer's.
+    /// </param>
     /// <returns>YAML string representation of the document.</returns>
-    public static string SerializeV3ToYaml(AsyncApiDocument document)
+    public static string SerializeV3ToYaml(AsyncApiDocument document, string? declaredVersion = null)
     {
         using var stringWriter = new StringWriter();
         var yamlWriter = new AsyncApiYamlWriter(stringWriter, null);
         document.SerializeV3(yamlWriter);
-        return DeclareYaml(stringWriter.ToString(), V3WriterSpecVersion, document.Asyncapi);
+        return DeclareYaml(stringWriter.ToString(), V3WriterSpecVersion, declaredVersion);
+    }
+
+    private static (int Major, int Minor, int Patch)? ParseVersion(string version)
+    {
+        var parts = version.Split('.');
+        if (parts.Length != 3 || !parts.All(part => part.Length > 0 && part.All(char.IsAsciiDigit)))
+        {
+            return null;
+        }
+
+        return int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) &&
+            int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minor) &&
+            int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var patch)
+                ? (major, minor, patch)
+                : null;
     }
 
     private static bool HasChannels(AsyncApiDocument document) => document.Channels is { Count: > 0 };
@@ -102,7 +162,6 @@ internal static partial class AsyncApiSerializationHelper
 
     private static string Declare(string serialized, string written, string? declared, Regex versionField)
     {
-        // Documents built elsewhere (the merger, the CLI) leave Asyncapi unset or at the writer's version.
         if (string.IsNullOrEmpty(declared) || declared == written)
         {
             return serialized;

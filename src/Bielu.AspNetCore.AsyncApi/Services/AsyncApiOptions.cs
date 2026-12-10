@@ -44,7 +44,7 @@ public sealed class AsyncApiOptions
     /// minor version than the one <see cref="AsyncApiVersion"/> writes (<c>2.6.0</c> or <c>3.1.0</c>), for example
     /// <c>2.4.0</c> for a consumer that only reads that version. <see langword="null"/> (the default) declares the
     /// writer's version. It must be a full <c>major.minor.patch</c> version with the same major version as
-    /// <see cref="AsyncApiVersion"/>; generation fails otherwise.
+    /// <see cref="AsyncApiVersion"/>, no newer than the writer's version; generation fails otherwise.
     /// </summary>
     /// <remarks>
     /// Only the declared version changes: the document is still written by the <see cref="AsyncApiVersion"/> writer,

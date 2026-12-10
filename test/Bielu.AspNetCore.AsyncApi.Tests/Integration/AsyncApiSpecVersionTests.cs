@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.ApiDescriptions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using Xunit;
 
@@ -69,6 +70,57 @@ public class AsyncApiSpecVersionTests
     }
 
     [Fact]
+    public async Task GetAsyncApiDocument_SpecVersionOfTheWriter_DeclaresIt()
+    {
+        // Act
+        var served = await GetServedAsync(DocumentName, "2.6.0", "json");
+
+        // Assert
+        DeclaredVersion(served, "json").ShouldBe("2.6.0");
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("yaml")]
+    public async Task GetAsyncApiDocument_TransformerChangesModelVersion_DeclaresTheConfiguredVersion(string format)
+    {
+        // Act
+        var served = await GetServedAsync(DocumentName, "2.4.0", format, configure: options =>
+            options.AddDocumentTransformer((document, _, _) =>
+            {
+                document.Asyncapi = "3.0.0";
+                return Task.CompletedTask;
+            }));
+
+        // Assert
+        DeclaredVersion(served, format).ShouldBe("2.4.0");
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_OptionsReloadedToAnotherWriter_DeclaresTheNewWritersVersion()
+    {
+        // Arrange: the first request creates the document service with the 3.x options.
+        await using var app = await StartAppAsync(DocumentName, specVersion: null, AsyncApiVersion.AsyncApi3_0);
+        var route = AsyncApiGeneratorConstants.DefaultAsyncApiRoute.Replace("{documentName}", DocumentName);
+        using (var first = await app.GetTestClient().GetAsync(route))
+        {
+            DeclaredVersion(await first.Content.ReadAsStringAsync(), "json").ShouldBe("3.1.0");
+        }
+
+        var cache = app.Services.GetRequiredService<IOptionsMonitorCache<AsyncApiOptions>>();
+        cache.TryRemove(DocumentName);
+        cache.TryAdd(DocumentName, new AsyncApiOptions { AsyncApiVersion = AsyncApiVersion.AsyncApi2_0 });
+
+        // Act
+        using var response = await app.GetTestClient().GetAsync(route);
+        var body = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        response.IsSuccessStatusCode.ShouldBeTrue(body);
+        DeclaredVersion(body, "json").ShouldBe("2.6.0");
+    }
+
+    [Fact]
     public async Task GetAsyncApiDocument_V2WithSpecVersion_ConformsToThatVersionsSchema()
     {
         // Act
@@ -97,6 +149,8 @@ public class AsyncApiSpecVersionTests
     [InlineData(AsyncApiVersion.AsyncApi2_0, "3.0.0")]
     [InlineData(AsyncApiVersion.AsyncApi3_0, "2.4.0")]
     [InlineData(AsyncApiVersion.AsyncApi2_0, "2.4")]
+    [InlineData(AsyncApiVersion.AsyncApi2_0, "2.7.0")]
+    [InlineData(AsyncApiVersion.AsyncApi3_0, "3.2.0")]
     public async Task GetAsyncApiDocumentAsync_SpecVersionOfAnotherMajorOrMalformed_Throws(AsyncApiVersion version, string specVersion)
     {
         // Arrange
@@ -144,9 +198,10 @@ public class AsyncApiSpecVersionTests
         string documentName,
         string? specVersion,
         string format,
-        AsyncApiVersion version = AsyncApiVersion.AsyncApi2_0)
+        AsyncApiVersion version = AsyncApiVersion.AsyncApi2_0,
+        Action<AsyncApiOptions>? configure = null)
     {
-        await using var app = await StartAppAsync(documentName, specVersion, version);
+        await using var app = await StartAppAsync(documentName, specVersion, version, configure);
         var route = format == "yaml"
             ? $"/asyncapi/{documentName}.yaml"
             : AsyncApiGeneratorConstants.DefaultAsyncApiRoute.Replace("{documentName}", documentName);
@@ -156,7 +211,11 @@ public class AsyncApiSpecVersionTests
         return body;
     }
 
-    private static async Task<WebApplication> StartAppAsync(string documentName, string? specVersion, AsyncApiVersion version)
+    private static async Task<WebApplication> StartAppAsync(
+        string documentName,
+        string? specVersion,
+        AsyncApiVersion version,
+        Action<AsyncApiOptions>? configure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -171,6 +230,8 @@ public class AsyncApiSpecVersionTests
                 // Attribute channels without a document name join every document; matching none leaves it empty.
                 options.AddIncludedChannel("matches-no-channel");
             }
+
+            configure?.Invoke(options);
         });
 
         var app = builder.Build();

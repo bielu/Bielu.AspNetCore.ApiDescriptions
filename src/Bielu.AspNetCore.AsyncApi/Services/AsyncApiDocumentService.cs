@@ -91,7 +91,8 @@ internal sealed class AsyncApiDocumentService(
                 Channels = new Dictionary<string, AsyncApiChannel>(StringComparer.Ordinal),
                 Operations = new Dictionary<string, AsyncApiOperation>(StringComparer.Ordinal)
             };
-            document.Asyncapi = DeclaredSpecVersion(_options);
+            // Validates SpecVersion here so generation fails early; serialization declares the version itself.
+            document.Asyncapi = AsyncApiSerializationHelper.DeclaredSpecVersion(_options, _options.AsyncApiVersion);
             ApplyBindingsFromOptions(document);
             ApplySecurityFromOptions(document);
 
@@ -134,31 +135,6 @@ internal sealed class AsyncApiDocumentService(
         }
 
         return document;
-    }
-
-    /// <summary>
-    /// The version the document declares: <see cref="AsyncApiOptions.SpecVersion"/> when set, otherwise the version
-    /// the <see cref="AsyncApiOptions.AsyncApiVersion"/> writer targets.
-    /// </summary>
-    private static string DeclaredSpecVersion(AsyncApiOptions options)
-    {
-        var writerVersion = AsyncApiSerializationHelper.WriterSpecVersion(options.AsyncApiVersion);
-        if (options.SpecVersion is not { } specVersion)
-        {
-            return writerVersion;
-        }
-
-        var parts = specVersion.Split('.');
-        if (parts.Length != 3 || !parts.All(part => part.Length > 0 && part.All(char.IsAsciiDigit)) ||
-            parts[0] != writerVersion.Split('.')[0])
-        {
-            throw new InvalidOperationException(
-                $"The AsyncAPI document '{options.DocumentName}' declares SpecVersion '{specVersion}', which isn't a " +
-                $"major.minor.patch version of AsyncAPI {writerVersion.Split('.')[0]}.x, the version its " +
-                $"{nameof(AsyncApiOptions.AsyncApiVersion)} ({options.AsyncApiVersion}) writes.");
-        }
-
-        return specVersion;
     }
 
     public Task<AsyncApiDocument> GetAsyncApiDocumentAsync(CancellationToken cancellationToken = default)

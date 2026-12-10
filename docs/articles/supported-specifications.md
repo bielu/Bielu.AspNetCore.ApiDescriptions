@@ -40,7 +40,7 @@ builder.Services.AddAsyncApi("confluent", options =>
 
 Only the declared version changes; the document is still written by the 2.6.0 (or 3.1.0) writer. Leave out fields the
 declared version doesn't know, such as a server's `tags` (added in 2.5.0). A `SpecVersion` that isn't a
-`major.minor.patch` version of the same major version fails generation. A 2.x document without channels is served with
+`major.minor.patch` version of the same major version, or that is newer than the writer's version, fails generation. A 2.x document without channels is served with
 an empty `channels` object, which 2.x requires and allows to be empty.
 
 Generated documents for both versions are validated against the official AsyncAPI JSON Schemas in the test suite
