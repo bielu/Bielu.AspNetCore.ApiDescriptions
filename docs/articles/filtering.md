@@ -32,7 +32,7 @@ builder.Services.AddAsyncApi("public", options => options
 
 ## Tags
 
-`[AsyncApiTags]` tags an `[AsyncApi]` class, or one of its `[Channel]` methods or properties. Tags on a
+`[AsyncApiTags]` tags an `[AsyncApi]` class, or one of its `[Channel]` methods. Tags on a
 class apply to all its members. The attribute can be repeated.
 
 ```csharp
