@@ -91,7 +91,10 @@ internal sealed class AsyncApiDocumentService(
                 Channels = new Dictionary<string, AsyncApiChannel>(StringComparer.Ordinal),
                 Operations = new Dictionary<string, AsyncApiOperation>(StringComparer.Ordinal)
             };
-            document.Asyncapi = _options.AsyncApiVersion == AsyncApiVersion.AsyncApi2_0 ? "2.6.0" : "3.1.0";
+            // Validates SpecVersion here so generation fails early; serialization declares the version itself.
+            // The current snapshot, not the one cached with this service, so a reload that corrects it takes effect.
+            var currentOptions = optionsMonitor.Get(documentName);
+            document.Asyncapi = AsyncApiSerializationHelper.DeclaredSpecVersion(currentOptions, currentOptions.AsyncApiVersion);
             ApplyBindingsFromOptions(document);
             ApplySecurityFromOptions(document);
 
@@ -107,15 +110,8 @@ internal sealed class AsyncApiDocumentService(
                     StringComparer.Ordinal);
             }
 
-            // AsyncAPI 2.x requires at least one channel; per requirement, throw if none are defined
-            if (_options.AsyncApiVersion == AsyncApiVersion.AsyncApi2_0)
-            {
-                var hasChannels = document.Channels is not null && document.Channels.Count > 0;
-                if (!hasChannels)
-                {
-                    throw new InvalidOperationException("AsyncAPI 2.x requires at least one channel. No channels were discovered for this document.");
-                }
-            }
+            // A 2.x document without channels is still served: AsyncApiSerializationHelper writes the required
+            // 'channels' object empty, which the specification allows.
         }
         catch (Exception generationException)
         {

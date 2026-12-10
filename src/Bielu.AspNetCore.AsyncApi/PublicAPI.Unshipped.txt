@@ -1,1 +1,3 @@
 #nullable enable
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.SpecVersion.get -> string?
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.SpecVersion.set -> void

@@ -92,7 +92,9 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             xmlDocs.Load(AsyncApiOptions.GetXmlDocumentationPath(assembly));
         }
 
-        foreach (var messageType in assemblies.SelectMany(CandidateTypes).OrderBy(t => t.FullName, StringComparer.Ordinal))
+        foreach (var messageType in assemblies.SelectMany(CandidateTypes)
+                     .Where(_ => options.IsIncluded(AsyncApiAction.Send))
+                     .OrderBy(t => t.FullName, StringComparer.Ordinal))
         {
             foreach (var route in runtime.RoutingFor(messageType).Routes.OfType<MessageRoute>())
             {
@@ -107,7 +109,8 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         var chains = describesReplies ? ChainsByMessageType(runtime) : null;
 
         foreach (var endpoint in runtime.Options.Transports.AllEndpoints()
-                     .Where(e => e is { IsListener: true, MessageType: not null } && options.IsIncluded(e.Uri))
+                     .Where(e => e is { IsListener: true, MessageType: not null } && options.IsIncluded(e.Uri) &&
+                                 options.IsIncluded(AsyncApiAction.Receive))
                      .OrderBy(e => e.Uri.ToString(), StringComparer.Ordinal))
         {
             var operation = await builder.AddOperationAsync(AsyncApiAction.Receive, endpoint.Uri, endpoint.MessageType!, cancellationToken);

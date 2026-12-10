@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using ByteBard.AsyncAPI.Models;
 
 namespace Bielu.AspNetCore.AsyncApi.Wolverine;
 
@@ -22,6 +23,10 @@ public sealed class WolverineAsyncApiOptions
     internal Dictionary<Uri, string> ChannelAddresses { get; } = [];
 
     internal bool RepliesIncluded { get; private set; }
+
+    internal HashSet<AsyncApiAction> Actions { get; } = [];
+
+    internal bool IsIncluded(AsyncApiAction action) => Actions.Count == 0 || Actions.Contains(action);
 
     /// <summary>
     /// The client method Wolverine's SignalR transport invokes on connected clients, emitted as the
@@ -68,6 +73,26 @@ public sealed class WolverineAsyncApiOptions
             Schemes.Add(scheme);
         }
 
+        return this;
+    }
+
+    /// <summary>
+    /// Limits the document to operations with one of <paramref name="actions"/>: <see cref="AsyncApiAction.Send"/>
+    /// documents only the messages Wolverine routes to an endpoint (what the application publishes), and
+    /// <see cref="AsyncApiAction.Receive"/> only its listeners. Without this, both are documented. Channels and
+    /// messages only a left-out operation uses are left out with it.
+    /// </summary>
+    /// <param name="actions">The operation actions to document.</param>
+    /// <returns>The same options, for chaining.</returns>
+    public WolverineAsyncApiOptions IncludeActions(params AsyncApiAction[] actions)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        if (actions.Length == 0)
+        {
+            throw new ArgumentException("Name at least one action to document.", nameof(actions));
+        }
+
+        Actions.UnionWith(actions);
         return this;
     }
 
