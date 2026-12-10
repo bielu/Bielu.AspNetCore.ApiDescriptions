@@ -277,6 +277,7 @@ public class GeneratedMetadataProviderTests
         document.Operations["invoiceRequestedOperation"].Tags.Select(tag => tag.Name)
             .ShouldBe(["billing", "internal", "quoted \"tag\""]);
         document.Operations["invoiceVoidedOperation"].Tags.Select(tag => tag.Name).ShouldBe(["invoices", "billing"]);
+        document.Components.Tags["quotedtag"].Name.ShouldBe("quoted \"tag\"");
     }
 
     [Fact]
