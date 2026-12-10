@@ -1,13 +1,14 @@
 # Filtering a Document
 
-Several options decide which declared channels go into an AsyncAPI document. They can be combined: a
-channel is in the document only when every one of them keeps it.
+Several options decide which channels go into an AsyncAPI document. They can be combined: a channel
+is in the document only when every one of them keeps it.
 
 | Option | Keeps |
 |--------|-------|
 | `[AsyncApi("name")]` | Classes declared for this document, see [Multiple Documents](multiple-documents.md) |
 | `AddIncludedChannel("orders")` | Only the listed channels, when any are listed |
 | `AddIncludedTag("billing")` / `AddExcludedTag("internal")` | Members with (or without) a tag, see [Tags](#tags) |
+| `AddIncludedProtocol("kafka")` | Servers of the listed protocols and the channels on them, see [Protocols](#protocols) |
 | `AddMemberFilter((type, member) => ...)` | Members your own predicate accepts |
 | `AddAsyncApiForApiVersions(...)` | Members of the document's API version, see [Multiple Documents](multiple-documents.md#5-one-document-per-api-version) |
 
@@ -81,3 +82,29 @@ builder.Services.AddAsyncApi("public", options => options.AddExcludedTag("intern
   messages and operations, even when only one of its operations carries the tag.
 - `IncludedTags` and `ExcludedTags` can also be edited directly as sets.
 - Channels that document transformers add, such as [Wolverine](wolverine.md)'s, are not filtered.
+
+## Protocols
+
+`AddIncludedProtocol` narrows a document to one or more protocols, such as `kafka` or `sqs`:
+
+```csharp
+builder.Services.AddAsyncApi("kafka", options => options
+    .AddServer("broker", "localhost:9092", "kafka")
+    .AddServer("queues", "sqs.eu-west-1.amazonaws.com", "sqs")
+    .AddIncludedProtocol("kafka"));
+```
+
+- Servers of other protocols are removed from the document.
+- A channel is kept when it lists one of the kept servers (`[Channel("orders", Servers = ["broker"])]`).
+  A channel that lists no server is kept only when it has a binding of one of the protocols, for
+  example a `kafka` channel binding registered with `AddChannelBinding`. Otherwise it is removed, even
+  though AsyncAPI reads a channel without servers as available on every server.
+- Kept channels lose their references to removed servers. Operations on removed channels are removed,
+  and replies on them are handled as described in [Replies to channels left out](#replies-to-channels-left-out).
+  Messages and schemas they used stay in `components`.
+- A channel or server written as a `$ref` to `#/components/channels/…` or `#/components/servers/…` is
+  judged by the component it names, and a kept one stays a `$ref`. References are compared as JSON
+  Pointers, so `#/channels/%71ueue` and `#/channels/queue` name the same channel.
+- The filter runs after the document transformers, so it covers every channel, including those that
+  integrations such as [Wolverine](wolverine.md) add, not only `[Channel]` members.
+- Protocols are compared case-insensitively. `IncludedProtocols` can also be edited directly as a set.

@@ -103,8 +103,12 @@ internal sealed class AsyncApiDocumentService(
 
             await ApplyTransformersAsync(document, scopedServiceProvider, schemaTransformers, cancellationToken);
 
-            // After the transformers, which may still add a reply's channel. Unfiltered documents are left as they are.
-            if (FiltersMembers)
+            // After the transformers, so channels that integrations add are filtered too.
+            AsyncApiProtocolFilter.Apply(document, _options.IncludedProtocols);
+
+            // After the transformers, which may still add a reply's channel, and after the protocol filter, whose
+            // removed channels replies may point at. Unfiltered documents are left as they are.
+            if (FiltersMembers || _options.IncludedProtocols.Count > 0)
             {
                 AsyncApiReplyReconciler.Apply(document);
             }
