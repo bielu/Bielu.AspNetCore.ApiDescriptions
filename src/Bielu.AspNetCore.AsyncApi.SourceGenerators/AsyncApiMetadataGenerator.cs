@@ -248,11 +248,11 @@ namespace Bielu.AspNetCore.AsyncApi.SourceGenerators
                         sb.AppendLine($"                            new MessageExampleAttribute {{ Name = {nameValue}, Summary = {summaryValue}, Json = {jsonValue}, ProviderType = {providerValue} }},");
                     }
                     sb.AppendLine("                        }");
-                    sb.AppendLine($"                    ){GetTagsInitializer(attrs)},");
+                    sb.AppendLine($"                    ){GetTagsInitializer(member)},");
                 }
 
                 sb.AppendLine("                }");
-                sb.AppendLine($"            ){GetTagsInitializer(symbol.GetAttributes())};");
+                sb.AppendLine($"            ){GetTagsInitializer(symbol)};");
                 sb.AppendLine("        }");
             }
 
@@ -440,12 +440,13 @@ namespace Bielu.AspNetCore.AsyncApi.SourceGenerators
         }
 
         /// <summary>
-        /// Emits <c> { Tags = new string[] { ... } }</c> for the [AsyncApiTags] among <paramref name="attributes"/>,
-        /// mirroring the reflection provider: the tags of every instance, without duplicates.
+        /// Emits <c> { Tags = new string[] { ... } }</c> for the [AsyncApiTags] of <paramref name="member"/>,
+        /// mirroring the reflection provider: the tags of every instance, without duplicates, inherited as
+        /// <c>GetCustomAttributes(inherit: true)</c> inherits them.
         /// </summary>
-        private static string GetTagsInitializer(IEnumerable<AttributeData> attributes)
+        private static string GetTagsInitializer(ISymbol member)
         {
-            var tags = attributes
+            var tags = InheritedAttributes(member)
                 .Where(a => a.AttributeClass?.ToDisplayString() == TagsAttributeName)
                 .SelectMany(a => a.ConstructorArguments.Length == 1 && a.ConstructorArguments[0].Kind == TypedConstantKind.Array
                     ? a.ConstructorArguments[0].Values.Select(v => v.Value as string)
@@ -456,6 +457,45 @@ namespace Bielu.AspNetCore.AsyncApi.SourceGenerators
             return tags.Count == 0
                 ? string.Empty
                 : $" {{ Tags = new string[] {{ {string.Join(", ", tags.Select(ToStringLiteral))} }} }}";
+        }
+
+        /// <summary>
+        /// The attributes of <paramref name="member"/> and the ones reflection's <c>inherit: true</c> adds for an
+        /// inheritable attribute: those of the base classes for a type, and of the overridden methods for an
+        /// override. Interfaces are not followed, and a method hidden with <c>new</c> inherits nothing, as in reflection.
+        /// </summary>
+        private static IEnumerable<AttributeData> InheritedAttributes(ISymbol member)
+        {
+            switch (member)
+            {
+                case INamedTypeSymbol type:
+                    for (var current = type; current != null; current = current.BaseType)
+                    {
+                        foreach (var attribute in current.GetAttributes())
+                        {
+                            yield return attribute;
+                        }
+                    }
+
+                    break;
+                case IMethodSymbol method:
+                    for (var current = method; current != null; current = current.IsOverride ? current.OverriddenMethod : null)
+                    {
+                        foreach (var attribute in current.GetAttributes())
+                        {
+                            yield return attribute;
+                        }
+                    }
+
+                    break;
+                default:
+                    foreach (var attribute in member.GetAttributes())
+                    {
+                        yield return attribute;
+                    }
+
+                    break;
+            }
         }
 
         private static string GetExternalDocsInitializers(AttributeData attr) =>

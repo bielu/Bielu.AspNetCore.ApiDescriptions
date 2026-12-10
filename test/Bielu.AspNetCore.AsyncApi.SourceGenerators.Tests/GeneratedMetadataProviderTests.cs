@@ -122,6 +122,47 @@ public class GeneratedMetadataProviderTests
         }
         """;
 
+    // Tags reach the members from a base class and from an overridden method, but not through a method hidden with `new`.
+    private const string InheritedTagsSource = """
+        using Bielu.AspNetCore.AsyncApi.Attributes;
+
+        namespace Sample;
+
+        public sealed record Ping(string Id);
+
+        [AsyncApiTags("internal")]
+        public abstract class InternalBase { }
+
+        [AsyncApi("__DOC__")]
+        public sealed class InheritsTypeTags : InternalBase
+        {
+            [Channel("inherited/type")]
+            [SendOperation(typeof(Ping), OperationId = "inheritedTypeOperation")]
+            public void Send() { }
+        }
+
+        public abstract class MethodBase
+        {
+            [AsyncApiTags("internal")]
+            public virtual void Overridden() { }
+
+            [AsyncApiTags("internal")]
+            public void Hidden() { }
+        }
+
+        [AsyncApi("__DOC__")]
+        public sealed class InheritsMethodTags : MethodBase
+        {
+            [Channel("inherited/method")]
+            [SendOperation(typeof(Ping), OperationId = "inheritedMethodOperation")]
+            public override void Overridden() { }
+
+            [Channel("hidden/method")]
+            [SendOperation(typeof(Ping), OperationId = "hiddenMethodOperation")]
+            public new void Hidden() { }
+        }
+        """;
+
     // The payload classes carry [Message], but no class is annotated with [AsyncApi].
     private const string MessageClassOnlySource = """
         using Bielu.AspNetCore.AsyncApi.Attributes;
@@ -236,6 +277,42 @@ public class GeneratedMetadataProviderTests
         document.Operations["invoiceRequestedOperation"].Tags.Select(tag => tag.Name)
             .ShouldBe(["billing", "internal", "quoted \"tag\""]);
         document.Operations["invoiceVoidedOperation"].Tags.Select(tag => tag.Name).ShouldBe(["invoices", "billing"]);
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_ExcludedTagInheritedFromBase_LeavesOutTheSameMembersAsReflection()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(InheritedTagsSource, documentName);
+        Action<AsyncApiOptions> configure = options => options.AddExcludedTag("internal");
+
+        // Act
+        var reflection = await GetDocumentAsync(documentName, provider: null, configure);
+        var generated = await GetDocumentAsync(documentName, compiled.Provider, configure);
+
+        // Assert
+        reflection.Operations.Keys.ShouldBe(["hiddenMethodOperation"]);
+        generated.Operations.Keys.ShouldBe(["hiddenMethodOperation"]);
+        generated.SerializeAsJson(AsyncApiVersion.AsyncApi3_0).ShouldBe(reflection.SerializeAsJson(AsyncApiVersion.AsyncApi3_0));
+    }
+
+    [Fact]
+    public void GetMetadata_GeneratedProvider_InheritsTagsLikeReflection()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(InheritedTagsSource, documentName);
+
+        // Act
+        var types = compiled.Provider.GetMetadata(documentName).ToDictionary(metadata => metadata.Type.Name);
+
+        // Assert
+        types["InheritsTypeTags"].Tags.ShouldBe(["internal"]);
+        var members = types["InheritsMethodTags"].Members.Where(member => member.Channel is not null)
+            .ToDictionary(member => member.Member.Name, member => member.Tags);
+        members["Overridden"].ShouldBe(["internal"]);
+        members["Hidden"].ShouldBeEmpty();
     }
 
     [Theory]
@@ -373,11 +450,12 @@ public class GeneratedMetadataProviderTests
             .ShouldBeEmpty();
     }
 
-    private static async Task<AsyncApiDocument> GetDocumentAsync(string documentName, IAsyncApiMetadataProvider? provider)
+    private static async Task<AsyncApiDocument> GetDocumentAsync(
+        string documentName, IAsyncApiMetadataProvider? provider, Action<AsyncApiOptions>? configure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddAsyncApi(documentName);
+        builder.Services.AddAsyncApi(documentName, configure ?? (_ => { }));
         if (provider is not null)
         {
             builder.Services.Replace(ServiceDescriptor.KeyedSingleton(documentName, provider));
