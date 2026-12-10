@@ -103,6 +103,12 @@ internal sealed class AsyncApiDocumentService(
 
             await ApplyTransformersAsync(document, scopedServiceProvider, schemaTransformers, cancellationToken);
 
+            // After the transformers, which may still add a reply's channel. Unfiltered documents are left as they are.
+            if (FiltersMembers)
+            {
+                AsyncApiReplyReconciler.Apply(document);
+            }
+
             if (document.Components?.Schemas is not null)
             {
                 document.Components.Schemas = new Dictionary<string, AsyncApiMultiFormatSchema>(
@@ -184,7 +190,8 @@ internal sealed class AsyncApiDocumentService(
                 if (_options.IncludeOnlyChannels.Count > 0 && !_options.IncludeOnlyChannels.Contains(channelKey))
                     continue;
 
-                if (!IncludedByMemberFilters(typeMetadata, memberMetadata))
+                var tags = TagsOf(typeMetadata, memberMetadata);
+                if (!IncludedByTags(memberMetadata, tags) || !IncludedByMemberFilters(typeMetadata, memberMetadata))
                     continue;
 
                 var channel = GetOrCreateChannel(document, channelAttr, channelKey, memberMetadata.Member);
@@ -198,10 +205,40 @@ internal sealed class AsyncApiDocumentService(
 
                 await ApplyOperationsFromMetadataAsync(
                     document, channel, memberMetadata, messageRefs, scopedServiceProvider, schemaTransformers,
-                    operationTransformers, messageKeyOwners, operationKeyOwners, cancellationToken);
+                    operationTransformers, messageKeyOwners, operationKeyOwners, tags, cancellationToken);
             }
         }
     }
+
+    /// <summary>
+    /// The <c>[AsyncApiTags]</c> tags of the declaring type and of the member, which are added to every
+    /// operation the member declares.
+    /// </summary>
+    private static List<string> TagsOf(AsyncApiTypeMetadata typeMetadata, AsyncApiMemberMetadata memberMetadata) =>
+        typeMetadata.Tags.Concat(memberMetadata.Tags).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// Applies <see cref="AsyncApiOptions.IncludedTags"/> and <see cref="AsyncApiOptions.ExcludedTags"/> to the
+    /// member's <c>[AsyncApiTags]</c> tags together with the tags of its operations.
+    /// </summary>
+    private bool IncludedByTags(AsyncApiMemberMetadata memberMetadata, List<string> tags)
+    {
+        if (_options.IncludedTags.Count == 0 && _options.ExcludedTags.Count == 0)
+        {
+            return true;
+        }
+
+        var allTags = tags.Concat(memberMetadata.Operations.SelectMany(operation => operation.Tags ?? [])).ToList();
+        return (_options.IncludedTags.Count == 0 || allTags.Any(_options.IncludedTags.Contains))
+               && !allTags.Any(_options.ExcludedTags.Contains);
+    }
+
+    /// <summary>Whether any option may leave declared members out of the document.</summary>
+    private bool FiltersMembers =>
+        _options.IncludeOnlyChannels.Count > 0
+        || _options.IncludedTags.Count > 0
+        || _options.ExcludedTags.Count > 0
+        || _options.MemberFilters.Count > 0;
 
     private bool IncludedByMemberFilters(AsyncApiTypeMetadata typeMetadata, AsyncApiMemberMetadata memberMetadata)
     {
@@ -670,6 +707,7 @@ internal sealed class AsyncApiDocumentService(
     /// <param name="operationTransformers">Activated operation transformers run against each operation before it is added to the document.</param>
     /// <param name="messageKeyOwners">Tracks which payload type claimed each message component key during this generation pass.</param>
     /// <param name="operationKeyOwners">Tracks which member/operation claimed each operation id during this generation pass.</param>
+    /// <param name="memberTags">The <c>[AsyncApiTags]</c> tags of the member and its type, added to every operation.</param>
     /// <param name="cancellationToken">Cancellation token to observe while performing async operations.</param>
     private async Task ApplyOperationsFromMetadataAsync(
         AsyncApiDocument document,
@@ -681,6 +719,7 @@ internal sealed class AsyncApiDocumentService(
         IAsyncApiOperationTransformer[] operationTransformers,
         Dictionary<string, Type> messageKeyOwners,
         Dictionary<string, (MemberInfo Member, OperationAttribute Operation)> operationKeyOwners,
+        List<string> memberTags,
         CancellationToken cancellationToken)
     {
         var opAttrs = memberMetadata.Operations;
@@ -781,10 +820,11 @@ internal sealed class AsyncApiDocumentService(
                     opAttr.SecuritySchemes.Select(AsyncApiNamingHelper.SanitizeKey).ToList());
             }
 
-            if (opAttr.Tags is { Length: > 0 })
+            var operationTags = (opAttr.Tags ?? []).Concat(memberTags).Distinct(StringComparer.Ordinal).ToArray();
+            if (operationTags.Length > 0)
             {
                 op.Tags ??= new List<AsyncApiTag>();
-                AddTags(document, op.Tags, opAttr.Tags);
+                AddTags(document, op.Tags, operationTags);
             }
 
             if (operationMessageKeys.Count > 0)

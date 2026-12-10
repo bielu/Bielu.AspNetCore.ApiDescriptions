@@ -7,6 +7,7 @@ channel is in the document only when every one of them keeps it.
 |--------|-------|
 | `[AsyncApi("name")]` | Classes declared for this document, see [Multiple Documents](multiple-documents.md) |
 | `AddIncludedChannel("orders")` | Only the listed channels, when any are listed |
+| `AddIncludedTag("billing")` / `AddExcludedTag("internal")` | Members with (or without) a tag, see [Tags](#tags) |
 | `AddMemberFilter((type, member) => ...)` | Members your own predicate accepts |
 | `AddAsyncApiForApiVersions(...)` | Members of the document's API version, see [Multiple Documents](multiple-documents.md#5-one-document-per-api-version) |
 
@@ -28,3 +29,55 @@ builder.Services.AddAsyncApi("public", options => options
   This works with the source-generated metadata provider as well as the reflection-based one.
 - Channels that document transformers add, such as [Wolverine](wolverine.md)'s, are not members and
   are not filtered. Remove them in a document transformer, or with an [overlay](overlay/overview.md).
+
+## Replies to channels left out
+
+An operation's reply names its channel and messages by reference. When a filter leaves out the member
+that declares the reply channel, or one of the reply's messages, the reply would point at nothing, so
+once the document transformers have run:
+
+- A reply message that its channel no longer has is removed from the reply.
+- A reply whose channel is gone, or whose listed messages are all gone, loses its channel and messages,
+  and is removed unless it still has an address (`ReplyAddressLocation`).
+
+Documents built without any filter are left as they are.
+
+## Tags
+
+`[AsyncApiTags]` tags an `[AsyncApi]` class, or one of its `[Channel]` methods. Tags on a
+class apply to all its members. The attribute can be repeated.
+
+```csharp
+[AsyncApi]
+[AsyncApiTags("billing")]
+public class InvoiceEvents
+{
+    [Channel("invoices/issued")]
+    [SendOperation(typeof(InvoiceIssued))]
+    public void Issued() { }
+
+    [Channel("invoices/audited")]
+    [AsyncApiTags("internal")]
+    [SendOperation(typeof(InvoiceAudited))]
+    public void Audited() { }
+}
+```
+
+The tags are written to the document: every operation the member declares gets them, after the tags of
+its own `[SendOperation]`/`[ReceiveOperation]`, and each tag is listed under `components.tags`.
+
+They also decide which members a document uses:
+
+```csharp
+builder.Services.AddAsyncApi("billing", options => options.AddIncludedTag("billing"));
+builder.Services.AddAsyncApi("public", options => options.AddExcludedTag("internal"));
+```
+
+- A member's tags are those of its `[AsyncApiTags]`, of its class's `[AsyncApiTags]`, and the `Tags` of
+  its operations, so code that already tags its operations can be filtered without the new attribute.
+- With included tags, a member is kept when it has at least one of them. A member with an excluded tag
+  is left out, even when it also has an included one. Tags are compared case-insensitively.
+- Filtering applies to whole members: a member that is left out contributes none of its channel,
+  messages and operations, even when only one of its operations carries the tag.
+- `IncludedTags` and `ExcludedTags` can also be edited directly as sets.
+- Channels that document transformers add, such as [Wolverine](wolverine.md)'s, are not filtered.

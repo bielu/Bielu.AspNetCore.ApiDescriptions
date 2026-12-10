@@ -33,21 +33,40 @@ internal static class AttributeMetadataMapper
             : new AsyncApiExternalDocumentation { Url = new Uri(url, UriKind.RelativeOrAbsolute), Description = description };
 
     /// <summary>
-    /// Adds each tag name to <paramref name="target"/> and registers it in <c>components/tags</c> when it is
-    /// not there yet.
+    /// Adds each tag name to <paramref name="target"/> and registers it in <c>components/tags</c> when no
+    /// component tag has that name yet.
     /// </summary>
+    /// <remarks>
+    /// The name is free text, but a component key may hold only ASCII letters, digits, <c>.</c>, <c>-</c> and
+    /// <c>_</c>. So the tag keeps its name and is registered under <see cref="AsyncApiNamingHelper.SanitizeKey"/>
+    /// of it (<c>tag</c> when nothing is left), with <c>-2</c>, <c>-3</c>… appended when a tag of another name
+    /// already holds that key.
+    /// </remarks>
     public static void AddTags(AsyncApiDocument document, IList<AsyncApiTag> target, string[] tagNames)
     {
         foreach (var tagName in tagNames)
         {
             target.Add(new AsyncApiTag { Name = tagName });
 
-            document.Components.Tags ??= new Dictionary<string, AsyncApiTag>();
-            if (!document.Components.Tags.ContainsKey(tagName))
+            var components = document.Components.Tags ??= new Dictionary<string, AsyncApiTag>();
+            if (!components.Values.Any(tag => string.Equals(tag.Name, tagName, StringComparison.Ordinal)))
             {
-                document.Components.Tags[tagName] = new AsyncApiTag { Name = tagName };
+                components[ComponentTagKey(components, tagName)] = new AsyncApiTag { Name = tagName };
             }
         }
+    }
+
+    private static string ComponentTagKey(IDictionary<string, AsyncApiTag> components, string tagName)
+    {
+        var sanitized = AsyncApiNamingHelper.SanitizeKey(tagName);
+        var key = string.IsNullOrWhiteSpace(sanitized) ? "tag" : sanitized;
+        var candidate = key;
+        for (var suffix = 2; components.ContainsKey(candidate); suffix++)
+        {
+            candidate = $"{key}-{suffix}";
+        }
+
+        return candidate;
     }
 
     /// <summary>

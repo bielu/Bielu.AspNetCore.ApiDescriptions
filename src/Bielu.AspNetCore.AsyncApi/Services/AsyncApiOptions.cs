@@ -494,6 +494,51 @@ public sealed class AsyncApiOptions
     }
 
     /// <summary>
+    /// When non-empty, only members carrying at least one of these tags are used in the document.
+    /// A member's tags are those of its <c>[AsyncApiTags]</c>, of its class's <c>[AsyncApiTags]</c>, and the
+    /// <c>Tags</c> of its <c>[SendOperation]</c>/<c>[ReceiveOperation]</c> attributes. Comparison is case-insensitive.
+    /// </summary>
+    /// <remarks>
+    /// The filter applies to whole members: a member that is left out contributes none of its channel,
+    /// messages and operations. Channels that document transformers add (Wolverine's, for example) are not filtered.
+    /// </remarks>
+    public ISet<string> IncludedTags { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Members carrying any of these tags are left out of the document, even when <see cref="IncludedTags"/>
+    /// matches them. Tags are matched as for <see cref="IncludedTags"/>.
+    /// </summary>
+    public ISet<string> ExcludedTags { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Adds a tag to <see cref="IncludedTags"/>.</summary>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("billing", options => options.AddIncludedTag("billing"));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddIncludedTag(string tag)
+    {
+        ArgumentNullException.ThrowIfNull(tag);
+        IncludedTags.Add(tag);
+        return this;
+    }
+
+    /// <summary>Adds a tag to <see cref="ExcludedTags"/>.</summary>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("public", options => options.AddExcludedTag("internal"));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddExcludedTag(string tag)
+    {
+        ArgumentNullException.ThrowIfNull(tag);
+        ExcludedTags.Add(tag);
+        return this;
+    }
+
+    /// <summary>
     /// Predicates an integration (such as API versioning) uses to leave declared members out of this document.
     /// A member is used only when every predicate returns <see langword="true"/>. They run on the metadata
     /// provider's output, before any channel, message, schema or operation is created, so they apply to the

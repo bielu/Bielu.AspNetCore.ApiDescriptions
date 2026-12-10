@@ -66,6 +66,7 @@ public class GeneratedMetadataProviderTests
         }
 
         [AsyncApi("__DOC__")]
+        [AsyncApiTags("billing")]
         public sealed class Channels
         {
             [Channel("invoices/issued")]
@@ -88,6 +89,8 @@ public class GeneratedMetadataProviderTests
             public void Disputed() { }
 
             [Channel("invoices/requested")]
+            [AsyncApiTags("internal", "quoted \"tag\"")]
+            [AsyncApiTags("billing")]
             [ReceiveOperation(typeof(InvoiceRequested), OperationId = "invoiceRequestedOperation")]
             public void Requested() { }
 
@@ -116,6 +119,47 @@ public class GeneratedMetadataProviderTests
             {
                 public ArchivesInvoiceAttribute() : base(typeof(InvoiceArchived)) { }
             }
+        }
+        """;
+
+    // Tags reach the members from a base class and from an overridden method, but not through a method hidden with `new`.
+    private const string InheritedTagsSource = """
+        using Bielu.AspNetCore.AsyncApi.Attributes;
+
+        namespace Sample;
+
+        public sealed record Ping(string Id);
+
+        [AsyncApiTags("internal")]
+        public abstract class InternalBase { }
+
+        [AsyncApi("__DOC__")]
+        public sealed class InheritsTypeTags : InternalBase
+        {
+            [Channel("inherited/type")]
+            [SendOperation(typeof(Ping), OperationId = "inheritedTypeOperation")]
+            public void Send() { }
+        }
+
+        public abstract class MethodBase
+        {
+            [AsyncApiTags("internal")]
+            public virtual void Overridden() { }
+
+            [AsyncApiTags("internal")]
+            public void Hidden() { }
+        }
+
+        [AsyncApi("__DOC__")]
+        public sealed class InheritsMethodTags : MethodBase
+        {
+            [Channel("inherited/method")]
+            [SendOperation(typeof(Ping), OperationId = "inheritedMethodOperation")]
+            public override void Overridden() { }
+
+            [Channel("hidden/method")]
+            [SendOperation(typeof(Ping), OperationId = "hiddenMethodOperation")]
+            public new void Hidden() { }
         }
         """;
 
@@ -202,6 +246,76 @@ public class GeneratedMetadataProviderTests
         generatedJson.ShouldContain("Invoice issued");
     }
 
+    [Fact]
+    public void GetMetadata_GeneratedProvider_CarriesTheTagsOfTypeAndMembers()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(Source, documentName);
+
+        // Act
+        var type = compiled.Provider.GetMetadata(documentName).Single(metadata => metadata.Type.Name == "Channels");
+
+        // Assert
+        type.Tags.ShouldBe(["billing"]);
+        type.Members.Single(member => member.Member.Name == "Requested").Tags
+            .ShouldBe(["internal", "quoted \"tag\"", "billing"]);
+        type.Members.Single(member => member.Member.Name == "Issued").Tags.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_GeneratedProvider_AddsTagsToOperations()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(Source, documentName);
+
+        // Act
+        var document = await GetDocumentAsync(documentName, compiled.Provider);
+
+        // Assert
+        document.Operations["invoiceRequestedOperation"].Tags.Select(tag => tag.Name)
+            .ShouldBe(["billing", "internal", "quoted \"tag\""]);
+        document.Operations["invoiceVoidedOperation"].Tags.Select(tag => tag.Name).ShouldBe(["invoices", "billing"]);
+        document.Components.Tags["quotedtag"].Name.ShouldBe("quoted \"tag\"");
+    }
+
+    [Fact]
+    public async Task GetAsyncApiDocument_ExcludedTagInheritedFromBase_LeavesOutTheSameMembersAsReflection()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(InheritedTagsSource, documentName);
+        Action<AsyncApiOptions> configure = options => options.AddExcludedTag("internal");
+
+        // Act
+        var reflection = await GetDocumentAsync(documentName, provider: null, configure);
+        var generated = await GetDocumentAsync(documentName, compiled.Provider, configure);
+
+        // Assert
+        reflection.Operations.Keys.ShouldBe(["hiddenMethodOperation"]);
+        generated.Operations.Keys.ShouldBe(["hiddenMethodOperation"]);
+        generated.SerializeAsJson(AsyncApiVersion.AsyncApi3_0).ShouldBe(reflection.SerializeAsJson(AsyncApiVersion.AsyncApi3_0));
+    }
+
+    [Fact]
+    public void GetMetadata_GeneratedProvider_InheritsTagsLikeReflection()
+    {
+        // Arrange
+        var documentName = NewDocumentName();
+        var compiled = Compile(InheritedTagsSource, documentName);
+
+        // Act
+        var types = compiled.Provider.GetMetadata(documentName).ToDictionary(metadata => metadata.Type.Name);
+
+        // Assert
+        types["InheritsTypeTags"].Tags.ShouldBe(["internal"]);
+        var members = types["InheritsMethodTags"].Members.Where(member => member.Channel is not null)
+            .ToDictionary(member => member.Member.Name, member => member.Tags);
+        members["Overridden"].ShouldBe(["internal"]);
+        members["Hidden"].ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("invoiceIssuedOperation", AsyncApiAction.Send)]
     [InlineData("invoiceRequestedOperation", AsyncApiAction.Receive)]
@@ -233,7 +347,7 @@ public class GeneratedMetadataProviderTests
         var archived = document.Operations["invoiceArchivedOperation"];
         archived.Description.ShouldBe($"Archived (Expired) after {1.5} years.");
         archived.Summary.ShouldBe("Moved to cold storage.");
-        archived.Tags.ShouldHaveSingleItem().Name.ShouldBe("invoices");
+        archived.Tags.Select(tag => tag.Name).ShouldBe(["invoices", "billing"]);
         archived.Messages.ShouldHaveSingleItem();
         compiled.Diagnostics.ShouldBeEmpty();
     }
@@ -337,11 +451,12 @@ public class GeneratedMetadataProviderTests
             .ShouldBeEmpty();
     }
 
-    private static async Task<AsyncApiDocument> GetDocumentAsync(string documentName, IAsyncApiMetadataProvider? provider)
+    private static async Task<AsyncApiDocument> GetDocumentAsync(
+        string documentName, IAsyncApiMetadataProvider? provider, Action<AsyncApiOptions>? configure = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddAsyncApi(documentName);
+        builder.Services.AddAsyncApi(documentName, configure ?? (_ => { }));
         if (provider is not null)
         {
             builder.Services.Replace(ServiceDescriptor.KeyedSingleton(documentName, provider));
