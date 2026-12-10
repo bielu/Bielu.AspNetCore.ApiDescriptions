@@ -30,6 +30,18 @@ builder.Services.AddAsyncApi("public", options => options
 - Channels that document transformers add, such as [Wolverine](wolverine.md)'s, are not members and
   are not filtered. Remove them in a document transformer, or with an [overlay](overlay/overview.md).
 
+## Replies to channels left out
+
+An operation's reply names its channel and messages by reference. When a filter leaves out the member
+that declares the reply channel, or one of the reply's messages, the reply would point at nothing, so
+once the document transformers have run:
+
+- A reply message that its channel no longer has is removed from the reply.
+- A reply whose channel is gone, or whose listed messages are all gone, loses its channel and messages,
+  and is removed unless it still has an address (`ReplyAddressLocation`).
+
+Documents built without any filter are left as they are.
+
 ## Tags
 
 `[AsyncApiTags]` tags an `[AsyncApi]` class, or one of its `[Channel]` methods. Tags on a

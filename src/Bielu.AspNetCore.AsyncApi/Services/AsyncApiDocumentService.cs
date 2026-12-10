@@ -103,6 +103,12 @@ internal sealed class AsyncApiDocumentService(
 
             await ApplyTransformersAsync(document, scopedServiceProvider, schemaTransformers, cancellationToken);
 
+            // After the transformers, which may still add a reply's channel. Unfiltered documents are left as they are.
+            if (FiltersMembers)
+            {
+                AsyncApiReplyReconciler.Apply(document);
+            }
+
             if (document.Components?.Schemas is not null)
             {
                 document.Components.Schemas = new Dictionary<string, AsyncApiMultiFormatSchema>(
@@ -226,6 +232,13 @@ internal sealed class AsyncApiDocumentService(
         return (_options.IncludedTags.Count == 0 || allTags.Any(_options.IncludedTags.Contains))
                && !allTags.Any(_options.ExcludedTags.Contains);
     }
+
+    /// <summary>Whether any option may leave declared members out of the document.</summary>
+    private bool FiltersMembers =>
+        _options.IncludeOnlyChannels.Count > 0
+        || _options.IncludedTags.Count > 0
+        || _options.ExcludedTags.Count > 0
+        || _options.MemberFilters.Count > 0;
 
     private bool IncludedByMemberFilters(AsyncApiTypeMetadata typeMetadata, AsyncApiMemberMetadata memberMetadata)
     {
