@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 
+import { NAVIGATE_KEY, scrollToId } from '../helpers/navigate'
 import { describeUnresolved, type UnresolvedReason } from '../helpers/resolve'
 
 /**
@@ -22,12 +23,12 @@ const tooltip = computed(() =>
   props.reason ? describeUnresolved(props.reason) : props.reference,
 )
 
-/** Scrolls to the component's section, which is on the same page, without changing Scalar's route. */
-const scrollToAnchor = () =>
-  props.anchor &&
-  document
-    .getElementById(props.anchor)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+/**
+ * Opens the component's section, which is on the same page: through the document view's navigation when there
+ * is one (Scalar then scrolls and updates the URL and the sidebar), otherwise by scrolling to it.
+ */
+const navigate = inject(NAVIGATE_KEY, scrollToId)
+const open = () => props.anchor && navigate(props.anchor)
 </script>
 
 <template>
@@ -44,7 +45,7 @@ const scrollToAnchor = () =>
     class="bo-ref-link"
     :href="`#${anchor}`"
     :title="tooltip"
-    @click.prevent="scrollToAnchor"
+    @click.prevent="open"
     ><code>{{ label ?? reference }}</code></a
   >
   <code

@@ -4,13 +4,24 @@ An [OpenRPC](https://spec.open-rpc.org) document type for the [Scalar API Refere
 (1.80.0 or later). It shows the methods of a JSON-RPC API next to the OpenAPI and AsyncAPI documents of the
 same app:
 
-- each method gets a sidebar entry, in document order, and the components one more;
+- each method gets a sidebar entry, in document order, and the components one more, with an entry per
+  component group and per component under it;
 - the document's title, version, description and servers head the page;
 - each method shows its summary, description, deprecation, tags, how it takes its params (`paramStructure`),
   its params in order with their schemas, its result, errors, servers, links and `x-*` extensions;
 - each example pairing shows its params and result side by side, with the JSON-RPC request they make;
 - internal `$ref`s are followed, through chains; one that cannot be (external, missing, or a cycle) reads as
-  "Unresolved reference" in place, never dropped.
+  "Unresolved reference" in place, never dropped;
+- a Components page shows the schemas, content descriptors, errors, examples, example pairings, links and tags
+  (and any other group the document has), each component anchored at `<documentId>/components/<group>/<name>`.
+  A reference links there; following it, or a URL pointing at it, scrolls there and selects its sidebar entry;
+- a filter box at the top of the page narrows the methods (by name, summary and tags) and the components (by
+  group and name).
+
+Scalar's own search (the `⌘K`/`Ctrl K` dialog) does not list OpenRPC methods or components, so the filter box
+stands in for it. As of `@scalar/api-reference` 1.80.0 that search indexes only Scalar's own OpenAPI and AsyncAPI
+entries: plugin document types get no search hook, and their sidebar entries are typed `plugin`, which the index
+skips.
 
 Any source whose `openrpc` is a version string and whose `methods` is an array is claimed.
 

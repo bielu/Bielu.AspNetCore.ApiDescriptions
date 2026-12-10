@@ -47,7 +47,19 @@ describe('traverseOpenRpcDocument', () => {
       { id: 'v1/method/divide', title: 'divide', kind: 'method' },
       { id: 'v1/method/summarize', title: 'summarize', kind: 'method' },
       { id: 'v1/method/calc.version', title: 'calc.version', kind: 'method' },
-      { id: 'v1/components', title: 'Components', kind: 'components' },
+      {
+        id: 'v1/components',
+        title: 'Components',
+        kind: 'components',
+        children: [
+          {
+            id: 'v1/components/schemas',
+            title: 'Schemas',
+            kind: 'component-group',
+            children: [{ id: 'v1/components/schemas/Statistics', title: 'Statistics', kind: 'component' }],
+          },
+        ],
+      },
     ])
   })
 
