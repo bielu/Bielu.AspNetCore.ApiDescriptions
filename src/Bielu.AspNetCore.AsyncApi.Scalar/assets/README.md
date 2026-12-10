@@ -19,7 +19,7 @@ Shared internals for the Bielu Scalar AsyncAPI console plugins (`@bielu/scalar-s
 - **Styling** (`tailwind.css`) — the shared Tailwind CSS v4 entry, built on Scalar's own
   `@scalar/themes` theme. See [Styling a console](#styling-a-console).
 
-The document-type plugins (`@bielu/scalar-arazzo`, `@bielu/scalar-likec4`) also take their shared
+The document-type plugins (`@bielu/scalar-arazzo`, `@bielu/scalar-likec4`, `@bielu/scalar-openrpc`) also take their shared
 parts from here, through subpaths the console plugins never import:
 
 - **`@bielu/scalar-core/document-type`** — `documentTypeOf` and `createDocumentTypePlugin`: the

@@ -1,0 +1,10 @@
+﻿#nullable enable
+Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcDefaults
+Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcEndpointRouteBuilderExtensions
+Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcOptionsExtensions
+const Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcDefaults.AssetsPath = "/bielu/scalar/openrpc" -> string!
+const Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcDefaults.DocumentName = "v1" -> string!
+const Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcDefaults.DocumentRoutePattern = "/openrpc/{documentName}.json" -> string!
+static Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcEndpointRouteBuilderExtensions.MapScalarOpenRpcAssets(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! path = "/bielu/scalar/openrpc") -> Microsoft.AspNetCore.Routing.IEndpointRouteBuilder!
+static Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcOptionsExtensions.AddOpenRpcDocument(this Scalar.AspNetCore.ScalarOptions! options, string! documentName = "v1", string? title = null, string! routePattern = "/openrpc/{documentName}.json", bool isDefault = false) -> Scalar.AspNetCore.ScalarOptions!
+static Bielu.AspNetCore.OpenRpc.Scalar.ScalarOpenRpcOptionsExtensions.WithOpenRpc(this Scalar.AspNetCore.ScalarOptions! options, string! assetsPath = "/bielu/scalar/openrpc") -> Scalar.AspNetCore.ScalarOptions!

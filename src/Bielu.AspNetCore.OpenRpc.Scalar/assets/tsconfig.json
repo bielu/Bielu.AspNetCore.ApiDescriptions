@@ -1,0 +1,11 @@
+{
+  "extends": "../../Bielu.AspNetCore.AsyncApi.Scalar/assets/tsconfig.plugin.json",
+  "compilerOptions": {
+    "declarationDir": "dist/types",
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue"]
+}
