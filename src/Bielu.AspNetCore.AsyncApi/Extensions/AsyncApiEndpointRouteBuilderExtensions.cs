@@ -82,19 +82,23 @@ public static class AsyncApiEndpointRouteBuilderExtensions
                     {
                         var document = await documentService.GetAsyncApiDocumentAsync(context.RequestServices,
                             context.Request, context.RequestAborted);
+                        // One options snapshot picks both the writer and the version it declares, so a reload
+                        // between generation and serialization can't pair a 2.x declaration with a 3.x body.
                         var documentOptions = options.Get(lowercasedDocumentName);
+                        var declaredVersion = AsyncApiSerializationHelper.DeclaredSpecVersion(
+                            documentOptions, documentOptions.AsyncApiVersion);
 
                         if (documentOptions.AsyncApiVersion == AsyncApiVersion.AsyncApi2_0)
                         {
                             serialized = isYaml
-                                ? AsyncApiSerializationHelper.SerializeV2ToYaml(document)
-                                : AsyncApiSerializationHelper.SerializeV2ToJson(document);
+                                ? AsyncApiSerializationHelper.SerializeV2ToYaml(document, declaredVersion)
+                                : AsyncApiSerializationHelper.SerializeV2ToJson(document, declaredVersion);
                         }
                         else
                         {
                             serialized = isYaml
-                                ? AsyncApiSerializationHelper.SerializeV3ToYaml(document)
-                                : AsyncApiSerializationHelper.SerializeV3ToJson(document);
+                                ? AsyncApiSerializationHelper.SerializeV3ToYaml(document, declaredVersion)
+                                : AsyncApiSerializationHelper.SerializeV3ToJson(document, declaredVersion);
                         }
 
                         serialized = await AsyncApiSerializedDocumentPipeline.ApplyAsync(

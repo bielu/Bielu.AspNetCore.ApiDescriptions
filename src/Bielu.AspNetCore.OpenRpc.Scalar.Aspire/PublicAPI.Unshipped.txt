@@ -1,0 +1,6 @@
+﻿#nullable enable
+Bielu.AspNetCore.OpenRpc.Scalar.Aspire.ScalarOpenRpcAspireExtensions
+const Bielu.AspNetCore.OpenRpc.Scalar.Aspire.ScalarOpenRpcAspireExtensions.DefaultOpenRpcRoutePattern = "/openrpc/{documentName}.json" -> string!
+const Bielu.AspNetCore.OpenRpc.Scalar.Aspire.ScalarOpenRpcAspireExtensions.DefaultPluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-openrpc@0.0.0/dist/scalar-plugin.mjs" -> string!
+static Bielu.AspNetCore.OpenRpc.Scalar.Aspire.ScalarOpenRpcAspireExtensions.AddOpenRpcDocument<TOptions>(this TOptions! options, string! documentName = "v1", string? title = null, string! routePattern = "/openrpc/{documentName}.json", bool isDefault = false) -> TOptions!
+static Bielu.AspNetCore.OpenRpc.Scalar.Aspire.ScalarOpenRpcAspireExtensions.WithOpenRpc(this Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>! builder, string! pluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-openrpc@0.0.0/dist/scalar-plugin.mjs") -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>!

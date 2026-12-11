@@ -31,6 +31,11 @@ a method that lost its result, and a changed param, result or component schema. 
 optional param, a param that became optional, documented errors, deprecation. Schema changes ignore annotations such as
 `description` and `title`. `--format` is `text`, `json` or `markdown`.
 
+References are followed within each document, including references to references; references to other files or URLs
+are not fetched. Whatever such a reference points at is not compared, and each one is reported as a warning on standard
+error. `--fail-on-breaking` then fails the run, since the comparison is incomplete: exit code 1 means a breaking change
+or a reference that could not be compared. Without the flag the warnings are printed and the run succeeds.
+
 `convert` writes the other format than the input is in. `--output`'s extension, or `--format json|yaml`, chooses it
 instead, and the result goes to standard output without `--output`. A document with errors is not converted.
 

@@ -130,6 +130,7 @@
   <Project Path="Bielu.AspNetCore.OpenRpc/Bielu.AspNetCore.OpenRpc.csproj" />
   <Project Path="Bielu.AspNetCore.OpenRpc.StreamJsonRpc/Bielu.AspNetCore.OpenRpc.StreamJsonRpc.csproj" />
   <Project Path="Bielu.AspNetCore.OpenRpc.Scalar/Bielu.AspNetCore.OpenRpc.Scalar.csproj" />
+  <Project Path="Bielu.AspNetCore.OpenRpc.Scalar.Aspire/Bielu.AspNetCore.OpenRpc.Scalar.Aspire.csproj" />
   <Project Path="Bielu.OpenRpc.Readers/Bielu.OpenRpc.Readers.csproj" />
   <Project Path="Bielu.OpenRpc/Bielu.OpenRpc.csproj" />
   <Project Path="Bielu.Overlay.Readers/Bielu.Overlay.Readers.csproj" />

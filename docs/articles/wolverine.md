@@ -34,6 +34,7 @@ builder.Services.AddAsyncApi("realtime", options =>
 |--------|---------|---------|
 | `IncludeAssembly` / `IncludeAssemblyContaining<T>` | Wolverine's application assembly | Assemblies whose public, concrete types are checked for routes |
 | `IncludeSchemes` | Every scheme except `local`, `stub` and `tcp` | Which transports this document covers, e.g. `"signalr"` or `"kafka"` |
+| `IncludeActions(actions)` | Both | `AsyncApiAction.Send` documents only the messages the application routes to an endpoint (what it publishes); `AsyncApiAction.Receive` only its listeners. Channels and messages only a left-out operation uses are left out too |
 | `UseServer(scheme, serverName)` | The scheme itself | The AsyncAPI server channels on that transport link to (it must be registered with `AddServer`) |
 | `MapChannel(endpointUri, address)` | Derived from the endpoint | Overrides a channel address |
 | `SignalRClientMethod` | `ReceiveMessage` | The client method SignalR operations target |

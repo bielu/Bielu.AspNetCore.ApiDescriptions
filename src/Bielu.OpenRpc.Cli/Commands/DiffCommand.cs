@@ -65,7 +65,25 @@ internal sealed class DiffCommandWorker
 
         DiffReportWriter.Write(changes, _context.Format, "OpenRPC Diff Report", _logger);
 
-        return _context.FailOnBreaking && DiffReportWriter.HasBreakingChanges(changes) ? CliExitCode.Failure : CliExitCode.Success;
+        if (!_context.FailOnBreaking)
+        {
+            return CliExitCode.Success;
+        }
+
+        // What an unresolved reference points at may have changed in a breaking way, so the gate cannot pass a
+        // comparison that skipped it, however few changes it found.
+        if (comparer.UnresolvedReferences.Count > 0)
+        {
+            _logger.Error("The comparison was incomplete, so --fail-on-breaking cannot tell whether the change is breaking. These references could not be resolved:");
+            foreach (var reference in comparer.UnresolvedReferences)
+            {
+                _logger.Error($"  - {reference.Document} {reference.Path}: '{reference.Reference}'");
+            }
+
+            return CliExitCode.Failure;
+        }
+
+        return DiffReportWriter.HasBreakingChanges(changes) ? CliExitCode.Failure : CliExitCode.Success;
     }
 
     private bool IsReadable(OpenRpcReadResult result, string path)

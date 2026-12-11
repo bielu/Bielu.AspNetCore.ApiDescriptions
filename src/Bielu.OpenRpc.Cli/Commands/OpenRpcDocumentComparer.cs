@@ -23,12 +23,19 @@ internal sealed class OpenRpcDocumentComparer
     private static readonly HashSet<string> SchemaMaps = ["properties", "patternProperties", "definitions", "$defs", "dependencies"];
 
     private readonly List<string> _warnings = [];
+    private readonly List<UnresolvedReference> _unresolved = [];
 
     /// <summary>
-    /// What the last <see cref="Compare"/> could not compare, such as a method given as a reference that does not
-    /// resolve within its document.
+    /// What the last <see cref="Compare"/> could not compare, such as a method, param, result or error given as a
+    /// reference that does not resolve within its document.
     /// </summary>
     public IReadOnlyList<string> Warnings => _warnings;
+
+    /// <summary>
+    /// The references the last <see cref="Compare"/> could not follow. When there are any, the comparison is
+    /// incomplete: what they point at may have changed without a change being reported.
+    /// </summary>
+    public IReadOnlyList<UnresolvedReference> UnresolvedReferences => _unresolved;
 
     public IReadOnlyList<DocumentChange> Compare(OpenRpcDocument @base, OpenRpcDocument head)
     {
@@ -36,35 +43,51 @@ internal sealed class OpenRpcDocumentComparer
         ArgumentNullException.ThrowIfNull(head);
 
         _warnings.Clear();
+        _unresolved.Clear();
+        var baseSide = new Side("base", @base);
+        var headSide = new Side("head", head);
         var changes = new List<DocumentChange>();
-        CompareMethods(@base, head, changes);
-        CompareSchemas(@base.Components?.Schemas, head.Components?.Schemas, changes);
+        CompareMethods(baseSide, headSide, changes);
+        CompareSchemas(baseSide, headSide, changes);
         return changes;
     }
 
-    private void CompareMethods(OpenRpcDocument @base, OpenRpcDocument head, List<DocumentChange> changes)
+    private void CompareMethods(Side @base, Side head, List<DocumentChange> changes)
     {
-        var baseMethods = Methods(@base, "base");
-        var headMethods = Methods(head, "head");
+        var (baseMethods, baseIncomplete) = Methods(@base);
+        var (headMethods, headIncomplete) = Methods(head);
 
         foreach (var (name, method) in baseMethods)
         {
-            if (!headMethods.TryGetValue(name, out var headMethod))
+            if (headMethods.TryGetValue(name, out var headMethod))
+            {
+                CompareMethod(name, method, @base, headMethod, head, changes);
+            }
+            else if (headIncomplete)
+            {
+                // The method may be behind one of the head's unresolved references, so it is not known to be gone.
+                _warnings.Add($"Method '{name}' is not in the head document, but may be behind one of its unresolved method references, so it is not reported as removed.");
+            }
+            else
             {
                 changes.Add(new DocumentChange($"methods/{name}", $"Method '{name}' was removed.", ChangeSeverity.Breaking));
-                continue;
             }
-
-            CompareMethod(name, method, @base, headMethod, head, changes);
         }
 
         foreach (var name in headMethods.Keys.Where(name => !baseMethods.ContainsKey(name)))
         {
-            changes.Add(new DocumentChange($"methods/{name}", $"Method '{name}' was added.", ChangeSeverity.NonBreaking));
+            if (baseIncomplete)
+            {
+                _warnings.Add($"Method '{name}' is not in the base document, but may be behind one of its unresolved method references, so it is not reported as added.");
+            }
+            else
+            {
+                changes.Add(new DocumentChange($"methods/{name}", $"Method '{name}' was added.", ChangeSeverity.NonBreaking));
+            }
         }
     }
 
-    private static void CompareMethod(string name, OpenRpcMethod @base, OpenRpcDocument baseDocument, OpenRpcMethod head, OpenRpcDocument headDocument, List<DocumentChange> changes)
+    private void CompareMethod(string name, OpenRpcMethod @base, Side baseSide, OpenRpcMethod head, Side headSide, List<DocumentChange> changes)
     {
         var path = $"methods/{name}";
         var baseStructure = @base.ParamStructure ?? OpenRpcParamStructure.Either;
@@ -77,9 +100,17 @@ internal sealed class OpenRpcDocumentComparer
                 headStructure == OpenRpcParamStructure.Either ? ChangeSeverity.NonBreaking : ChangeSeverity.Breaking));
         }
 
-        CompareParams(name, Resolve(@base.Params, baseDocument), Resolve(head.Params, headDocument), baseStructure, headStructure, changes);
-        CompareResult(name, @base.Result, baseDocument, head.Result, headDocument, changes);
-        CompareErrors(name, @base.Errors, baseDocument, head.Errors, headDocument, changes);
+        // A param that cannot be resolved leaves a hole whose name, schema and position are unknown, so comparing the
+        // rest would report it as removed or added, or call the order changed. None of the params are compared then.
+        var baseParams = ResolveParams(name, @base.Params, baseSide);
+        var headParams = ResolveParams(name, head.Params, headSide);
+        if (baseParams is not null && headParams is not null)
+        {
+            CompareParams(name, baseParams, baseSide, headParams, headSide, baseStructure, headStructure, changes);
+        }
+
+        CompareResult(name, @base.Result, baseSide, head.Result, headSide, changes);
+        CompareErrors(name, @base.Errors, baseSide, head.Errors, headSide, changes);
 
         if ((@base.Deprecated ?? false) != (head.Deprecated ?? false))
         {
@@ -87,7 +118,27 @@ internal sealed class OpenRpcDocumentComparer
         }
     }
 
-    private static void CompareParams(string method, List<OpenRpcContentDescriptor> @base, List<OpenRpcContentDescriptor> head, OpenRpcParamStructure baseStructure, OpenRpcParamStructure headStructure, List<DocumentChange> changes)
+    /// <summary>The params of a method, or <see langword="null"/> when any of them is a reference that does not resolve.</summary>
+    private List<OpenRpcContentDescriptor>? ResolveParams(string method, IList<OpenRpcReferenceable<OpenRpcContentDescriptor>> items, Side side)
+    {
+        var resolved = new List<OpenRpcContentDescriptor>(items.Count);
+        var complete = true;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (TryResolve(items[i], side, $"methods/{method}/params/{i}", $"the params of method '{method}' were not compared", out var param))
+            {
+                resolved.Add(param!);
+            }
+            else
+            {
+                complete = false;
+            }
+        }
+
+        return complete ? resolved : null;
+    }
+
+    private void CompareParams(string method, List<OpenRpcContentDescriptor> @base, Side baseSide, List<OpenRpcContentDescriptor> head, Side headSide, OpenRpcParamStructure baseStructure, OpenRpcParamStructure headStructure, List<DocumentChange> changes)
     {
         var baseByName = @base.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
         var headByName = head.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
@@ -110,10 +161,7 @@ internal sealed class OpenRpcDocumentComparer
                 changes.Add(new DocumentChange(paramPath(name), $"Param '{name}' of method '{method}' became optional.", ChangeSeverity.NonBreaking));
             }
 
-            if (!SchemaEquals(param.Schema, headParam.Schema))
-            {
-                changes.Add(new DocumentChange($"{paramPath(name)}/schema", $"Schema of param '{name}' of method '{method}' changed.", ChangeSeverity.Breaking));
-            }
+            CompareSchema(param.Schema, baseSide, headParam.Schema, headSide, $"{paramPath(name)}/schema", $"Schema of param '{name}' of method '{method}' changed.", changes);
         }
 
         foreach (var (name, param) in headByName.Where(p => !baseByName.ContainsKey(p.Key)))
@@ -149,11 +197,20 @@ internal sealed class OpenRpcDocumentComparer
         return head.Take(Math.Max(lastExisting, 0)).Any(p => !baseByName.ContainsKey(p.Name));
     }
 
-    private static void CompareResult(string method, OpenRpcReferenceable<OpenRpcContentDescriptor>? @base, OpenRpcDocument baseDocument, OpenRpcReferenceable<OpenRpcContentDescriptor>? head, OpenRpcDocument headDocument, List<DocumentChange> changes)
+    private void CompareResult(string method, OpenRpcReferenceable<OpenRpcContentDescriptor>? @base, Side baseSide, OpenRpcReferenceable<OpenRpcContentDescriptor>? head, Side headSide, List<DocumentChange> changes)
     {
-        var baseResult = @base is null ? null : Resolve(@base, baseDocument);
-        var headResult = head is null ? null : Resolve(head, headDocument);
         var path = $"methods/{method}/result";
+        var consequence = $"the result of method '{method}' was not compared";
+        OpenRpcContentDescriptor? baseResult = null;
+        OpenRpcContentDescriptor? headResult = null;
+
+        // An unresolved result is neither there nor gone: comparing it as missing would report a bogus change.
+        var baseResolved = @base is null || TryResolve(@base, baseSide, path, consequence, out baseResult);
+        var headResolved = head is null || TryResolve(head, headSide, path, consequence, out headResult);
+        if (!baseResolved || !headResolved)
+        {
+            return;
+        }
 
         if (baseResult is not null && headResult is null)
         {
@@ -163,16 +220,20 @@ internal sealed class OpenRpcDocumentComparer
         {
             changes.Add(new DocumentChange(path, $"Method '{method}' now has a result.", ChangeSeverity.NonBreaking));
         }
-        else if (baseResult is not null && headResult is not null && !SchemaEquals(baseResult.Schema, headResult.Schema))
+        else if (baseResult is not null && headResult is not null)
         {
-            changes.Add(new DocumentChange($"{path}/schema", $"Result schema of method '{method}' changed.", ChangeSeverity.Breaking));
+            CompareSchema(baseResult.Schema, baseSide, headResult.Schema, headSide, $"{path}/schema", $"Result schema of method '{method}' changed.", changes);
         }
     }
 
-    private static void CompareErrors(string method, IList<OpenRpcReferenceable<OpenRpcError>>? @base, OpenRpcDocument baseDocument, IList<OpenRpcReferenceable<OpenRpcError>>? head, OpenRpcDocument headDocument, List<DocumentChange> changes)
+    private void CompareErrors(string method, IList<OpenRpcReferenceable<OpenRpcError>>? @base, Side baseSide, IList<OpenRpcReferenceable<OpenRpcError>>? head, Side headSide, List<DocumentChange> changes)
     {
-        var baseCodes = (@base ?? []).Select(e => Resolve(e, baseDocument)).OfType<OpenRpcError>().Select(e => e.Code).ToHashSet();
-        var headCodes = (head ?? []).Select(e => Resolve(e, headDocument)).OfType<OpenRpcError>().Select(e => e.Code).ToHashSet();
+        var baseCodes = ResolveErrors(method, @base, baseSide);
+        var headCodes = ResolveErrors(method, head, headSide);
+        if (baseCodes is null || headCodes is null)
+        {
+            return;
+        }
 
         foreach (var code in baseCodes.Except(headCodes).Order())
         {
@@ -185,71 +246,197 @@ internal sealed class OpenRpcDocumentComparer
         }
     }
 
-    private static void CompareSchemas(IDictionary<string, JsonNode?>? @base, IDictionary<string, JsonNode?>? head, List<DocumentChange> changes)
+    /// <summary>The error codes of a method, or <see langword="null"/> when any error is a reference that does not resolve.</summary>
+    private HashSet<int>? ResolveErrors(string method, IList<OpenRpcReferenceable<OpenRpcError>>? items, Side side)
     {
-        @base ??= new Dictionary<string, JsonNode?>();
-        head ??= new Dictionary<string, JsonNode?>();
-
-        foreach (var (name, schema) in @base)
+        var codes = new HashSet<int>();
+        var complete = true;
+        for (var i = 0; i < (items?.Count ?? 0); i++)
         {
-            if (!head.TryGetValue(name, out var headSchema))
+            if (TryResolve(items![i], side, $"methods/{method}/errors/{i}", $"the errors of method '{method}' were not compared", out var error))
             {
-                changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' was removed.", ChangeSeverity.Breaking));
+                codes.Add(error!.Code);
             }
-            else if (!SchemaEquals(schema, headSchema))
+            else
             {
-                changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' changed.", ChangeSeverity.Breaking));
+                complete = false;
             }
         }
 
-        foreach (var name in head.Keys.Where(name => !@base.ContainsKey(name)))
+        return complete ? codes : null;
+    }
+
+    private void CompareSchemas(Side @base, Side head, List<DocumentChange> changes)
+    {
+        var baseSchemas = @base.Document.Components?.Schemas ?? new Dictionary<string, JsonNode?>();
+        var headSchemas = head.Document.Components?.Schemas ?? new Dictionary<string, JsonNode?>();
+
+        foreach (var (name, schema) in baseSchemas)
+        {
+            if (!headSchemas.TryGetValue(name, out var headSchema))
+            {
+                changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' was removed.", ChangeSeverity.Breaking));
+            }
+            else
+            {
+                CompareSchema(schema, @base, headSchema, head, $"components/schemas/{name}", $"Schema '{name}' changed.", changes);
+            }
+        }
+
+        foreach (var name in headSchemas.Keys.Where(name => !baseSchemas.ContainsKey(name)))
         {
             changes.Add(new DocumentChange($"components/schemas/{name}", $"Schema '{name}' was added.", ChangeSeverity.NonBreaking));
         }
     }
 
     /// <summary>
-    /// The methods of <paramref name="document"/> by name. An entry given as a reference is resolved within the
-    /// document, following references that point at other references; one that does not resolve to a Method Object
-    /// (an external reference, say) is reported in <see cref="Warnings"/> instead of being compared.
+    /// Reports a change between two schemas. A reference to another file inside either is recorded as unresolved:
+    /// the same reference on both sides compares equal, but what it points at may not be.
     /// </summary>
-    private Dictionary<string, OpenRpcMethod> Methods(OpenRpcDocument document, string which)
+    private void CompareSchema(JsonNode? @base, Side baseSide, JsonNode? head, Side headSide, string path, string message, List<DocumentChange> changes)
+    {
+        FindExternalReferences(@base, baseSide, path, inSchemaMap: false);
+        FindExternalReferences(head, headSide, path, inSchemaMap: false);
+        if (!SchemaEquals(@base, head))
+        {
+            changes.Add(new DocumentChange(path, message, ChangeSeverity.Breaking));
+        }
+    }
+
+    private void FindExternalReferences(JsonNode? node, Side side, string path, bool inSchemaMap)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (key, value) in obj)
+                {
+                    // The values of enum, const and default are data, so a "$ref" in them is not a reference.
+                    if (!inSchemaMap && LiteralKeywords.Contains(key))
+                    {
+                        continue;
+                    }
+
+                    if (!inSchemaMap && key == "$ref" && value is JsonValue refValue && refValue.TryGetValue<string>(out var reference) && !reference.StartsWith('#'))
+                    {
+                        Unresolved(side, path, reference, "the schema there was compared by its reference only");
+                    }
+                    else
+                    {
+                        FindExternalReferences(value, side, $"{path}/{key}", inSchemaMap: !inSchemaMap && SchemaMaps.Contains(key));
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                for (var i = 0; i < array.Count; i++)
+                {
+                    FindExternalReferences(array[i], side, $"{path}/{i}", inSchemaMap: false);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The methods of a document by name. An entry given as a reference is resolved within the document, following
+    /// references that point at other references; one that does not resolve to a Method Object (an external
+    /// reference, say) is recorded as unresolved instead of being compared.
+    /// </summary>
+    private (Dictionary<string, OpenRpcMethod> Methods, bool Incomplete) Methods(Side side)
     {
         var methods = new Dictionary<string, OpenRpcMethod>(StringComparer.Ordinal);
-        JsonNode? root = null;
-        for (var i = 0; i < document.Methods.Count; i++)
+        var incomplete = false;
+        for (var i = 0; i < side.Document.Methods.Count; i++)
         {
-            var entry = document.Methods[i];
+            var entry = side.Document.Methods[i];
             if (entry.Value is { } inline)
             {
                 methods[inline.Name] = inline;
-                continue;
             }
-
-            if (entry.Reference is not { } reference)
+            else if (entry.Reference is { } reference)
             {
-                continue;
-            }
-
-            root ??= JsonNode.Parse(OpenRpcJsonWriter.Write(document));
-            if (ResolveMethod(root, reference.Ref) is { } resolved)
-            {
-                methods[resolved.Name] = resolved;
-            }
-            else
-            {
-                _warnings.Add($"The {which} document's methods/{i} reference '{reference.Ref}' does not resolve to a Method Object in the document, so that method was not compared.");
+                if (ReadFragment(side, reference.Ref, target => target, method => method) is { } resolved)
+                {
+                    methods[resolved.Name] = resolved;
+                }
+                else
+                {
+                    Unresolved(side, $"methods/{i}", reference.Ref, "that method was not compared");
+                    incomplete = true;
+                }
             }
         }
 
-        return methods;
+        return (methods, incomplete);
     }
 
-    /// <summary>The Method Object an internal reference points at, read with the document reader so every field is kept.</summary>
-    private static OpenRpcMethod? ResolveMethod(JsonNode? root, string reference)
+    private bool TryResolve(OpenRpcReferenceable<OpenRpcContentDescriptor> item, Side side, string path, string consequence, out OpenRpcContentDescriptor? value)
+    {
+        value = item.Value;
+        if (value is not null || item.Reference is not { } reference)
+        {
+            return value is not null;
+        }
+
+        // A param slot of a method is where the reader reads a Content Descriptor wherever it was found.
+        value = Lookup(reference, "contentDescriptors", side.Document.Components?.ContentDescriptors)
+            ?? ReadFragment(side, reference.Ref, target => new JsonObject { ["name"] = "_", ["params"] = new JsonArray(target) }, method => method.Params.FirstOrDefault()?.Value);
+        return value is not null || Unresolved(side, path, reference.Ref, consequence);
+    }
+
+    private bool TryResolve(OpenRpcReferenceable<OpenRpcError> item, Side side, string path, string consequence, out OpenRpcError? value)
+    {
+        value = item.Value;
+        if (value is not null || item.Reference is not { } reference)
+        {
+            return value is not null;
+        }
+
+        value = Lookup(reference, "errors", side.Document.Components?.Errors)
+            ?? ReadFragment(side, reference.Ref, target => new JsonObject { ["name"] = "_", ["params"] = new JsonArray(), ["errors"] = new JsonArray(target) }, method => method.Errors?.FirstOrDefault()?.Value);
+        return value is not null || Unresolved(side, path, reference.Ref, consequence);
+    }
+
+    /// <summary>Records a reference that could not be followed. Returns <see langword="false"/>, for use in a resolve.</summary>
+    private bool Unresolved(Side side, string path, string reference, string consequence)
+    {
+        _unresolved.Add(new UnresolvedReference(side.Name, path, reference));
+        var why = reference.StartsWith('#') ? "does not resolve within the document" : "points outside the document, which diff does not follow";
+        _warnings.Add($"The {side.Name} document's {path} reference '{reference}' {why}, so {consequence}.");
+        return false;
+    }
+
+    /// <summary>
+    /// Reads what an internal reference points at with the document reader, so every field is kept. The reader reads
+    /// whole documents, so the target is placed in the smallest one, inside a method built by <paramref name="asMethod"/>.
+    /// References inside the target, such as a param's, are resolved against the real document by the comparison.
+    /// </summary>
+    private static T? ReadFragment<T>(Side side, string reference, Func<JsonObject, JsonObject> asMethod, Func<OpenRpcMethod, T?> pick)
+        where T : class
+    {
+        if (Follow(side.Root, reference) is not { } target)
+        {
+            return null;
+        }
+
+        var wrapper = new JsonObject
+        {
+            ["openrpc"] = side.Root?["openrpc"]?.DeepClone(),
+            ["info"] = new JsonObject { ["title"] = "", ["version"] = "" },
+            ["methods"] = new JsonArray(asMethod((JsonObject)target.DeepClone())),
+        };
+        var result = OpenRpcStringReader.Read(wrapper.ToJsonString());
+        return !result.HasErrors && result.Document?.Methods.FirstOrDefault()?.Value is { } method ? pick(method) : null;
+    }
+
+    /// <summary>
+    /// The object an internal reference points at, following references that point at other references. Returns
+    /// <see langword="null"/> for a reference outside the document, one that points at nothing, or a cycle.
+    /// </summary>
+    private static JsonObject? Follow(JsonNode? root, string reference)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal);
-        var target = (JsonNode?)null;
+        JsonObject? target = null;
         var next = reference;
         while (next is not null)
         {
@@ -262,16 +449,7 @@ internal sealed class OpenRpcDocumentComparer
             next = obj["$ref"] is JsonValue value && value.TryGetValue<string>(out var nested) ? nested : null;
         }
 
-        // The reader reads whole documents, so the method is wrapped in the smallest one. References inside it, such
-        // as a param's, are resolved against the real document by the comparison.
-        var wrapper = new JsonObject
-        {
-            ["openrpc"] = root?["openrpc"]?.DeepClone(),
-            ["info"] = new JsonObject { ["title"] = "", ["version"] = "" },
-            ["methods"] = new JsonArray(target!.DeepClone()),
-        };
-        var result = OpenRpcStringReader.Read(wrapper.ToJsonString());
-        return result.HasErrors ? null : result.Document?.Methods.FirstOrDefault()?.Value;
+        return target;
     }
 
     /// <summary>The node a <c>#/...</c> JSON Pointer reference points at, or <see langword="null"/> when there is none.</summary>
@@ -306,27 +484,31 @@ internal sealed class OpenRpcDocumentComparer
         return node;
     }
 
-    private static List<OpenRpcContentDescriptor> Resolve(IList<OpenRpcReferenceable<OpenRpcContentDescriptor>> items, OpenRpcDocument document) =>
-        [.. items.Select(item => Resolve(item, document)).OfType<OpenRpcContentDescriptor>()];
-
-    private static OpenRpcContentDescriptor? Resolve(OpenRpcReferenceable<OpenRpcContentDescriptor> item, OpenRpcDocument document) =>
-        item.Value ?? Lookup(item.Reference, "contentDescriptors", document.Components?.ContentDescriptors);
-
-    private static OpenRpcError? Resolve(OpenRpcReferenceable<OpenRpcError> item, OpenRpcDocument document) =>
-        item.Value ?? Lookup(item.Reference, "errors", document.Components?.Errors);
-
     /// <summary>The component a <c>#/components/{section}/{name}</c> reference points at; references elsewhere are not followed.</summary>
-    private static T? Lookup<T>(OpenRpcReference? reference, string section, IDictionary<string, T>? components)
+    private static T? Lookup<T>(OpenRpcReference reference, string section, IDictionary<string, T>? components)
         where T : class
     {
         var prefix = $"#/components/{section}/";
-        if (reference is null || components is null || !reference.Ref.StartsWith(prefix, StringComparison.Ordinal))
+        if (components is null || !reference.Ref.StartsWith(prefix, StringComparison.Ordinal))
         {
             return null;
         }
 
         var key = Uri.UnescapeDataString(reference.Ref[prefix.Length..]).Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
         return components.TryGetValue(key, out var component) ? component : null;
+    }
+
+    /// <summary>One of the two documents, with its JSON form for following references, parsed once when first needed.</summary>
+    private sealed class Side(string name, OpenRpcDocument document)
+    {
+        private JsonNode? _root;
+
+        /// <summary><c>base</c> or <c>head</c>.</summary>
+        public string Name { get; } = name;
+
+        public OpenRpcDocument Document { get; } = document;
+
+        public JsonNode? Root => _root ??= JsonNode.Parse(OpenRpcJsonWriter.Write(Document));
     }
 
     /// <summary>Whether two schemas accept the same values, ignoring annotations such as descriptions.</summary>
@@ -360,3 +542,9 @@ internal sealed class OpenRpcDocumentComparer
         }
     }
 }
+
+/// <summary>A reference a comparison could not follow, so what it points at was not compared.</summary>
+/// <param name="Document">Which document the reference is in: <c>base</c> or <c>head</c>.</param>
+/// <param name="Path">Where the reference is, such as <c>methods/add/params/0</c>.</param>
+/// <param name="Reference">The reference's <c>$ref</c> value.</param>
+internal sealed record UnresolvedReference(string Document, string Path, string Reference);

@@ -51,6 +51,7 @@
     "typecheck": "vue-tsc --noEmit && vue-tsc -p tsconfig.contract.json",
     "pretest": "npm run build:core",
     "test": "vitest run",
+    "predev": "npm run build:core",
     "dev": "vite build --watch",
     "postbuild": "node ../../Bielu.AspNetCore.AsyncApi.Scalar/assets/scripts/check-plugin-package.mjs createOpenRpcPlugin"
   },

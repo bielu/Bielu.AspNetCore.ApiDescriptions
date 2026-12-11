@@ -55,7 +55,13 @@ const title = computed(
   () => info.value?.title || props.documentName || 'OpenRPC document',
 )
 
-const description = computed(() => renderMarkdown(info.value?.description))
+// A non-string description (the document is not validated before it is shown) would make the Markdown renderer
+// throw during this component's own render, which onErrorCaptured cannot catch.
+const description = computed(() =>
+  typeof info.value?.description === 'string'
+    ? renderMarkdown(info.value.description)
+    : '',
+)
 
 const servers = computed(() =>
   (Array.isArray(props.document?.servers) ? props.document.servers : []).filter(

@@ -150,6 +150,13 @@ dotnet openrpc convert --file openrpc.json --output openrpc.yaml
 reordered by position, and a changed schema are breaking; new methods, new optional params and deprecation are not.
 Use it in CI against the document `dotnet getdocument` writes, to catch a breaking change before it ships.
 
+`diff` follows `$ref`s within each document, including references to references, but does not fetch other files or
+URLs. A method, param, result, error or schema behind a reference it cannot follow is not compared, and each such
+reference is reported as a warning on standard error naming the document, the path and the `$ref`. With
+`--fail-on-breaking` such a comparison is incomplete and the run fails (exit code 1), as it does for a breaking change;
+without the flag the warnings are printed and the run succeeds. Warnings and errors go to standard error, so
+`--format json` and `--format markdown` write only the report to standard output.
+
 `diff` and `convert` refuse a document with errors, since a document read with errors is only partly there:
 `diff` needs both documents to read cleanly, and `convert` also applies `validate`'s rules. Warnings do not stop
 either command.
