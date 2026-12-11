@@ -53,8 +53,25 @@ describe('search', () => {
     const entries = entriesOf(refs)
 
     // Assert
-    expect(entries.find((entry) => entry.id === 'v1/method/getUser')!.text).toBe('getuser\ngets a user by id.')
+    expect(entries.find((entry) => entry.id === 'v1/method-ref/0/getUser')!.text).toBe('getuser\ngets a user by id.')
     expect(entries.find((entry) => entry.id === 'v1/method/createUser')!.text).toBe('createuser\ncreates a user.\nusers')
+  })
+
+  it('searchEntries_MethodRefToAMethodNamedOtherwise_IsFoundByBothNames', () => {
+    // Arrange
+    const document = {
+      openrpc: '1.4.0',
+      methods: [{ $ref: '#/components/methods/Alias' }],
+      components: { methods: { Alias: { name: 'realMethod', params: [] } } },
+    } as unknown as OpenRpcDocument
+
+    // Act
+    const entries = entriesOf(document)
+
+    // Assert
+    expect(entries[0]!.text).toBe('alias\nrealmethod')
+    expect([...filterEntries(entries, 'realmethod')!.ids]).toEqual(['v1/method-ref/0/Alias'])
+    expect([...filterEntries(entries, 'alias')!.ids]).toEqual(['v1/method-ref/0/Alias', 'v1/components/methods/Alias'])
   })
 
   it('filterEntries_EmptyQuery_IsUndefined', () => {
@@ -112,7 +129,7 @@ describe('search', () => {
     await wrapper.get('.bo-filter-input').setValue('user')
 
     // Assert
-    expect(shown('v1/method/getUser')).toBe(true)
+    expect(shown('v1/method-ref/0/getUser')).toBe(true)
     expect(shown('v1/method/listUsers')).toBe(true)
     expect(shown('v1/method/notify')).toBe(false)
     expect(shown('v1/components/schemas/User')).toBe(true)

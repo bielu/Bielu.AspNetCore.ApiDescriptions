@@ -95,6 +95,18 @@ describe('componentGroups', () => {
     expect(groupTitle('other')).toBe('other')
   })
 
+  it('groupTitle_GroupNamedLikeAnObjectMember_IsTitledByItsKey', () => {
+    // Arrange
+    const document = { components: { constructor: { Thing: { a: 1 } }, toString: { Other: { b: 2 } } } }
+
+    // Act
+    const groups = componentGroups(document, 'd')
+
+    // Assert
+    expect(groups.map((group) => group.title)).toEqual(['constructor', 'toString'])
+    expect(groupTitle('hasOwnProperty')).toBe('hasOwnProperty')
+  })
+
   it('refAnchor_ComponentRefWithDocumentId_ReturnsTheAnchor', () => {
     // Act / Assert
     expect(refAnchor('#/components/schemas/User', 'v1')).toBe('v1/components/schemas/User')
@@ -153,7 +165,7 @@ describe('OpenRpcComponents', () => {
     ])
     const getUser = component(view, 'v1/components/methods/getUser')
     expect(words(getUser.text())).toContain('getUser listed as getUser')
-    expect(getUser.get('a.bo-ref-link').attributes('href')).toBe('#v1/method/getUser')
+    expect(getUser.get('a.bo-ref-link').attributes('href')).toBe('#v1/method-ref/0/getUser')
     expect(getUser.text()).toContain('Gets a user by id.')
 
     const userName = component(view, 'v1/components/contentDescriptors/UserName')
@@ -241,6 +253,36 @@ describe('OpenRpcComponents', () => {
     expect(thing.get('pre').text()).toContain('"a": 1')
     expect(thing.get('.bo-extensions').text()).toContain('x-note')
     expect(view.get('.bo-components > .bo-extensions').text()).toContain('x-owner')
+  })
+
+  it('OpenRpcComponents_PairingWithExternalValues_LinksToThem', async () => {
+    // Arrange
+    const document = {
+      openrpc: '1.4.0',
+      methods: [{ name: 'ping' }],
+      components: {
+        examplePairings: {
+          Remote: {
+            name: 'remote',
+            params: [
+              { name: 'input', externalValue: 'https://example.com/input.json' },
+              { name: 'inline', value: 2 },
+            ],
+            result: { name: 'output', externalValue: 'https://example.com/output.json' },
+          },
+        },
+      },
+    } as unknown as OpenRpcDocument
+
+    // Act
+    const view = await render(document)
+
+    // Assert
+    const [params, result] = component(view, 'v1/components/examplePairings/Remote').findAll('.bo-example-side')
+    expect(params!.findAll('a').map((link) => link.attributes('href'))).toEqual(['https://example.com/input.json'])
+    expect(params!.findAll('pre').map((pre) => pre.text())).toEqual(['2'])
+    expect(result!.get('a').attributes('href')).toBe('https://example.com/output.json')
+    expect(result!.find('pre').exists()).toBe(false)
   })
 
   it('OpenRpcComponents_EveryLink_LeadsToAnAnchorOnThePage', async () => {
@@ -395,5 +437,57 @@ describe('OpenRpcDocument navigation', () => {
     } finally {
       delete (globalThis.document.documentElement as unknown as Record<string, unknown>).scrollHeight
     }
+  })
+
+  it('OpenRpcDocument_ScrollToThePageEndWithoutAnObserverReport_SelectsTheLastSectionOnScreen', async () => {
+    // Arrange: the observer never reports, as when no section crosses the band's edge on the way down.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const eventBus = { emit: vi.fn() }
+    await render(calculator, eventBus)
+    vi.stubGlobal('scrollY', 1000)
+    vi.stubGlobal('innerHeight', 800)
+    Object.defineProperty(globalThis.document.documentElement, 'scrollHeight', { value: 1800, configurable: true })
+    const place = (id: string, top: number, height: number) =>
+      (byId(id)!.getBoundingClientRect = () => ({ top, bottom: top + height, height }) as DOMRect)
+    place('v1/method/calc.version', 100, 300)
+    place('v1/components/schemas/Statistics', 540, 200)
+
+    try {
+      // Act
+      window.dispatchEvent(new Event('scroll'))
+
+      // Assert
+      await vi.waitFor(() =>
+        expect(eventBus.emit).toHaveBeenLastCalledWith('intersecting:nav-item', { id: 'v1/components/schemas/Statistics' }),
+      )
+    } finally {
+      delete (globalThis.document.documentElement as unknown as Record<string, unknown>).scrollHeight
+    }
+  })
+
+  it('OpenRpcDocument_ScrollAwayFromThePageEnd_LeavesSelectionToTheObserver', async () => {
+    // Arrange
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const eventBus = { emit: vi.fn() }
+    await render(calculator, eventBus)
+
+    // Act
+    window.dispatchEvent(new Event('scroll'))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    // Assert
+    expect(eventBus.emit).not.toHaveBeenCalled()
   })
 })
