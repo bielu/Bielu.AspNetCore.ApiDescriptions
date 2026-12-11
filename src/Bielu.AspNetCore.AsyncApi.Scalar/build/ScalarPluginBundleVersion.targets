@@ -8,9 +8,11 @@
       constant always matches the npm version published from the same commit - no hand-maintained
       version pin. The importing project must set $(ScalarPluginPackageJsonPath).
 
-      Note: beta npm publishes get their prerelease suffix appended in CI at publish time (the
-      committed package.json keeps the upcoming stable version), so a beta NuGet pins the upcoming
-      stable bundle URL, which resolves once that stable version is published.
+      Betas: CI stamps each beta npm package's prerelease version into its package.json at publish
+      time, and the NuGet build unpacks that package.json together with the bundle (the `npm-bundles`
+      input of the bielu.GithubActions.Templates build workflows). So a beta NuGet pins the beta npm
+      version published earlier in the same run, never the committed version, which for a package
+      that has not shipped yet is an unpublished or placeholder release.
     -->
 
     <Target Name="GenerateScalarPluginBundleVersion" BeforeTargets="BeforeCompile;CoreCompile">
@@ -52,6 +54,88 @@
         <ItemGroup>
             <Compile Include="$(_ScalarPluginVersionFile)" Exclude="@(Compile)" />
             <FileWrites Include="$(_ScalarPluginVersionFile)" />
+        </ItemGroup>
+    </Target>
+
+    <!--
+      PublicAPI.Shipped.txt / PublicAPI.Unshipped.txt record the DefaultPluginUrl constant and the
+      pluginUrl default with the npm version committed in package.json; scripts/sync-scalar-public-api.mjs
+      rewrites them when `npm run version` bumps it. A CI build that reads a stamped version instead (a
+      beta's or a pull request's prerelease, unpacked with the npm bundle) would fail RS0016/RS0017 on
+      those entries alone. So the analyzer gets the Unshipped file that sync script would write for the
+      version being built: Unshipped entries carry it, and each Shipped entry pinning another version is
+      marked *REMOVED* with its updated form added. When that equals the committed file, as in local
+      builds and stable releases, the committed file stays in place, so the IDE's public API code fixes
+      still edit it.
+    -->
+    <UsingTask TaskName="SyncScalarPluginPublicApi"
+               TaskFactory="RoslynCodeTaskFactory"
+               AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup>
+            <ShippedPath ParameterType="System.String" Required="true" />
+            <UnshippedPath ParameterType="System.String" Required="true" />
+            <PackageName ParameterType="System.String" Required="true" />
+            <Version ParameterType="System.String" Required="true" />
+            <OutputPath ParameterType="System.String" Required="true" />
+            <Synced ParameterType="System.Boolean" Output="true" />
+        </ParameterGroup>
+        <Task>
+            <Using Namespace="System.Text.RegularExpressions" />
+            <Code Type="Fragment" Language="cs"><![CDATA[
+                // Mirrors scripts/sync-scalar-public-api.mjs for this one package and version.
+                var url = new Regex(@"(https://cdn\.jsdelivr\.net/npm/" + Regex.Escape(PackageName) + @"@)[^/""]+(/dist/scalar-plugin\.mjs)");
+                Func<string, string> update = entry => url.Replace(entry, m => m.Groups[1].Value + Version + m.Groups[2].Value);
+
+                var pending = File.ReadAllText(UnshippedPath);
+                var eol = pending.Contains("\r\n") ? "\r\n" : "\n";
+                var committed = pending.TrimEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
+                var entries = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                Action<string> add = entry => { if (seen.Add(entry)) entries.Add(entry); };
+
+                foreach (var entry in committed)
+                    add(entry.StartsWith("*REMOVED*", StringComparison.Ordinal) ? entry : update(entry));
+                foreach (var entry in File.ReadAllLines(ShippedPath))
+                {
+                    var updated = update(entry);
+                    if (updated != entry) { add("*REMOVED*" + entry); add(updated); }
+                }
+
+                Synced = !entries.SequenceEqual(committed, StringComparer.Ordinal);
+                if (Synced)
+                {
+                    var output = string.Join(eol, entries) + eol;
+                    Directory.CreateDirectory(Path.GetDirectoryName(OutputPath));
+                    // Rewriting an unchanged copy would defeat incremental compilation.
+                    if (!File.Exists(OutputPath) || File.ReadAllText(OutputPath) != output)
+                        File.WriteAllText(OutputPath, output);
+                }
+            ]]></Code>
+        </Task>
+    </UsingTask>
+
+    <Target Name="AlignScalarPluginPublicApi"
+            AfterTargets="GenerateScalarPluginBundleVersion"
+            BeforeTargets="CoreCompile"
+            Condition="Exists('$(MSBuildProjectDirectory)/PublicAPI.Shipped.txt') And Exists('$(MSBuildProjectDirectory)/PublicAPI.Unshipped.txt')">
+        <PropertyGroup>
+            <_ScalarPluginNpmName>$([System.Text.RegularExpressions.Regex]::Match($(_ScalarPluginPackageJsonContent), '"name"\s*:\s*"([^"]+)"').Result('$1'))</_ScalarPluginNpmName>
+            <!-- The analyzer finds the file by name, so the copy keeps it. -->
+            <_ScalarPublicApiUnshippedCopy>$(IntermediateOutputPath)ScalarPluginPublicApi/PublicAPI.Unshipped.txt</_ScalarPublicApiUnshippedCopy>
+        </PropertyGroup>
+
+        <SyncScalarPluginPublicApi ShippedPath="$(MSBuildProjectDirectory)/PublicAPI.Shipped.txt"
+                                   UnshippedPath="$(MSBuildProjectDirectory)/PublicAPI.Unshipped.txt"
+                                   PackageName="$(_ScalarPluginNpmName)"
+                                   Version="$(_ScalarPluginNpmVersion)"
+                                   OutputPath="$(_ScalarPublicApiUnshippedCopy)">
+            <Output TaskParameter="Synced" PropertyName="_ScalarPublicApiSynced" />
+        </SyncScalarPluginPublicApi>
+
+        <ItemGroup Condition="'$(_ScalarPublicApiSynced)' == 'true'">
+            <AdditionalFiles Remove="@(AdditionalFiles)" Condition="'%(Filename)%(Extension)' == 'PublicAPI.Unshipped.txt'" />
+            <AdditionalFiles Include="$(_ScalarPublicApiUnshippedCopy)" />
+            <FileWrites Include="$(_ScalarPublicApiUnshippedCopy)" />
         </ItemGroup>
     </Target>
 
