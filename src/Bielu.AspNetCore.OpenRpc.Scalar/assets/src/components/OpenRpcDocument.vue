@@ -10,12 +10,15 @@ import {
   watch,
 } from 'vue'
 
+import { documentIdFrom } from '../helpers/format'
 import { componentsSectionId, toMethodSections } from '../helpers/navigation'
+import { methodEntries } from '../helpers/resolve'
 import type {
   OpenRpcDocument,
   PluginEventBus,
   PluginNavigationEntry,
 } from '../types'
+import OpenRpcMethod from './OpenRpcMethod.vue'
 
 /**
  * The content of an OpenRPC document in Scalar. Scalar renders it in place of its own introduction and content
@@ -69,6 +72,11 @@ const servers = computed(() =>
 const methods = computed(() =>
   toMethodSections(props.document, props.navigation ?? []),
 )
+
+/** The raw `methods` entries, lined up with `methods` by position. */
+const entries = computed(() => methodEntries(props.document))
+
+const documentId = computed(() => documentIdFrom(props.navigation ?? []))
 
 const componentsId = computed(() => componentsSectionId(props.navigation ?? []))
 
@@ -181,24 +189,16 @@ onBeforeUnmount(() => observer?.disconnect())
     </p>
 
     <section
-      v-for="section in methods"
+      v-for="(section, index) in methods"
       :id="section.id"
       :key="section.id"
       class="bo-section bo-method"
       :data-nav-id="section.id">
-      <h2 class="bo-section-title">
-        <code>{{ section.method.name }}</code>
-      </h2>
-      <p
-        v-if="section.method.summary"
-        class="bo-muted">
-        {{ section.method.summary }}
-      </p>
-      <p
-        v-if="section.method.ref"
-        class="bo-muted">
-        Defined at <code>{{ section.method.ref }}</code>
-      </p>
+      <OpenRpcMethod
+        :document="document"
+        :document-id="documentId"
+        :entry="entries[index]"
+        :fallback-name="section.method.name" />
     </section>
 
     <section
