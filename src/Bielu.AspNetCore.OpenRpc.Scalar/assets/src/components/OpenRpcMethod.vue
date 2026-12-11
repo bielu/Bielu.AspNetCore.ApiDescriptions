@@ -13,6 +13,7 @@ import OpenRpcMethodDescriptor from './OpenRpcMethodDescriptor.vue'
 import OpenRpcMethodExample from './OpenRpcMethodExample.vue'
 import OpenRpcMethodExtensions from './OpenRpcMethodExtensions.vue'
 import OpenRpcRef from './OpenRpcRef.vue'
+import OpenRpcTryIt from './console/OpenRpcTryIt.vue'
 
 /**
  * One method of an OpenRPC document: name, summary, description, deprecation, tags, how it takes its params,
@@ -269,6 +270,10 @@ const description = computed(() => renderMarkdown(method.value?.description))
       </template>
 
       <OpenRpcMethodExtensions :of="method.source" />
+
+      <OpenRpcTryIt
+        :document="document"
+        :method="method" />
     </template>
   </div>
 </template>
