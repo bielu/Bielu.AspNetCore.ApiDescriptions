@@ -3,6 +3,7 @@ import {
   componentOf,
   describeUnresolved,
   isReference,
+  MAX_CHAIN,
   methodEntries,
   resolveList,
   resolveMethod,
@@ -53,6 +54,21 @@ describe('resolveRef', () => {
 
     // Act / Assert
     expect(resolveRef(document, '#/components/schemas/A')).toMatchObject({ ok: false, reason: 'cycle' })
+  })
+
+  it('resolveRef_LongChainWithoutACycle_IsUnresolvedAsLimitNotCycle', () => {
+    // Arrange: S0 → S1 → … → S<length - 1>, the last one a plain schema.
+    const chain = (length: number) => {
+      const schemas: Record<string, unknown> = { [`S${length - 1}`]: { type: 'string' } }
+      for (let index = 0; index < length - 1; index++) {
+        schemas[`S${index}`] = { $ref: `#/components/schemas/S${index + 1}` }
+      }
+      return { components: { schemas } }
+    }
+
+    // Act / Assert: a chain of MAX_CHAIN references is followed; one longer stops at the limit.
+    expect(resolveRef(chain(MAX_CHAIN), '#/components/schemas/S0')).toMatchObject({ ok: true, value: { type: 'string' } })
+    expect(resolveRef(chain(MAX_CHAIN + 1), '#/components/schemas/S0')).toEqual({ ok: false, ref: '#/components/schemas/S0', reason: 'limit' })
   })
 
   it('resolveRef_ExternalRef_IsUnresolvedAsExternal', () => {
@@ -262,5 +278,7 @@ describe('componentOf, methodEntries, describeUnresolved', () => {
     expect(describeUnresolved('external')).toContain('outside this document')
     expect(describeUnresolved('cycle')).toContain('back to itself')
     expect(describeUnresolved('missing')).toContain('Nothing in the document')
+    expect(describeUnresolved('limit')).toContain(`more than ${MAX_CHAIN} references`)
+    expect(describeUnresolved('limit')).not.toContain('back to itself')
   })
 })

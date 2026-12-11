@@ -72,13 +72,20 @@ export type ExampleRequestParams = {
   unresolved: string[]
   /** Example params whose value is only at an `externalValue` URL, so the request leaves them out. */
   external: string[]
+  /**
+   * Example params the request leaves out because another one already fills the same method param, or already
+   * carries the same name (a by-name request can hold only one of them). Named by their name, or `#<position>`.
+   */
+  conflicts: string[]
 }
 
 /**
  * Pairs an Example Pairing's params with the method's params, in the method's order, for
- * {@link buildJsonRpcRequest}. An example param is matched by name when it has one that the method knows, and
- * otherwise by position. A method param without a matching example value is not given. Example params that
- * match no method param are appended in their own order, so nothing in the example is lost.
+ * {@link buildJsonRpcRequest}. Example params named after a method param take that param first; the others then
+ * take the method param at their own position, if it is still free. A method param without a matching example
+ * value is not given. Example params past the method's params are appended in their own order, so nothing in the
+ * example is lost; one that would fill a param already taken, or repeat a name, is reported in `conflicts` instead
+ * of being sent as an argument it is not.
  */
 export const exampleRequestParams = (
   methodParams: Resolution<OpenRpcContentDescriptor>[],
@@ -89,7 +96,9 @@ export const exampleRequestParams = (
   const extra: RequestParam[] = []
   const unresolved: string[] = []
   const external: string[] = []
+  const conflicts: string[] = []
 
+  const usable: { index: number; name?: string; value: unknown }[] = []
   exampleParams.forEach((example, index) => {
     if (!example.ok) {
       unresolved.push(example.ref)
@@ -100,18 +109,45 @@ export const exampleRequestParams = (
       external.push(name ?? externalValue)
       return
     }
-    const byName = name ? names.indexOf(name) : -1
-    const position = byName >= 0 ? byName : index
-    if (position >= 0 && position < values.length && values[position] === undefined) {
-      values[position] = { name: names[position] ?? name, value }
-    } else {
-      extra.push({ name, value })
-    }
+    usable.push({ index, name, value })
   })
+
+  const label = (example: { index: number; name?: string }) => example.name ?? `#${example.index + 1}`
+  const knows = (name: string | undefined): name is string => !!name && names.includes(name)
+
+  // Named after a method param: that param is theirs, whatever their position.
+  for (const example of usable.filter((example) => knows(example.name))) {
+    const slot = names.indexOf(example.name!)
+    if (values[slot] === undefined) {
+      values[slot] = { name: example.name, value: example.value }
+    } else {
+      conflicts.push(label(example))
+    }
+  }
+
+  // The rest by position: a free method param, or past the method's params an extra argument.
+  const extraNames = new Set<string>()
+  for (const example of usable.filter((example) => !knows(example.name))) {
+    if (example.index < values.length) {
+      if (values[example.index] === undefined) {
+        values[example.index] = { name: names[example.index] ?? example.name, value: example.value }
+      } else {
+        conflicts.push(label(example))
+      }
+    } else if (example.name && (extraNames.has(example.name) || values.some((value) => value?.name === example.name))) {
+      conflicts.push(label(example))
+    } else {
+      if (example.name) {
+        extraNames.add(example.name)
+      }
+      extra.push({ name: example.name, value: example.value })
+    }
+  }
 
   return {
     params: [...values.map((value, index) => value ?? { name: names[index] }), ...extra],
     unresolved,
     external,
+    conflicts,
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { combinatorLabel, describeSchema, hasBody } from '../src/helpers/schema'
+import { combinatorLabel, describeSchema, hasBody, MAX_NODES, showsTarget, type SchemaNode } from '../src/helpers/schema'
 import { componentAnchor, documentIdFrom, extensionsOf, formatInline, formatJson, paramStructureText } from '../src/helpers/format'
 import calculator from './fixtures/calculator.openrpc.json'
 import refs from './fixtures/refs.openrpc.json'
@@ -183,6 +183,106 @@ describe('describeSchema', () => {
 
     // Assert
     expect(depth).toBe(9)
+  })
+
+  it('describeSchema_NullableArray_KeepsItsItems', () => {
+    // Act
+    const strings = describeSchema(undefined, { type: ['array', 'null'], items: { type: 'string' } })
+    const objects = describeSchema(undefined, { type: ['null', 'array'], items: { type: 'object', properties: { a: { type: 'number' } } } })
+    const nullableItems = describeSchema(undefined, { type: 'array', items: { type: ['string', 'null'] } })
+
+    // Assert
+    expect(strings.type).toBe('string[] | null')
+    expect(strings.items).toBeUndefined()
+    expect(objects.type).toBe('null | array')
+    expect(objects.items?.properties[0]?.name).toBe('a')
+    expect(nullableItems.type).toBe('(string | null)[]')
+    const notAnArray = describeSchema(undefined, { type: 'string', items: { type: 'number' } })
+    expect(notAnArray.type).toBe('string')
+    expect(notAnArray.items).toBeUndefined()
+  })
+
+  it('describeSchema_AnnotatedItems_AreKeptRatherThanShortened', () => {
+    // Act
+    const node = describeSchema(undefined, { type: 'array', items: { type: 'string', title: 'Label', deprecated: true } })
+
+    // Assert
+    expect(node.type).toBe('array')
+    expect(node.items).toMatchObject({ type: 'string', title: 'Label', deprecated: true })
+  })
+
+  it('describeSchema_RefPastTheDepthLimit_KeepsItsReferenceAndMarker', () => {
+    // Arrange: nine nested objects, the last property a reference.
+    const document = { components: { schemas: { Leaf: { type: 'object', properties: { x: { type: 'string' } } } } } }
+    const nest = (leaf: unknown) => {
+      let schema = leaf
+      for (let index = 0; index < 9; index++) {
+        schema = { type: 'object', properties: { next: schema } }
+      }
+      return schema
+    }
+    const leafOf = (node: SchemaNode) => {
+      while (node.properties[0]) {
+        node = node.properties[0].node
+      }
+      return node
+    }
+
+    // Act
+    const external = leafOf(describeSchema(document, nest({ $ref: 'https://example.com/leaf.json' })))
+    const internal = leafOf(describeSchema(document, nest({ $ref: '#/components/schemas/Leaf' }), 'v1'))
+
+    // Assert
+    expect(external.reference).toMatchObject({ ref: 'https://example.com/leaf.json', unresolved: 'external' })
+    expect(internal.reference).toMatchObject({ name: 'Leaf', anchor: 'v1/components/schemas/Leaf' })
+    expect(internal.target).toBeUndefined()
+  })
+
+  it('describeSchema_HugeTreeFromASmallDocument_StopsAtTheNodeBudget', () => {
+    // Arrange: S0, S1 and S2 have 50 properties each referencing the next schema; S3 has 50 strings. Described in
+    // full, a reference to S0 would be millions of nodes.
+    const properties = (value: unknown) => Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`p${index}`, value]))
+    const schemas: Record<string, unknown> = { S3: { type: 'object', properties: properties({ type: 'string' }) } }
+    for (const index of [2, 1, 0]) {
+      schemas[`S${index}`] = { type: 'object', properties: properties({ $ref: `#/components/schemas/S${index + 1}` }) }
+    }
+    const nodes: SchemaNode[] = []
+    const collect = (node: SchemaNode) => {
+      nodes.push(node)
+      node.properties.forEach((property) => collect(property.node))
+      if (node.target) collect(node.target)
+      if (node.items) collect(node.items)
+      node.combinators.forEach((combinator) => combinator.options.forEach(collect))
+    }
+
+    // Act
+    collect(describeSchema({ components: { schemas } }, { $ref: '#/components/schemas/S0' }))
+
+    // Assert
+    // Past the budget, each of the four objects still being described adds at most its remaining properties.
+    expect(nodes.length).toBeLessThanOrEqual(MAX_NODES + 4 * 50)
+    const truncated = nodes.filter((node) => node.truncated)
+    expect(truncated.length).toBeGreaterThan(0)
+    expect(truncated.every((node) => !node.target && node.properties.length === 0)).toBe(true)
+  })
+
+  it('showsTarget_ReferencedPrimitive_UnfoldsOnlyWhenItSaysMore', () => {
+    // Arrange
+    const document = {
+      components: {
+        schemas: {
+          Limit: { type: 'integer', minimum: 1, maximum: 10, description: 'Limit' },
+          Name: { type: 'string' },
+          Old: { type: 'string', deprecated: true },
+        },
+      },
+    }
+    const targetOf = (name: string) => describeSchema(document, { $ref: `#/components/schemas/${name}` }).target!
+
+    // Act / Assert
+    expect(showsTarget(targetOf('Limit'))).toBe(true)
+    expect(showsTarget(targetOf('Old'))).toBe(true)
+    expect(showsTarget(targetOf('Name'))).toBe(false)
   })
 
   it('combinatorLabel_EachKeyword_ReadsAsWords', () => {
