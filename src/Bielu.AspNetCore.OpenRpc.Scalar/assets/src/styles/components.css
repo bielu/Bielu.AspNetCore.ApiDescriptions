@@ -1,0 +1,38 @@
+/* The components page, and the filter box at the top of the document. */
+.bielu-openrpc .bo-filter {
+  @apply flex flex-wrap items-center gap-y-1.5 gap-x-3 mt-5;
+}
+.bielu-openrpc .bo-filter-input {
+  @apply py-1.5 px-2.5 border border-border rounded bg-b-1 text-c-1;
+  flex: 1 1 240px;
+  max-width: 420px;
+  font: inherit;
+  font-size: var(--scalar-small, 13px);
+}
+.bielu-openrpc .bo-filter-input:focus-visible {
+  @apply outline-2 outline-c-accent;
+  outline-offset: 1px;
+}
+.bielu-openrpc .bo-component-count {
+  @apply font-normal;
+  font-size: var(--scalar-small, 13px);
+}
+.bielu-openrpc .bo-component-list,
+.bielu-openrpc .bo-component-examples {
+  @apply m-0 p-0;
+  list-style: none;
+}
+.bielu-openrpc .bo-component {
+  @apply py-3 border-b border-b-border;
+  scroll-margin-top: 1rem;
+}
+.bielu-openrpc .bo-component:last-child {
+  border-bottom: none;
+}
+.bielu-openrpc .bo-component-title {
+  @apply mt-0 mb-1;
+  font-size: var(--scalar-font-size-3, 16px);
+}
+.bielu-openrpc .bo-component-examples > li {
+  @apply py-1;
+}

@@ -1,5 +1,5 @@
 import { componentsSectionId } from './navigation'
-import type { ParamStructure } from './resolve'
+import { componentOf, type ParamStructure } from './resolve'
 import type { PluginNavigationEntry } from '../types'
 
 /**
@@ -8,6 +8,15 @@ import type { PluginNavigationEntry } from '../types'
  */
 export const componentAnchor = (documentId: string, group: string, name: string): string =>
   `${documentId}/components/${group}/${name}`
+
+/**
+ * The anchor a reference links to: its component's section, when it is an internal reference straight into a
+ * component map and the document id is known; otherwise `undefined` (the reference shows as code).
+ */
+export const refAnchor = (ref: string | undefined, documentId: string | undefined): string | undefined => {
+  const component = ref ? componentOf(ref) : undefined
+  return component && documentId ? componentAnchor(documentId, component.group, component.name) : undefined
+}
 
 const COMPONENTS_SUFFIX = '/components'
 
