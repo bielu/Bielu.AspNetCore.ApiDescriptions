@@ -115,32 +115,38 @@ export const exampleRequestParams = (
   const label = (example: { index: number; name?: string }) => example.name ?? `#${example.index + 1}`
   const knows = (name: string | undefined): name is string => !!name && names.includes(name)
 
+  // The names the request already carries, whether in a method param's slot or as an extra argument: a by-name
+  // request can hold each only once.
+  const taken = new Set<string>()
+
   // Named after a method param: that param is theirs, whatever their position.
   for (const example of usable.filter((example) => knows(example.name))) {
     const slot = names.indexOf(example.name!)
     if (values[slot] === undefined) {
       values[slot] = { name: example.name, value: example.value }
+      taken.add(example.name!)
     } else {
       conflicts.push(label(example))
     }
   }
 
-  // The rest by position: a free method param, or past the method's params an extra argument.
-  const extraNames = new Set<string>()
+  // The rest by position: a free method param, or past the method's params an extra argument. A method param whose
+  // own name is unknown (its reference could not be followed) carries the example param's name instead, so that
+  // name must still be free too.
   for (const example of usable.filter((example) => !knows(example.name))) {
-    if (example.index < values.length) {
-      if (values[example.index] === undefined) {
-        values[example.index] = { name: names[example.index] ?? example.name, value: example.value }
-      } else {
-        conflicts.push(label(example))
-      }
-    } else if (example.name && (extraNames.has(example.name) || values.some((value) => value?.name === example.name))) {
+    const inSlot = example.index < values.length
+    const name = inSlot ? (names[example.index] ?? example.name) : example.name
+    if ((inSlot && values[example.index] !== undefined) || (name !== undefined && taken.has(name))) {
       conflicts.push(label(example))
+      continue
+    }
+    if (name !== undefined) {
+      taken.add(name)
+    }
+    if (inSlot) {
+      values[example.index] = { name, value: example.value }
     } else {
-      if (example.name) {
-        extraNames.add(example.name)
-      }
-      extra.push({ name: example.name, value: example.value })
+      extra.push({ name, value: example.value })
     }
   }
 
