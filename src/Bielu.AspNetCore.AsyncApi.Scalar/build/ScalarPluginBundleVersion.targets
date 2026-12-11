@@ -8,9 +8,11 @@
       constant always matches the npm version published from the same commit - no hand-maintained
       version pin. The importing project must set $(ScalarPluginPackageJsonPath).
 
-      Note: beta npm publishes get their prerelease suffix appended in CI at publish time (the
-      committed package.json keeps the upcoming stable version), so a beta NuGet pins the upcoming
-      stable bundle URL, which resolves once that stable version is published.
+      Betas: CI stamps each beta npm package's prerelease version into its package.json at publish
+      time, and the NuGet build unpacks that package.json together with the bundle (the `npm-bundles`
+      input of the bielu.GithubActions.Templates build workflows). So a beta NuGet pins the beta npm
+      version published earlier in the same run, never the committed version, which for a package
+      that has not shipped yet is an unpublished or placeholder release.
     -->
 
     <Target Name="GenerateScalarPluginBundleVersion" BeforeTargets="BeforeCompile;CoreCompile">

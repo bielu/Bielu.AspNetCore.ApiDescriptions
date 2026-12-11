@@ -27,7 +27,8 @@ permissions:
 # Every path (PR, stable, beta, manual release) runs the same three stages:
 #   1. the npm packages, one matrix entry each, in parallel: built on a PR, built and published otherwise;
 #   2. the NuGet build, once all of them succeeded, embedding the bundles they packed (`npm-bundles`)
-#      instead of building them again inside `dotnet build`;
+#      instead of building them again inside `dotnet build`, and reading each package's version from
+#      the packed package.json, so a beta's .Aspire CDN URL pins the beta npm version, not the committed one;
 #   3. the NuGet push (publishNuget*), after that build.
 # So a NuGet package never reaches nuget.org before the npm version its .Aspire CDN URL pins, and it
 # embeds the exact bytes npm published. Adding a package is one matrix line per path plus one
