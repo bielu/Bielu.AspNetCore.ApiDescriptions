@@ -248,6 +248,58 @@ describe('JsonRpcSocket', () => {
     expect(sockets).toHaveLength(1)
   })
 
+  it('connect_WhileConnecting_SharesTheAttempt', async () => {
+    // Arrange
+    const { sockets, createSocket } = fakeSockets()
+    const socket = new JsonRpcSocket('ws://x', { createSocket })
+
+    // Act
+    const first = socket.connect()
+    const second = socket.connect()
+    sockets[0]!.open()
+
+    // Assert
+    await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+    expect(sockets).toHaveLength(1)
+    expect(socket.state).toBe('open')
+  })
+
+  it('connect_SharedAttemptClosedBeforeOpen_RejectsEveryCallerAndReconnectsAfresh', async () => {
+    // Arrange
+    const { sockets, createSocket } = fakeSockets()
+    const socket = new JsonRpcSocket('ws://x', { createSocket })
+    const first = socket.connect()
+    const second = socket.connect()
+
+    // Act
+    sockets[0]!.drop(1006, 'refused')
+
+    // Assert
+    await expect(first).rejects.toThrow('Could not connect to ws://x (refused).')
+    await expect(second).rejects.toThrow('Could not connect to ws://x (refused).')
+    const again = socket.connect()
+    expect(sockets).toHaveLength(2)
+    sockets[1]!.open()
+    await expect(again).resolves.toBeUndefined()
+  })
+
+  it('connect_AfterCloseWhileConnecting_OpensANewSocket', async () => {
+    // Arrange
+    const { sockets, createSocket } = fakeSockets()
+    const socket = new JsonRpcSocket('ws://x', { createSocket })
+    const first = socket.connect()
+    socket.close()
+    await expect(first).rejects.toThrow(/closed before it opened/)
+
+    // Act
+    const again = socket.connect()
+    sockets[1]!.open()
+
+    // Assert
+    await expect(again).resolves.toBeUndefined()
+    expect(sockets).toHaveLength(2)
+  })
+
   it('connect_ClosedBeforeOpen_Rejects', async () => {
     // Arrange
     const { sockets, createSocket } = fakeSockets()
@@ -287,6 +339,20 @@ describe('JsonRpcSocket', () => {
     // Assert
     await expect(connecting).rejects.toThrow(/closed before it opened/)
     expect(sockets[0]!.closed).toBe(true)
+  })
+
+  it('call_OwnTimeout_OverridesTheSocketsDefault', async () => {
+    // Arrange
+    const { socket, clock } = await connected({ timeoutMs: 1000 })
+
+    // Act
+    const pending = socket.call(buildRequest('slow', [], 1), { timeoutMs: 50 })
+    clock.advance(50)
+    vi.advanceTimersByTime(50)
+
+    // Assert
+    await expect(pending).resolves.toEqual({ kind: 'failure', message: 'No response within 50 ms.', durationMs: 50 })
+    expect(socket.pendingCount).toBe(0)
   })
 
   it('call_CorrelatesResponsesById_InAnyOrder', async () => {

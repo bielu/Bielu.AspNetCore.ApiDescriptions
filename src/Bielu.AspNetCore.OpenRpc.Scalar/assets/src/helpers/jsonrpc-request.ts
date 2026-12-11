@@ -113,7 +113,9 @@ export const structureOf = (value: Record<string, unknown> | unknown[]): ParamSt
 
 /**
  * Converts the editor's params between the two shapes, by the method's param order. Values the other shape has
- * no place for are kept at the end: as `argN` names, or after the declared positions.
+ * no place for are kept at the end: as `argN` names, or after the declared positions. Every value keeps a key of
+ * its own: a position without a declared name, or whose name an earlier position already took, gets the first
+ * `argN` (from its own index up) that no param is named.
  */
 export const reshapeParams = (
   method: string,
@@ -125,7 +127,25 @@ export const reshapeParams = (
     return value
   }
   if (Array.isArray(value)) {
-    return Object.fromEntries(value.map((entry, index) => [names[index] ?? `arg${index}`, entry]))
+    const taken = new Set<string>()
+    const keyOf = (index: number): string => {
+      const declared = names[index]
+      if (declared !== undefined && !taken.has(declared)) {
+        return declared
+      }
+      let n = index
+      while (taken.has(`arg${n}`) || names.includes(`arg${n}`)) {
+        n++
+      }
+      return `arg${n}`
+    }
+    return Object.fromEntries(
+      value.map((entry, index) => {
+        const key = keyOf(index)
+        taken.add(key)
+        return [key, entry]
+      }),
+    )
   }
   const byName = new Map(Object.entries(value))
   const ordered: RequestParam[] = names.map((name) => (name !== undefined && byName.has(name) ? { name, value: byName.get(name) } : { name }))

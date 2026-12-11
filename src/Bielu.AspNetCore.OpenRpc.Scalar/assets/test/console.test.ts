@@ -263,6 +263,86 @@ describe('OpenRpcConsole', () => {
     expect(view.find('.bo-console-response').text()).toContain('HTTP 200')
   })
 
+  it('Console_UrlChangedWhileConnecting_SendsOnTheOriginalConnection', async () => {
+    // Arrange
+    const { sockets, createSocket } = fakeSockets()
+    const fetch = vi.fn<FetchLike>()
+    const view = await render({ method: add, createSocket, fetch })
+    await setParams(view, '{"a":1,"b":2}')
+
+    // Act
+    await view.find('.bo-console-send').trigger('click')
+    await view.find('.bo-console-url input').setValue('http://elsewhere/rpc')
+    sockets[0]!.open()
+    await flushPromises()
+    const request = sockets[0]!.requests[0]!
+    sockets[0]!.receive({ jsonrpc: '2.0', result: 3, id: request.id })
+    await flushPromises()
+
+    // Assert
+    expect(sockets[0]!.url).toBe('ws://localhost:5280/rpc')
+    expect(request).toMatchObject({ method: 'add', params: { a: 1, b: 2 } })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(view.find('.bo-console-response').attributes('data-kind')).toBe('result')
+  })
+
+  it('Console_OverWebSocket_UsesTheConsolesTimeout', async () => {
+    // Arrange
+    const { sockets, createSocket } = fakeSockets()
+    const view = await render({ method: add, createSocket, timeoutMs: 20 })
+
+    // Act
+    await view.find('.bo-console-send').trigger('click')
+    sockets[0]!.open()
+
+    // Assert
+    await vi.waitFor(() => expect(view.find('.bo-console-response').text()).toContain('No response within 20 ms.'))
+  })
+
+  it('Console_ChangedParamStructure_ResetsTheEditorShape', async () => {
+    // Arrange
+    const view = await render({ method: method({ ...addRaw, paramStructure: 'by-name' }) })
+    const before = JSON.parse(params(view))
+
+    // Act
+    await view.setProps({ method: method({ ...addRaw, paramStructure: 'by-position' }) })
+    await flushPromises()
+
+    // Assert
+    expect(before).toEqual({ a: 0, b: 0 })
+    expect(JSON.parse(params(view))).toEqual([0, 0])
+  })
+
+  it('Console_UrlChanged_ClearsTheConnectionCheck', async () => {
+    // Arrange
+    let answer: (() => void) | undefined
+    const fetch: FetchLike = (_url, init) =>
+      new Promise((resolve) => {
+        const request = JSON.parse(init.body)
+        answer = () =>
+          resolve({ ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', result: { methods: [] }, id: request.id }) })
+      })
+    const view = await render({ method: method({ ...addRaw, servers: [{ url: 'http://a/rpc' }] }), fetch })
+    await view.find('.bo-console-check').trigger('click')
+    answer!()
+    await flushPromises()
+    const checked = view.find('.bo-console-check-outcome').exists()
+
+    // Act: a new URL clears the result, and a check still running for the old one does not publish.
+    await view.find('.bo-console-url input').setValue('http://b/rpc')
+    const cleared = view.find('.bo-console-check-outcome').exists()
+    await view.find('.bo-console-url input').setValue('http://a/rpc')
+    await view.find('.bo-console-check').trigger('click')
+    await view.find('.bo-console-url input').setValue('http://c/rpc')
+    answer!()
+    await flushPromises()
+
+    // Assert
+    expect(checked).toBe(true)
+    expect(cleared).toBe(false)
+    expect(view.find('.bo-console-check-outcome').exists()).toBe(false)
+  })
+
   it('Console_EditedVariable_ChangesTheUrl', async () => {
     // Arrange
     const withVariables = method({

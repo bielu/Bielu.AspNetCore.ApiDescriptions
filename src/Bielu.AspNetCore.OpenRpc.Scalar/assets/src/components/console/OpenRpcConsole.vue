@@ -129,7 +129,18 @@ const reset = () => {
   }
   editorError.value = undefined
 }
-watch(() => props.method, reset, { immediate: true })
+// A document update keeps the console of a method that keeps its name, so a changed paramStructure resets the
+// editor's shape before the params are rewritten in it.
+watch(
+  () => props.method,
+  (method, previous) => {
+    if (method.paramStructure !== previous?.paramStructure) {
+      shape.value = defaultParamShape(method.paramStructure)
+    }
+    reset()
+  },
+  { immediate: true },
+)
 watch(exampleIndex, reset)
 
 const toggleShape = () => {
@@ -160,6 +171,11 @@ const log = reactive<ConsoleLogEntry[]>([])
 const outcome = shallowRef<CallOutcome>()
 const checkOutcome = shallowRef<string>()
 const busy = ref(false)
+
+// A connection check speaks for the URL it called; another URL has not been checked.
+watch(url, () => {
+  checkOutcome.value = undefined
+})
 
 const onSocketEvent = (event: SocketEvent) => {
   switch (event.kind) {
@@ -201,8 +217,7 @@ watch(
 )
 onBeforeUnmount(() => unsubscribe?.())
 
-const connect = async (): Promise<boolean> => {
-  const value = connection.value
+const connect = async (value = connection.value): Promise<boolean> => {
   if (!value) {
     return false
   }
@@ -221,24 +236,32 @@ const connect = async (): Promise<boolean> => {
 
 const disconnect = () => connection.value?.socket.close()
 
-/** Sends one message on the current transport, connecting the socket first when it is closed. */
+/**
+ * Sends one message on the current transport, connecting the socket first when it is closed. The URL and
+ * connection are taken when the call starts, so a URL edited while it connects cannot send it somewhere else.
+ */
 const send = async (request: JsonRpcRequest): Promise<CallOutcome> => {
   appendLog(log, 'out', JSON.stringify(request))
+  const target = url.value
+  const kind = transport.value
+  const shared = connection.value
   let result: CallOutcome
-  if (transport.value === 'http') {
-    result = await callOverHttp(url.value, request, {
+  if (kind === 'http') {
+    result = await callOverHttp(target, request, {
       fetch: props.fetch,
       timeoutMs: props.timeoutMs,
     })
-  } else if (transport.value === 'websocket' && connection.value) {
-    if (!isOpen.value && !(await connect())) {
+  } else if (kind === 'websocket' && shared) {
+    if (!(await connect(shared))) {
       result = {
         kind: 'failure',
-        message: `Could not connect to ${url.value}.`,
+        message: `Could not connect to ${target}.`,
         durationMs: 0,
       }
     } else {
-      result = await connection.value.socket.call(request)
+      result = await shared.socket.call(request, {
+        timeoutMs: props.timeoutMs,
+      })
     }
   } else {
     result = {
@@ -288,10 +311,14 @@ const sendRequest = async () => {
 /** Calls `rpc.discover`, which an OpenRPC server answers with its document, to show the server is reachable. */
 const checkConnection = async () => {
   busy.value = true
+  const checked = url.value
   try {
     const result = await send(
       buildJsonRpcRequest('rpc.discover', [], 'either', nextRequestId()),
     )
+    if (url.value !== checked) {
+      return
+    }
     if (result.kind === 'result') {
       const document = result.result as {
         info?: { title?: string; version?: string }
@@ -345,7 +372,7 @@ const clearLog = () => log.splice(0)
           class="bo-console-connect"
           size="sm"
           variant="outlined"
-          @click="connect"
+          @click="connect()"
           >Connect</ScalarButton
         >
         <ScalarButton

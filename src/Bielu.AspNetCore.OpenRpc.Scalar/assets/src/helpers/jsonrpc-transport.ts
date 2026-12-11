@@ -184,6 +184,7 @@ export class JsonRpcSocket {
   readonly #pending = new Map<string, Pending>()
   readonly #options: SocketOptions
   #abortConnect: ((error: Error) => void) | undefined
+  #connecting: Promise<void> | undefined
 
   constructor(url: string, options: SocketOptions = {}) {
     this.url = url
@@ -209,11 +210,30 @@ export class JsonRpcSocket {
     this.#options.onEvent?.({ kind: 'state', state, reason })
   }
 
-  /** Opens the socket, resolving once it is open; rejects when it closes or fails first. Reuses an open socket. */
+  /**
+   * Opens the socket, resolving once it is open; rejects when it closes or fails first. Reuses an open socket, and
+   * an attempt still opening: every caller waits on the one socket, so none is left waiting on a socket another
+   * call replaced. Once that attempt settles, the next call connects afresh.
+   */
   connect(): Promise<void> {
     if (this.#state === 'open') {
       return Promise.resolve()
     }
+    if (this.#connecting) {
+      return this.#connecting
+    }
+    const attempt = this.#open()
+    this.#connecting = attempt
+    const settled = () => {
+      if (this.#connecting === attempt) {
+        this.#connecting = undefined
+      }
+    }
+    attempt.then(settled, settled)
+    return attempt
+  }
+
+  #open(): Promise<void> {
     const createSocket = this.#options.createSocket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike)
     return new Promise<void>((resolve, reject) => {
       let socket: SocketLike
@@ -260,6 +280,7 @@ export class JsonRpcSocket {
     this.#failPending('The connection was closed before the response arrived.')
     this.#abortConnect?.(new Error(`The connection to ${this.url} was closed before it opened.`))
     this.#abortConnect = undefined
+    this.#connecting = undefined
     if (socket) {
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
       socket.close(1000, 'Closed by the console')
@@ -271,9 +292,10 @@ export class JsonRpcSocket {
 
   /**
    * Sends a request and waits for the response with its `id`; a notification (no `id`) resolves as soon as it is
-   * sent. Never rejects: a call that gets no answer resolves as a failure saying why.
+   * sent. Never rejects: a call that gets no answer resolves as a failure saying why. `timeoutMs` is this call's
+   * own deadline, since callers sharing the socket can each want their own; it falls back to the socket's.
    */
-  call(request: JsonRpcRequest): Promise<CallOutcome> {
+  call(request: JsonRpcRequest, options: { timeoutMs?: number } = {}): Promise<CallOutcome> {
     const started = this.#now()
     const socket = this.#socket
     if (!socket || this.#state !== 'open') {
@@ -295,7 +317,7 @@ export class JsonRpcSocket {
       return Promise.resolve({ kind: 'sent', durationMs: Math.round(this.#now() - started) })
     }
     const key = idKey(request.id)
-    const timeoutMs = this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    const timeoutMs = options.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     return new Promise<CallOutcome>((resolve) => {
       const timer = setTimeout(() => {
         this.#pending.delete(key)

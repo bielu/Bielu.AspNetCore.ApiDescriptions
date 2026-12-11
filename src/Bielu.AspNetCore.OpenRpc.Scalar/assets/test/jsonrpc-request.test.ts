@@ -181,6 +181,13 @@ describe('editor params', () => {
     expect(reshapeParams('m', [1, 2, 3], names, 'object')).toEqual({ a: 1, b: 2, arg2: 3 })
   })
 
+  it('reshapeParams_ArrayToObjectWithTakenFallbackNames_KeepsEveryValue', () => {
+    // Act / Assert
+    expect(reshapeParams('m', [10, 20], ['arg1'], 'object')).toEqual({ arg1: 10, arg2: 20 })
+    expect(reshapeParams('m', [1, 2, 3], ['a', 'a'], 'object')).toEqual({ a: 1, arg1: 2, arg2: 3 })
+    expect(reshapeParams('m', [1, 2], [undefined, 'arg0'], 'object')).toEqual({ arg1: 1, arg0: 2 })
+  })
+
   it('reshapeParams_ObjectToArray_OrdersByParamsAndKeepsExtras', () => {
     // Act / Assert
     expect(reshapeParams('m', { b: 2, x: 9 }, names, 'array')).toEqual([null, 2, 9])
