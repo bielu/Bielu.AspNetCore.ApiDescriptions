@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <IsAspireHost>false</IsAspireHost>
+        <RootNamespace>Bielu.AspNetCore.OpenRpc.Scalar.Aspire</RootNamespace>
+        <Description>Aspire hosting helper that shows OpenRPC documents in a Scalar.Aspire API Reference resource by pointing it at the @bielu/scalar-openrpc bundle.</Description>
+        <PackageTags>scalar;openrpc;json-rpc;aspire;api-reference</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Scalar.Aspire" />
+        <PackageReference Include="MessagePack" />
+    </ItemGroup>
+
+    <!-- Generates the ScalarPluginBundleVersion constant from the npm package's version, so
+         DefaultPluginUrl pins the @bielu/scalar-openrpc version released from this commit. -->
+    <PropertyGroup>
+        <ScalarPluginPackageJsonPath>$(MSBuildProjectDirectory)/../Bielu.AspNetCore.OpenRpc.Scalar/assets/package.json</ScalarPluginPackageJsonPath>
+    </PropertyGroup>
+    <Import Project="..\Bielu.AspNetCore.AsyncApi.Scalar\build\ScalarPluginBundleVersion.targets" />
+
+</Project>
