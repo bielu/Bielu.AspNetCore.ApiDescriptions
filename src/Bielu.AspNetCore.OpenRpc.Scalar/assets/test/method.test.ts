@@ -19,20 +19,30 @@ afterEach(() => {
   wrapper = undefined
 })
 
+/** The sidebar entries the last {@link render} showed, which give each method section its id. */
+let navigation: ReturnType<typeof traverseOpenRpcDocument> = []
+
 const render = async (document: OpenRpcDocument) => {
+  navigation = traverseOpenRpcDocument({ documentName: 'v1', documentId: 'v1', document: document as unknown as Record<string, unknown> })
   wrapper = mount(OpenRpcDocumentView, {
     attachTo: globalThis.document.body,
-    props: {
-      document,
-      documentName: 'v1',
-      navigation: traverseOpenRpcDocument({ documentName: 'v1', documentId: 'v1', document: document as unknown as Record<string, unknown> }),
-    },
+    props: { document, documentName: 'v1', navigation },
   })
   await flushPromises()
   return wrapper
 }
 
-const section = (view: VueWrapper, name: string) => view.get(`section[id="v1/method/${name}"]`)
+/**
+ * A method's section, found through its sidebar entry: an inline method's id is `v1/method/<name>`, a `$ref` method's
+ * also carries its position (`v1/method-ref/<index>/<name>`), so the test does not spell either out.
+ */
+const section = (view: VueWrapper, name: string) => {
+  const entry = navigation.find((candidate) => candidate.title === name)
+  if (!entry) {
+    throw new Error(`no sidebar entry is titled ${name}`)
+  }
+  return view.get(`section[id="${entry.id}"]`)
+}
 
 /** Text with runs of whitespace collapsed, as a reader sees it. */
 const words = (text: string) => text.replace(/\s+/g, ' ').trim()
