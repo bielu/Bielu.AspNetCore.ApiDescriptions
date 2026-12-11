@@ -21,6 +21,9 @@ app.MapOpenRpc(); // /openrpc/v1.json
 The [JsonRpcCalculator example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/JsonRpcCalculator)
 runs a StreamJsonRpc server on a WebSocket with its OpenRPC document, `rpc.discover` and an API catalog.
 
+To browse the document and call its methods from the browser, show it in the Scalar API Reference with
+`Bielu.AspNetCore.OpenRpc.Scalar`: see [OpenRPC in Scalar](scalar-openrpc.md).
+
 The packages underneath can also be used on their own, with no ASP.NET Core:
 
 | Package | Use |

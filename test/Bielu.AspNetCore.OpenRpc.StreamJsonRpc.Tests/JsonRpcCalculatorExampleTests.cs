@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Nodes;
+﻿using System.Net;
+using System.Text.Json.Nodes;
 using Bielu.OpenRpc.Readers;
 using Bielu.OpenRpc.Validation;
 using JsonRpcCalculator;
@@ -121,6 +122,24 @@ public sealed class JsonRpcCalculatorExampleTests : IClassFixture<WebApplication
 
         // Assert
         catalog.ShouldContain("/openrpc/v1.json");
+    }
+
+    [Fact]
+    public async Task Scalar_ListsTheOpenRpcDocumentAndLoadsThePlugin()
+    {
+        // Arrange
+        var client = _factory.CreateClient();
+
+        // Act
+        var html = await client.GetStringAsync("/scalar/");
+        var plugin = await client.GetAsync("/bielu/scalar/openrpc/plugin.js");
+
+        // Assert
+        html.ShouldContain("\"url\":\"openrpc/v1.json\"");
+        html.ShouldContain("Calculator");
+        html.ShouldContain("<script src=\"/bielu/scalar/openrpc/plugin.js\"></script>");
+        plugin.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await plugin.Content.ReadAsStringAsync()).ShouldContain("bielu-openrpc-document");
     }
 
     [Fact]

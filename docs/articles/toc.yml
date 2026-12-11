@@ -52,6 +52,8 @@
   href: likec4-scalar.md
 - name: OpenRPC
   href: openrpc.md
+- name: OpenRPC in Scalar
+  href: scalar-openrpc.md
 - name: xRegistry
   href: xregistry.md
 - name: MCP Server (experimental)

@@ -6,5 +6,7 @@
   href: scalar-likec4.md
 - name: Arazzo in Scalar (ASP.NET Core) →
   href: ../arazzo/scalar.md
+- name: OpenRPC in Scalar (ASP.NET Core) →
+  href: ../scalar-openrpc.md
 - name: Scalar consoles (ASP.NET Core) →
   href: ../scalar-consoles.md
