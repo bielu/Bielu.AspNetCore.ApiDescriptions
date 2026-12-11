@@ -85,8 +85,23 @@ describe('traverseOpenRpcDocument', () => {
     const entries = traverseOpenRpcDocument({ documentName: 'v1', documentId: 'doc', document })
 
     // Assert
-    expect(entries.map((entry) => entry.id)).toEqual(['doc/method/first', 'doc/method/shared/op', 'doc/method/last'])
+    expect(entries.map((entry) => entry.id)).toEqual(['doc/method/first', 'doc/method-ref/1/shared/op', 'doc/method/last'])
     expect(entries[1]!.title).toBe('shared/op')
+  })
+
+  it('gives a $ref method an id of its own when its title matches another method', () => {
+    // Arrange
+    const document = {
+      openrpc: '1.4.0',
+      methods: [{ name: 'common' }, { $ref: '#/x-methods/common' }, { $ref: '#/components/methods/common' }],
+    }
+
+    // Act
+    const entries = traverseOpenRpcDocument({ documentName: 'v1', documentId: 'doc', document })
+
+    // Assert
+    expect(entries.map((entry) => entry.title)).toEqual(['common', 'common', 'common'])
+    expect(new Set(entries.map((entry) => entry.id)).size).toBe(3)
   })
 
   it('skips entries that are neither a method nor a reference', () => {

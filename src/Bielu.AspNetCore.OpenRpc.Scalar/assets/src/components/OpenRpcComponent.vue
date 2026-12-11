@@ -19,8 +19,8 @@ import OpenRpcSchema from './OpenRpcSchema.vue'
 
 /**
  * One component on the components page, drawn as its group draws it: a schema as a schema, a content descriptor
- * as a param, an error by its code and message, an example by its value, an example pairing by its params and
- * result, a link by the method it calls, a tag by its name; anything else as JSON. A component that is itself a
+ * as a param, an error by its code and message, an example by its value (or a link to its `externalValue`), an
+ * example pairing by its params and result (each the same way), a link by the method it calls, a tag by its name; anything else as JSON. A component that is itself a
  * reference says what it refers to (a link), or shows the unresolved marker in its place.
  */
 const props = defineProps<{
@@ -226,7 +226,18 @@ const KNOWN = [
                   v-if="example.ref"
                   :anchor="refAnchor(example.ref, documentId)"
                   :reference="example.ref" />
+                <a
+                  v-if="
+                    example.value.value === undefined &&
+                    example.value.externalValue
+                  "
+                  :href="example.value.externalValue"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                  >{{ example.value.externalValue }}</a
+                >
                 <pre
+                  v-else
                   class="bo-code bo-code-inline"><code>{{ formatJson(example.value.value) }}</code></pre>
               </template>
             </li>
@@ -248,7 +259,18 @@ const KNOWN = [
               v-if="pairingResult.ref"
               :anchor="refAnchor(pairingResult.ref, documentId)"
               :reference="pairingResult.ref" />
+            <a
+              v-if="
+                pairingResult.value.value === undefined &&
+                pairingResult.value.externalValue
+              "
+              :href="pairingResult.value.externalValue"
+              rel="noopener noreferrer"
+              target="_blank"
+              >{{ pairingResult.value.externalValue }}</a
+            >
             <pre
+              v-else
               class="bo-code"><code>{{ formatJson(pairingResult.value.value) }}</code></pre>
           </template>
         </div>

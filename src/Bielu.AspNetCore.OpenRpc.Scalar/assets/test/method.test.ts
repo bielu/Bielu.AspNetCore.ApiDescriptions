@@ -19,20 +19,30 @@ afterEach(() => {
   wrapper = undefined
 })
 
+/** The sidebar entries the last {@link render} showed, which give each method section its id. */
+let navigation: ReturnType<typeof traverseOpenRpcDocument> = []
+
 const render = async (document: OpenRpcDocument) => {
+  navigation = traverseOpenRpcDocument({ documentName: 'v1', documentId: 'v1', document: document as unknown as Record<string, unknown> })
   wrapper = mount(OpenRpcDocumentView, {
     attachTo: globalThis.document.body,
-    props: {
-      document,
-      documentName: 'v1',
-      navigation: traverseOpenRpcDocument({ documentName: 'v1', documentId: 'v1', document: document as unknown as Record<string, unknown> }),
-    },
+    props: { document, documentName: 'v1', navigation },
   })
   await flushPromises()
   return wrapper
 }
 
-const section = (view: VueWrapper, name: string) => view.get(`section[id="v1/method/${name}"]`)
+/**
+ * A method's section, found through its sidebar entry: an inline method's id is `v1/method/<name>`, a `$ref` method's
+ * also carries its position (`v1/method-ref/<index>/<name>`), so the test does not spell either out.
+ */
+const section = (view: VueWrapper, name: string) => {
+  const entry = navigation.find((candidate) => candidate.title === name)
+  if (!entry) {
+    throw new Error(`no sidebar entry is titled ${name}`)
+  }
+  return view.get(`section[id="${entry.id}"]`)
+}
 
 /** Text with runs of whitespace collapsed, as a reader sees it. */
 const words = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -208,6 +218,39 @@ describe('OpenRpcMethod', () => {
     expect(words(method.get('.bo-error-heading').text())).toBe('-1 plain')
   })
 
+  it('OpenRpcMethod_PairingWithoutResultAndConflictingParams_ReadAsWritten', async () => {
+    // Arrange: a method with a result whose first pairing has none (a notification use, per the spec), and whose
+    // second gives `a` twice and an unnamed value for a's position.
+    const document = {
+      openrpc: '1.4.0',
+      methods: [
+        {
+          name: 'm',
+          params: [{ name: 'a', schema: { type: 'number' } }, { name: 'b', schema: { type: 'number' } }],
+          result: { name: 'r', schema: { type: 'number' } },
+          examples: [
+            { name: 'notify', params: [{ name: 'a', value: 1 }] },
+            {
+              name: 'conflicting',
+              params: [{ value: 10 }, { name: 'a', value: 20 }, { name: 'a', value: 30 }],
+              result: { value: 1 },
+            },
+          ],
+        },
+      ],
+    } as unknown as OpenRpcDocument
+
+    // Act
+    const view = await render(document)
+    const [notify, conflicting] = section(view, 'm').findAll('.bo-example')
+
+    // Assert
+    expect(JSON.parse(notify!.get('.bo-request pre').text())).toEqual({ jsonrpc: '2.0', method: 'm', params: { a: 1 } })
+    expect(notify!.find('.bo-request-conflicts').exists()).toBe(false)
+    expect(JSON.parse(conflicting!.get('.bo-request pre').text())).toEqual({ jsonrpc: '2.0', method: 'm', params: { a: 20 }, id: 1 })
+    expect(words(conflicting!.get('.bo-request-conflicts').text())).toContain('same name: a, #1')
+  })
+
   it('OpenRpcMethod_CopyButton_CopiesTheRequest', async () => {
     // Arrange
     vi.useFakeTimers()
@@ -278,6 +321,41 @@ describe('OpenRpcSchema and OpenRpcRef', () => {
     expect(wrapper.get('summary').text()).toBe('Show 1 property')
     expect(wrapper.get('.bo-schema-description').html()).toContain('<em>object</em>')
     expect(wrapper.get('.bo-schema-properties .bo-badge').text()).toBe('deprecated')
+  })
+
+  it('OpenRpcSchema_RefToAnnotatedPrimitive_UnfoldsItsDetails', async () => {
+    // Arrange
+    const document = {
+      components: { schemas: { Limit: { type: 'integer', minimum: 1, maximum: 10, description: 'At most *ten*.' }, Name: { type: 'string' } } },
+    }
+
+    // Act
+    wrapper = mount(OpenRpcSchema, {
+      props: {
+        node: describeSchema(document, {
+          type: 'object',
+          properties: { limit: { $ref: '#/components/schemas/Limit' }, name: { $ref: '#/components/schemas/Name' } },
+        }),
+      },
+    })
+
+    // Assert
+    const [limit, name] = wrapper.findAll('.bo-schema-properties > li')
+    expect(limit!.get('summary').text()).toBe('Show Limit')
+    expect(words(limit!.get('details .bo-schema-heading').text())).toBe('integer ≥ 1 ≤ 10')
+    expect(limit!.get('details .bo-schema-description').html()).toContain('<em>ten</em>')
+    expect(name!.find('details').exists()).toBe(false)
+    expect(words(name!.get('.bo-schema-heading').text())).toContain('name string')
+  })
+
+  it('OpenRpcSchema_TruncatedNode_SaysItIsNotDescribedFurther', async () => {
+    // Act
+    wrapper = mount(OpenRpcSchema, {
+      props: { node: { type: 'object', details: [], deprecated: false, properties: [], combinators: [], truncated: true } },
+    })
+
+    // Assert
+    expect(wrapper.get('.bo-schema-truncated').text()).toContain('too large to show in full')
   })
 
   it('OpenRpcRef_Link_ScrollsToTheAnchor', async () => {

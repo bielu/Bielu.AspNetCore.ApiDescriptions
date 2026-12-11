@@ -43,10 +43,22 @@ export type SchemaNode = {
   /** The items of an array whose items are worth a section of their own (an object, a reference, a choice). */
   items?: SchemaNode
   combinators: SchemaCombinator[]
+  /**
+   * Set when the schema has more inside it (properties, items, options, a reference's target) that is not
+   * described because the whole schema already took {@link MAX_NODES} nodes.
+   */
+  truncated?: boolean
 }
 
 /** Nesting deeper than this is described no further. */
 const MAX_DEPTH = 8
+
+/**
+ * How many nodes one schema is described with at most. References let a small document describe an enormous tree
+ * (50 properties each referencing a schema of 50 properties, a few levels deep, is millions of nodes), so the
+ * budget is shared by the whole schema, not counted per branch.
+ */
+export const MAX_NODES = 2000
 
 const COMBINATORS = ['oneOf', 'anyOf', 'allOf'] as const
 
@@ -59,8 +71,14 @@ const json = (value: unknown): string => {
   return text === undefined ? String(value) : text
 }
 
-const typeName = (type: unknown): string | undefined =>
-  Array.isArray(type) ? type.map(String).join(' | ') : typeof type === 'string' ? type : undefined
+/** A schema's `type`, which may be one name or a list of them. */
+const typesOf = (type: unknown): string[] | undefined =>
+  Array.isArray(type) ? type.map(String) : typeof type === 'string' ? [type] : undefined
+
+const typeName = (type: unknown): string | undefined => typesOf(type)?.join(' | ')
+
+/** `number[]`, or `(string | null)[]` for items that may be one of several types. */
+const arrayOf = (itemType: string): string => (itemType.includes(' | ') ? `(${itemType})[]` : `${itemType}[]`)
 
 const detailsOf = (schema: Schema): string[] => {
   const details: string[] = []
@@ -99,15 +117,47 @@ const detailsOf = (schema: Schema): string[] => {
   return details
 }
 
-/** Whether a node is a plain type with nothing to fold out, so an array of it reads as `number[]`. */
+/** Whether a node is a plain type with nothing to fold out or annotate, so an array of it reads as `number[]`. */
 const isPlain = (node: SchemaNode): boolean =>
-  !node.reference && !node.properties.length && !node.items && !node.combinators.length && !node.details.length && !node.description
+  !node.reference &&
+  !node.properties.length &&
+  !node.items &&
+  !node.combinators.length &&
+  !node.details.length &&
+  !node.description &&
+  !node.title &&
+  !node.deprecated &&
+  !node.truncated
 
-const describe = (document: unknown, value: unknown, documentId: string | undefined, path: Set<string>, depth: number): SchemaNode => {
+/** What one {@link describeSchema} call shares across the whole schema. */
+type Walk = { document: unknown; documentId: string | undefined; nodesLeft: number }
+
+/** Whether a schema has properties, items or options to describe. */
+const hasInside = (schema: Schema): boolean =>
+  isSchema(schema.properties) || schema.items !== undefined || COMBINATORS.some((keyword) => Array.isArray(schema[keyword]))
+
+/**
+ * Whether a node that has more inside it may be described further: not past {@link MAX_DEPTH}, and not once the
+ * schema has used up its {@link MAX_NODES}, in which case the node is marked `truncated`.
+ */
+const within = (walk: Walk, node: SchemaNode, depth: number): boolean => {
+  if (depth > MAX_DEPTH) {
+    return false
+  }
+  if (walk.nodesLeft <= 0) {
+    node.truncated = true
+    return false
+  }
+  return true
+}
+
+const describe = (walk: Walk, value: unknown, path: Set<string>, depth: number): SchemaNode => {
+  walk.nodesLeft--
   // `true`/`false` are valid schemas: anything, nothing.
   if (typeof value === 'boolean') {
     return { type: value ? 'any' : 'never', details: [], deprecated: false, properties: [], combinators: [] }
   }
+  const { document, documentId } = walk
   const schema = isSchema(value) ? value : {}
   const node: SchemaNode = {
     type: typeName(schema.type),
@@ -118,11 +168,10 @@ const describe = (document: unknown, value: unknown, documentId: string | undefi
     properties: [],
     combinators: [],
   }
-  if (depth > MAX_DEPTH) {
-    return node
-  }
 
   if (isReference(schema)) {
+    // The reference is recorded even where nothing more is described, so it never loses its link or its
+    // "Unresolved reference" marker; only following it is subject to the limits.
     const ref = schema.$ref
     const component = componentOf(ref)
     const resolution = resolveRef(document, ref)
@@ -132,9 +181,13 @@ const describe = (document: unknown, value: unknown, documentId: string | undefi
       anchor: component?.group === 'schemas' && documentId && resolution.ok ? componentAnchor(documentId, 'schemas', component.name) : undefined,
       unresolved: resolution.ok ? undefined : resolution.reason,
     }
-    if (resolution.ok && !path.has(ref)) {
-      node.target = describe(document, resolution.value, documentId, new Set(path).add(ref), depth + 1)
+    if (resolution.ok && !path.has(ref) && within(walk, node, depth)) {
+      node.target = describe(walk, resolution.value, new Set(path).add(ref), depth + 1)
     }
+    return node
+  }
+
+  if (!hasInside(schema) || !within(walk, node, depth)) {
     return node
   }
 
@@ -144,14 +197,17 @@ const describe = (document: unknown, value: unknown, documentId: string | undefi
     node.properties = Object.entries(schema.properties).map(([name, property]) => ({
       name,
       required: required.has(name),
-      node: describe(document, property, documentId, path, depth + 1),
+      node: describe(walk, property, path, depth + 1),
     }))
   }
 
-  if (schema.items !== undefined && (node.type === 'array' || node.type === undefined)) {
-    const items = describe(document, schema.items, documentId, path, depth + 1)
-    node.type = isPlain(items) && items.type ? `${items.type}[]` : 'array'
-    if (!isPlain(items) || !items.type) {
+  // A schema whose `type` lists `array` among others (`['array', 'null']`) has items as much as a plain array.
+  const types = typesOf(schema.type)
+  if (schema.items !== undefined && (types ? types.includes('array') : node.type === undefined)) {
+    const items = describe(walk, schema.items, path, depth + 1)
+    const shorthand = isPlain(items) && items.type ? arrayOf(items.type) : undefined
+    node.type = types ? types.map((type) => (type === 'array' ? (shorthand ?? 'array') : type)).join(' | ') : (shorthand ?? 'array')
+    if (!shorthand) {
       node.items = items
     }
   }
@@ -160,7 +216,7 @@ const describe = (document: unknown, value: unknown, documentId: string | undefi
     if (Array.isArray(schema[keyword])) {
       node.combinators.push({
         keyword,
-        options: (schema[keyword] as unknown[]).map((option) => describe(document, option, documentId, path, depth + 1)),
+        options: (schema[keyword] as unknown[]).map((option) => describe(walk, option, path, depth + 1)),
       })
     }
   }
@@ -172,17 +228,26 @@ const describe = (document: unknown, value: unknown, documentId: string | undefi
  * `oneOf`/`anyOf`/`allOf` options and references. A reference into `#/components/schemas` links to that
  * component's section when `documentId` is known and the reference resolves; one that does not resolve is marked
  * unresolved, never dropped. A reference already being described further up is not expanded again, so recursive
- * schemas end.
+ * schemas end, and a schema too large to describe in full stops at {@link MAX_NODES} nodes with the cut-off
+ * nodes marked `truncated`.
  *
  * @example
  * describeSchema(document, { type: 'array', items: { type: 'number' } }).type // 'number[]'
  */
 export const describeSchema = (document: unknown, schema: unknown, documentId?: string): SchemaNode =>
-  describe(document, schema, documentId, new Set(), 0)
+  describe({ document, documentId, nodesLeft: MAX_NODES }, schema, new Set(), 0)
 
 /** Whether a node has anything to show beneath its one-line summary. */
 export const hasBody = (node: SchemaNode): boolean =>
   !!node.target || node.properties.length > 0 || !!node.items || node.combinators.length > 0
+
+/**
+ * Whether a reference's target is worth unfolding: it has something inside it, or says more than the type the
+ * reference's line already shows (a description, a title, bounds, a deprecation). A bare `{ type: 'string' }`
+ * target is not, so such a reference stays one line.
+ */
+export const showsTarget = (target: SchemaNode): boolean =>
+  hasBody(target) || !!target.description || !!target.title || target.details.length > 0 || target.deprecated || !!target.truncated
 
 /** How a combinator reads: "One of", "Any of", "All of". */
 export const combinatorLabel = (keyword: SchemaCombinator['keyword']): string =>

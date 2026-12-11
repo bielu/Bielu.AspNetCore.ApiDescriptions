@@ -46,8 +46,12 @@ const GROUP_ORDER = Object.keys(KNOWN_GROUPS)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The heading of a group: the specification's name for a known one, the key itself for any other. */
-export const groupTitle = (group: string): string => KNOWN_GROUPS[group] ?? group
+/**
+ * The heading of a group: the specification's name for a known one, the key itself for any other. Only the map's
+ * own keys count, so a group named `constructor` or `toString` is titled by its key, not by `Object.prototype`.
+ */
+export const groupTitle = (group: string): string =>
+  Object.prototype.hasOwnProperty.call(KNOWN_GROUPS, group) ? KNOWN_GROUPS[group]! : group
 
 /**
  * The document's component groups, in the specification's order, then any other group in document order. Every

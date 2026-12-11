@@ -7,6 +7,7 @@ sidebar entry, under the document's title, version, description and servers.
 ## Installation
 
 ```sh
+dotnet add package Bielu.AspNetCore.OpenRpc         # AddOpenRpc / MapOpenRpc: generates the document
 dotnet add package Bielu.AspNetCore.OpenRpc.Scalar
 dotnet add package Scalar.AspNetCore
 ```
@@ -32,6 +33,9 @@ the plugin bundle.
 
 > **Requires `Scalar.AspNetCore` 3.0.1 or later**, the first release bundling plugin document types
 > (`@scalar/api-reference` 1.80.0, [scalar/scalar#10816](https://github.com/scalar/scalar/pull/10816)).
+
+For the Scalar resource of a .NET Aspire AppHost, use
+[Bielu.AspNetCore.OpenRpc.Scalar.Aspire](https://www.nuget.org/packages/Bielu.AspNetCore.OpenRpc.Scalar.Aspire).
 
 ## Try it
 

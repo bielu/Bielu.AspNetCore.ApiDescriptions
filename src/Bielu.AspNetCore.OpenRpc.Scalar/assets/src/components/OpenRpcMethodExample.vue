@@ -11,7 +11,8 @@ import OpenRpcRef from './OpenRpcRef.vue'
 /**
  * One Example Pairing: its params and result side by side, then the JSON-RPC request body those params make,
  * shaped by the method's `paramStructure`, with a copy button. An example param that could not be resolved, or
- * whose value is only at an `externalValue` URL, is shown and named as left out of the request.
+ * whose value is only at an `externalValue` URL, is shown and named as left out of the request, and so is one
+ * that would fill a param another example param already fills.
  */
 const props = defineProps<{
   pairing: ResolvedExamplePairing
@@ -24,14 +25,21 @@ const call = computed(() =>
   exampleRequestParams(props.method.params, props.pairing.params),
 )
 
-/** A method without a result is a notification (OpenRPC 1.3+): its request carries no id. */
+/**
+ * A notification's request carries no id: a method without a result is one (OpenRPC 1.3+), and so is a pairing
+ * without a result, which the spec defines as showing the method used as a notification.
+ */
+const notification = computed(
+  () => props.method.result === undefined || props.pairing.result === undefined,
+)
+
 const request = computed(() =>
   formatJson(
     buildJsonRpcRequest(
       props.method.name,
       call.value.params,
       props.method.paramStructure,
-      props.method.result === undefined ? null : 1,
+      notification.value ? null : 1,
     ),
   ),
 )
@@ -162,6 +170,12 @@ const copyRequest = async () => {
         class="bo-muted bo-request-note">
         Left out of the request, since the view cannot read their values:
         {{ leftOut.join(', ') }}
+      </p>
+      <p
+        v-if="call.conflicts.length"
+        class="bo-muted bo-request-note bo-request-conflicts">
+        Left out of the request, since another example param already fills the
+        same param or has the same name: {{ call.conflicts.join(', ') }}
       </p>
       <pre class="bo-code"><code>{{ request }}</code></pre>
     </div>

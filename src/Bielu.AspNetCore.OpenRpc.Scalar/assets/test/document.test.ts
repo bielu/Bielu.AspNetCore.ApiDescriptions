@@ -42,6 +42,18 @@ describe('OpenRpcDocument', () => {
     expect(view.find('.bo-servers code').text()).toBe('ws://localhost:5280/rpc')
   })
 
+  it('skips a description that is not a string instead of failing the render', async () => {
+    // Arrange
+    const document = { openrpc: '1.4.0', methods: [], info: { title: 'Odd', version: '1', description: 123 } }
+
+    // Act
+    const view = await render(document as unknown as OpenRpcDocument)
+
+    // Assert
+    expect(view.find('.bo-title').text()).toContain('Odd')
+    expect(view.find('.bo-description').exists()).toBe(false)
+  })
+
   it('draws a section per method, anchored by its sidebar entry id, with its summary', async () => {
     // Act
     const view = await render(calculator)
@@ -66,7 +78,7 @@ describe('OpenRpcDocument', () => {
     const view = await render({ openrpc: '1.4.0', methods: [{ $ref: '#/components/methods/ping' }] })
 
     // Assert
-    expect(view.find('section.bo-method').attributes('id')).toBe('v1/method/ping')
+    expect(view.find('section.bo-method').attributes('id')).toBe('v1/method-ref/0/ping')
     expect(view.text()).toContain('#/components/methods/ping')
     expect(view.find('.bo-kicker').text()).toContain('1 method')
     expect(view.find('.bo-servers').exists()).toBe(false)

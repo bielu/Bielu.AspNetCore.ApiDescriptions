@@ -87,17 +87,19 @@ internal sealed class AsyncApiBuildTimeDocumentSource(IServiceProvider servicePr
         using var scopedService = serviceProvider.CreateScope();
         var document = await targetDocumentService.GetAsyncApiDocumentAsync(scopedService.ServiceProvider);
 
+        var documentOptions = serviceProvider.GetRequiredService<IOptionsMonitor<AsyncApiOptions>>()
+            .Get(lowercasedDocumentName);
+        var declaredVersion = AsyncApiSerializationHelper.DeclaredSpecVersion(documentOptions, AsyncApiSpecVersion);
+
         // For V2, use the helper to ensure required properties are present
         // The AsyncAPI 2.x specification requires 'channels' to be present (can be empty object)
         var serialized = AsyncApiSpecVersion == AsyncApiVersion.AsyncApi2_0
-            ? AsyncApiSerializationHelper.SerializeV2ToJson(document)
-            : AsyncApiSerializationHelper.SerializeV3ToJson(document);
+            ? AsyncApiSerializationHelper.SerializeV2ToJson(document, declaredVersion)
+            : AsyncApiSerializationHelper.SerializeV3ToJson(document, declaredVersion);
 
         // Build-time generation must produce the same bytes the endpoint would serve, so the
         // serialized-document transformers run here too. This is also why the V3 branch buffers via the
         // helper rather than writing straight through an AsyncApiJsonWriter as it used to.
-        var documentOptions = serviceProvider.GetRequiredService<IOptionsMonitor<AsyncApiOptions>>()
-            .Get(lowercasedDocumentName);
         serialized = await AsyncApiSerializedDocumentPipeline.ApplyAsync(
             serialized,
             documentOptions,

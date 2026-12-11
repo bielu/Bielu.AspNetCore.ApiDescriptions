@@ -70,7 +70,7 @@ describe('exampleRequestParams', () => {
     const result = exampleRequestParams([descriptor('a'), descriptor('b')], [example('b', 2), example('a', 1)])
 
     // Assert
-    expect(result).toEqual({ params: [{ name: 'a', value: 1 }, { name: 'b', value: 2 }], unresolved: [], external: [] })
+    expect(result).toEqual({ params: [{ name: 'a', value: 1 }, { name: 'b', value: 2 }], unresolved: [], external: [], conflicts: [] })
   })
 
   it('exampleRequestParams_UnnamedOrUnknownNames_MatchByPosition', () => {
@@ -83,10 +83,60 @@ describe('exampleRequestParams', () => {
 
   it('exampleRequestParams_ExtraExampleParams_AreAppendedNotLost', () => {
     // Act
-    const result = exampleRequestParams([descriptor('a')], [example('a', 1), example('z', 9), example('a', 3)])
+    const result = exampleRequestParams([descriptor('a')], [example('a', 1), example('z', 9), example(undefined, 7)])
 
     // Assert
-    expect(result.params).toEqual([{ name: 'a', value: 1 }, { name: 'z', value: 9 }, { name: 'a', value: 3 }])
+    expect(result.params).toEqual([{ name: 'a', value: 1 }, { name: 'z', value: 9 }, { name: undefined, value: 7 }])
+    expect(result.conflicts).toEqual([])
+    expect(buildJsonRpcRequest('f', result.params).params).toEqual([1, 9, 7])
+  })
+
+  it('exampleRequestParams_NamedExampleAfterAnUnnamedOne_KeepsItsSlot', () => {
+    // Act
+    const result = exampleRequestParams([descriptor('a'), descriptor('b')], [example(undefined, 10), example('a', 20)])
+
+    // Assert
+    expect(result.params).toEqual([{ name: 'a', value: 20 }, { name: 'b' }])
+    expect(result.conflicts).toEqual(['#1'])
+    expect(buildJsonRpcRequest('f', result.params, 'by-position').params).toEqual([20])
+  })
+
+  it('exampleRequestParams_RepeatedNames_AreConflictsNotArguments', () => {
+    // Act
+    const result = exampleRequestParams(
+      [descriptor('a')],
+      [example('a', 1), example('z', 9), example('a', 3), example('z', 4)],
+    )
+
+    // Assert
+    expect(result.params).toEqual([{ name: 'a', value: 1 }, { name: 'z', value: 9 }])
+    expect(result.conflicts).toEqual(['a', 'z'])
+    expect(buildJsonRpcRequest('f', result.params, 'by-name').params).toEqual({ a: 1, z: 9 })
+  })
+
+  it('exampleRequestParams_ExtraNamedLikeAPositionalSlot_IsAConflict', () => {
+    // Arrange: the first method param cannot be resolved, so its slot takes the example param's own name.
+    const unresolvedMethodParam: Resolution<OpenRpcContentDescriptor> = { ok: false, ref: '#/x', reason: 'missing' }
+
+    // Act
+    const result = exampleRequestParams([unresolvedMethodParam], [example('q', 1), example('q', 2)])
+
+    // Assert
+    expect(result.params).toEqual([{ name: 'q', value: 1 }])
+    expect(result.conflicts).toEqual(['q'])
+  })
+
+  it('exampleRequestParams_SameNameForTwoUnresolvedMethodParams_IsAConflict', () => {
+    // Arrange: neither method param can be resolved, so each slot would take the example param's own name.
+    const unresolvedMethodParam: Resolution<OpenRpcContentDescriptor> = { ok: false, ref: '#/x', reason: 'missing' }
+
+    // Act
+    const result = exampleRequestParams([unresolvedMethodParam, unresolvedMethodParam], [example('q', 1), example('q', 2), example('r', 3)])
+
+    // Assert
+    expect(result.params).toEqual([{ name: 'q', value: 1 }, { name: undefined }, { name: 'r', value: 3 }])
+    expect(result.conflicts).toEqual(['q'])
+    expect(buildJsonRpcRequest('f', result.params, 'by-name').params).toEqual({ q: 1, r: 3 })
   })
 
   it('exampleRequestParams_MissingExampleValue_LeavesTheParamUngiven', () => {

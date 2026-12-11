@@ -35,8 +35,10 @@ export type SearchFilter = {
 const join = (fields: (string | undefined)[]): string => fields.filter(Boolean).join('\n').toLowerCase()
 
 /**
- * The entries a reader can search: each method by its name, summary and tag names (tags reached through a
- * `$ref` count by the tag they resolve to), and each component by its group, the group's heading and its name.
+ * The entries a reader can search: each method by its name, summary and tag names, and each component by its
+ * group, the group's heading and its name. A method listed through `$ref` is found by the name it resolves to (the
+ * one its heading shows) and by the reference's own name, and tags reached through a `$ref` by the tag they
+ * resolve to.
  * Method entries are paired with their sections as the page pairs them (`toMethodSections`).
  */
 export const searchEntries = (
@@ -53,7 +55,12 @@ export const searchEntries = (
       id: section.id,
       kind: 'method',
       name: section.method.name,
-      text: join([section.method.name, method?.summary ?? section.method.summary, ...tags]),
+      text: join([
+        section.method.name,
+        method?.name !== section.method.name ? method?.name : undefined,
+        method?.summary ?? section.method.summary,
+        ...tags,
+      ]),
     }
   }),
   ...groups.flatMap((group) =>

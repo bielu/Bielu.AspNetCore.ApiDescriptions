@@ -66,8 +66,13 @@ export const hasComponents = (document: OpenRpcDocument | Record<string, unknown
   isRecord(document?.components) &&
   Object.values(document.components).some((group) => isRecord(group) && Object.keys(group).length > 0)
 
-/** The sidebar entry id of a method. */
-export const methodEntryId = (documentId: string, name: string): string => `${documentId}/method/${name}`
+/**
+ * The sidebar entry id of a method. A `$ref` entry also carries its position in the method list: its title is only
+ * the reference's last segment, which can match an inline method's name or another reference's, and two sections
+ * with one id could not be told apart.
+ */
+export const methodEntryId = (documentId: string, method: MethodItem, index: number): string =>
+  method.ref === undefined ? `${documentId}/method/${method.name}` : `${documentId}/method-ref/${index}/${method.name}`
 
 /** The sidebar entry id of the components page. */
 export const componentsEntryId = (documentId: string): string => `${documentId}/components`
@@ -98,8 +103,8 @@ export const traverseOpenRpcDocument = ({
   documentId: string
   document: Record<string, unknown>
 }): PluginNavigationEntry[] => [
-  ...methodsOf(document).map((method) => ({
-    id: methodEntryId(documentId, method.name),
+  ...methodsOf(document).map((method, index) => ({
+    id: methodEntryId(documentId, method, index),
     title: method.name,
     kind: METHOD_KIND,
   })),

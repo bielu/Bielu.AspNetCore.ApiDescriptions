@@ -47,13 +47,19 @@ internal sealed class ReflectionAsyncApiMetadataProvider : IAsyncApiMetadataProv
                         Messages: member.GetCustomAttributes<MessageAttribute>(inherit: true).ToList(),
                         Operations: member.GetCustomAttributes<OperationAttribute>(inherit: true).ToList(),
                         MessageExamples: member.GetCustomAttributes<MessageExampleAttribute>(inherit: true).ToList()
-                    ));
+                    )
+                    {
+                        Tags = TagsOf(member),
+                    });
                 }
 
-                yield return new AsyncApiTypeMetadata(type, asyncApiAttr, memberMetadatas);
+                yield return new AsyncApiTypeMetadata(type, asyncApiAttr, memberMetadatas) { Tags = TagsOf(type) };
             }
         }
     }
+
+    private static List<string> TagsOf(MemberInfo member) =>
+        member.GetCustomAttributes<AsyncApiTagsAttribute>(inherit: true).SelectMany(attribute => attribute.Tags).Distinct(StringComparer.Ordinal).ToList();
 
     // Referenced assemblies already loaded by an earlier scan, or null when loading one failed.
     private readonly ConcurrentDictionary<string, Assembly?> _referencedAssemblies = new(StringComparer.Ordinal);

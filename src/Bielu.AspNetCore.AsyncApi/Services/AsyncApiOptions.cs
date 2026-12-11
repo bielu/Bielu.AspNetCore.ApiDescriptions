@@ -40,6 +40,29 @@ public sealed class AsyncApiOptions
     public AsyncApiVersion AsyncApiVersion { get; set; } = AsyncApiVersion.AsyncApi3_0;
 
     /// <summary>
+    /// The specification version the document declares in its <c>asyncapi</c> field, when it should be an earlier
+    /// minor version than the one <see cref="AsyncApiVersion"/> writes (<c>2.6.0</c> or <c>3.1.0</c>), for example
+    /// <c>2.4.0</c> for a consumer that only reads that version. <see langword="null"/> (the default) declares the
+    /// writer's version. It must be a full <c>major.minor.patch</c> version with the same major version as
+    /// <see cref="AsyncApiVersion"/>, no newer than the writer's version; generation fails otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Only the declared version changes: the document is still written by the <see cref="AsyncApiVersion"/> writer,
+    /// so a field the declared version doesn't know (such as a 2.5 server's <c>tags</c>) is written when the document
+    /// has one. Leave those out of a document that declares an earlier version.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("confluent", options =>
+    /// {
+    ///     options.AsyncApiVersion = AsyncApiVersion.AsyncApi2_0;
+    ///     options.SpecVersion = "2.4.0";
+    /// });
+    /// </code>
+    /// </example>
+    public string? SpecVersion { get; set; }
+
+    /// <summary>
     /// The name of the AsyncApi document this <see cref="AsyncApiOptions"/> instance is associated with.
     /// </summary>
     public string DocumentName { get; internal set; } = AsyncApiGeneratorConstants.DefaultDocumentName;
@@ -471,12 +494,123 @@ public sealed class AsyncApiOptions
     }
 
     /// <summary>
+    /// When non-empty, only members carrying at least one of these tags are used in the document.
+    /// A member's tags are those of its <c>[AsyncApiTags]</c>, of its class's <c>[AsyncApiTags]</c>, and the
+    /// <c>Tags</c> of its <c>[SendOperation]</c>/<c>[ReceiveOperation]</c> attributes. Comparison is case-insensitive.
+    /// </summary>
+    /// <remarks>
+    /// The filter applies to whole members: a member that is left out contributes none of its channel,
+    /// messages and operations. Channels that document transformers add (Wolverine's, for example) are not filtered.
+    /// </remarks>
+    public ISet<string> IncludedTags { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Members carrying any of these tags are left out of the document, even when <see cref="IncludedTags"/>
+    /// matches them. Tags are matched as for <see cref="IncludedTags"/>.
+    /// </summary>
+    public ISet<string> ExcludedTags { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Adds a tag to <see cref="IncludedTags"/>.</summary>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("billing", options => options.AddIncludedTag("billing"));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddIncludedTag(string tag)
+    {
+        ArgumentNullException.ThrowIfNull(tag);
+        IncludedTags.Add(tag);
+        return this;
+    }
+
+    /// <summary>Adds a tag to <see cref="ExcludedTags"/>.</summary>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("public", options => options.AddExcludedTag("internal"));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddExcludedTag(string tag)
+    {
+        ArgumentNullException.ThrowIfNull(tag);
+        ExcludedTags.Add(tag);
+        return this;
+    }
+
+    /// <summary>
+    /// When non-empty, the document keeps only the servers whose <c>protocol</c> is in this set, and only the
+    /// channels on those servers. Comparison is case-insensitive.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The filter runs after the document transformers, so it applies to every channel, including those that
+    /// integrations such as Wolverine add, not only to <c>[Channel]</c> members.
+    /// </para>
+    /// <para>
+    /// A channel is kept when it lists one of the kept servers. A channel that lists no server is kept only when it
+    /// has a binding of one of the protocols (for example a <c>kafka</c> channel binding); otherwise it is removed,
+    /// although AsyncAPI reads a channel without servers as available on every server. Kept channels lose their
+    /// references to removed servers, and operations on removed channels are removed. A reply on a removed channel
+    /// loses its channel and messages, and is removed when it has no address left.
+    /// </para>
+    /// </remarks>
+    public ISet<string> IncludedProtocols { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Adds a protocol, such as <c>kafka</c> or <c>sqs</c>, to <see cref="IncludedProtocols"/>.</summary>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("kafka", options => options
+    ///     .AddServer("broker", "localhost:9092", "kafka")
+    ///     .AddServer("queues", "sqs.eu-west-1.amazonaws.com", "sqs")
+    ///     .AddIncludedProtocol("kafka"));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddIncludedProtocol(string protocol)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        IncludedProtocols.Add(protocol);
+        return this;
+    }
+
+    /// <summary>
     /// Predicates an integration (such as API versioning) uses to leave declared members out of this document.
     /// A member is used only when every predicate returns <see langword="true"/>. They run on the metadata
     /// provider's output, before any channel, message, schema or operation is created, so they apply to the
     /// reflection-based and source-generated providers alike.
     /// </summary>
     internal List<Func<Models.Metadata.AsyncApiTypeMetadata, Models.Metadata.AsyncApiMemberMetadata, bool>> MemberFilters { get; } = [];
+
+    /// <summary>
+    /// Adds a predicate that decides whether a declared member (an <c>[AsyncApi]</c> class or one of its
+    /// <c>[Channel]</c> methods) is used in this document.
+    /// </summary>
+    /// <remarks>
+    /// A member is used only when every filter returns <see langword="true"/>, including the ones integrations
+    /// such as API versioning add. Filters run on the metadata provider's output, before any channel, message,
+    /// schema or operation is created, so they apply to the reflection-based and source-generated providers
+    /// alike. A filtered-out member contributes nothing: its channel, messages and operations are all left out.
+    /// Channels that document transformers add (Wolverine's, for example) are not members and are not filtered.
+    /// </remarks>
+    /// <param name="filter">
+    /// Receives the declaring type and the member, and returns <see langword="true"/> to keep the member.
+    /// For a class-level <c>[Channel]</c>, the member is the type itself.
+    /// </param>
+    /// <returns>The same options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddAsyncApi("public", options => options
+    ///     .AddMemberFilter((type, member) => type.Type.Namespace?.EndsWith(".Internal") != true));
+    /// </code>
+    /// </example>
+    public AsyncApiOptions AddMemberFilter(
+        Func<Models.Metadata.AsyncApiTypeMetadata, Models.Metadata.AsyncApiMemberMetadata, bool> filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        MemberFilters.Add(filter);
+        return this;
+    }
 
     /// <summary>
     /// Adds an operation binding.

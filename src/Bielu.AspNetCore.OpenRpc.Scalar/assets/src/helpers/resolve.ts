@@ -20,6 +20,8 @@ export type UnresolvedReason =
   | 'missing'
   /** The reference leads, through other references, back to itself. */
   | 'cycle'
+  /** The reference leads through more references in a row than the view follows (see {@link MAX_CHAIN}). */
+  | 'limit'
 
 /** A reference that could not be followed, kept so the view can show it in place. */
 export type Unresolved = { ok: false; ref: string; reason: UnresolvedReason }
@@ -107,7 +109,7 @@ export type ResolvedMethod = {
 }
 
 /** Guards against absurd reference chains even without a cycle. */
-const MAX_CHAIN = 32
+export const MAX_CHAIN = 32
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -142,7 +144,8 @@ const step = (node: unknown, segment: string): unknown =>
  * Follows a reference through the document: an internal one (`#/components/schemas/Statistics`), and on through
  * any references the target is itself, until a non-reference value. Returns that value with the first reference,
  * or an {@link Unresolved} value saying why it could not: `external` for anything not starting with `#`, `missing`
- * when the pointer leads nowhere, `cycle` when the chain returns to a reference it already followed.
+ * when the pointer leads nowhere, `cycle` when the chain returns to a reference it already followed, `limit` when
+ * it goes on through more than {@link MAX_CHAIN} references without either.
  *
  * @example
  * resolveRef(document, '#/components/contentDescriptors/A')
@@ -155,8 +158,11 @@ export const resolveRef = (document: unknown, ref: string): Resolution<unknown> 
     if (!current.startsWith('#')) {
       return { ok: false, ref, reason: 'external' }
     }
-    if (seen.has(current) || seen.size >= MAX_CHAIN) {
+    if (seen.has(current)) {
       return { ok: false, ref, reason: 'cycle' }
+    }
+    if (seen.size >= MAX_CHAIN) {
+      return { ok: false, ref, reason: 'limit' }
     }
     seen.add(current)
     const target = pointerSegments(current.slice(1)).reduce<unknown>(step, document)
@@ -271,7 +277,9 @@ export const describeUnresolved = (reason: UnresolvedReason): string =>
     ? 'It points outside this document, which the view does not fetch.'
     : reason === 'cycle'
       ? 'It leads back to itself through other references.'
-      : 'Nothing in the document is at that location.'
+      : reason === 'limit'
+        ? `It leads through more than ${MAX_CHAIN} references in a row, more than the view follows.`
+        : 'Nothing in the document is at that location.'
 
 /**
  * The entries of the document's `methods` the sidebar lists, in the same order: those with a `$ref` or a name,

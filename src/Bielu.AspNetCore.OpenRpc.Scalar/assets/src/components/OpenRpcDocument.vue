@@ -64,7 +64,13 @@ const title = computed(
   () => info.value?.title || props.documentName || 'OpenRPC document',
 )
 
-const description = computed(() => renderMarkdown(info.value?.description))
+// A non-string description (the document is not validated before it is shown) would make the Markdown renderer
+// throw during this component's own render, which onErrorCaptured cannot catch.
+const description = computed(() =>
+  typeof info.value?.description === 'string'
+    ? renderMarkdown(info.value.description)
+    : '',
+)
 
 const servers = computed(() =>
   (Array.isArray(props.document?.servers) ? props.document.servers : []).filter(
@@ -153,9 +159,43 @@ const onScreen = (element: HTMLElement) => {
  * the last sections never reach that band, the last one on screen (so a link or deep link to one of them keeps
  * it selected). A component's entry sits in collapsed groups, which Scalar does not open for an entry in view,
  * so its parents are opened first.
+ *
+ * The observer reports only sections crossing the band's edge, so reaching the end of the page while every section
+ * stays in or out of the band reports nothing: a scroll listener checks for the page end too.
  */
 let observer: IntersectionObserver | undefined
 const visible = new Set<Element>()
+let sections: HTMLElement[] = []
+
+const select = () => {
+  const active = atPageEnd()
+    ? sections.filter(onScreen).pop()
+    : sections.filter((element) => visible.has(element)).pop()
+  const id = active?.dataset.navId
+  if (id) {
+    if (id !== expandedFor) {
+      expandedFor = id
+      for (const parent of ancestors.value.get(id) ?? []) {
+        props.eventBus?.emit('toggle:nav-item', { id: parent, open: true })
+      }
+    }
+    props.eventBus?.emit('intersecting:nav-item', { id })
+  }
+}
+
+/** The page end selects the last section on screen; one check per frame, however many scroll events it gets. */
+let frame: number | undefined
+const onScroll = () => {
+  if (frame !== undefined) {
+    return
+  }
+  frame = requestAnimationFrame(() => {
+    frame = undefined
+    if (atPageEnd()) {
+      select()
+    }
+  })
+}
 
 const observeSections = () => {
   observer?.disconnect()
@@ -163,7 +203,7 @@ const observeSections = () => {
   if (!root.value || typeof IntersectionObserver === 'undefined') {
     return
   }
-  const elements = Array.from(
+  sections = Array.from(
     root.value.querySelectorAll<HTMLElement>('[data-nav-id]'),
   )
   observer = new IntersectionObserver(
@@ -175,28 +215,25 @@ const observeSections = () => {
           visible.delete(record.target)
         }
       }
-      const active = atPageEnd()
-        ? elements.filter(onScreen).pop()
-        : elements.filter((element) => visible.has(element)).pop()
-      const id = active?.dataset.navId
-      if (id) {
-        if (id !== expandedFor) {
-          expandedFor = id
-          for (const parent of ancestors.value.get(id) ?? []) {
-            props.eventBus?.emit('toggle:nav-item', { id: parent, open: true })
-          }
-        }
-        props.eventBus?.emit('intersecting:nav-item', { id })
-      }
+      select()
     },
     { rootMargin: '0px 0px -70% 0px' },
   )
-  elements.forEach((element) => observer!.observe(element))
+  sections.forEach((element) => observer!.observe(element))
 }
 
-onMounted(observeSections)
+onMounted(() => {
+  observeSections()
+  window.addEventListener('scroll', onScroll, { passive: true })
+})
 watch([methods, groups], () => nextTick(observeSections))
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  window.removeEventListener('scroll', onScroll)
+  if (frame !== undefined) {
+    cancelAnimationFrame(frame)
+  }
+})
 </script>
 
 <template>

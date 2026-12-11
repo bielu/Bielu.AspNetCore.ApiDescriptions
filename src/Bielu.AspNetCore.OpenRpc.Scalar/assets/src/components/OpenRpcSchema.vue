@@ -3,14 +3,18 @@ import { renderMarkdown } from '@bielu/scalar-core/markdown'
 import { Badge as ScalarBadge } from '@scalar/blocks/shared'
 import { computed } from 'vue'
 
-import { combinatorLabel, hasBody, type SchemaNode } from '../helpers/schema'
+import {
+  combinatorLabel,
+  showsTarget,
+  type SchemaNode,
+} from '../helpers/schema'
 import OpenRpcRef from './OpenRpcRef.vue'
 
 /**
  * One JSON Schema, described (see `describeSchema`): a line with its name (for a property), type, reference and
  * details, its description, then what is inside it: properties, array items, `oneOf`/`anyOf`/`allOf` options,
  * and for a reference the schema it points to. A nested schema's inside folds away; a reference's always does,
- * since the components page shows it too.
+ * since the components page shows it too. A schema cut off because the whole one is too large to describe says so.
  */
 const props = defineProps<{
   node: SchemaNode
@@ -80,6 +84,11 @@ const foldLabel = computed(() => {
         v-if="node.deprecated"
         class="bo-badge"
         >deprecated</ScalarBadge
+      >{{ ' '
+      }}<span
+        v-if="node.truncated"
+        class="bo-muted bo-schema-truncated"
+        >not described further: the schema is too large to show in full</span
       >
     </div>
     <div
@@ -88,7 +97,7 @@ const foldLabel = computed(() => {
       v-html="description" />
 
     <details
-      v-if="node.target && hasBody(node.target)"
+      v-if="node.target && showsTarget(node.target)"
       class="bo-schema-children">
       <summary>Show {{ node.reference?.name ?? 'schema' }}</summary>
       <OpenRpcSchema :node="node.target" />

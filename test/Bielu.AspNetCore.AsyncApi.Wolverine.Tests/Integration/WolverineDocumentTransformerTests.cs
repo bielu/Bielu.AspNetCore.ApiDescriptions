@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Nodes;
 using Bielu.AspNetCore.AsyncApi.Services;
 using Bielu.AspNetCore.AsyncApi.Wolverine.Tests.Fixtures;
+using ByteBard.AsyncAPI.Models;
 using Shouldly;
 using Wolverine.Kafka;
 using Xunit;
@@ -129,6 +130,48 @@ public class WolverineDocumentTransformerTests
         operation["channel"]!["$ref"]!.GetValue<string>().ShouldBe("#/channels/stock");
         document["components"]!["messages"]!["stock.stock-changed"]!["summary"]!.GetValue<string>()
             .ShouldBe("Read from Kafka, sent by a producer that isn't Wolverine.");
+    }
+
+    [Fact]
+    public async Task TransformAsync_IncludeActionsSend_LeavesListenersOut()
+    {
+        // Act
+        var document = await WolverineTestApp.GetDocumentAsync("messaging", options =>
+        {
+            options.AddServer("kafka", "localhost:9092", "kafka");
+            options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka").IncludeActions(AsyncApiAction.Send));
+        });
+
+        // Assert
+        var operations = document["operations"]!.AsObject();
+        operations.ContainsKey("send.orders.order-placed").ShouldBeTrue();
+        operations.Select(o => o.Value!["action"]!.GetValue<string>()).ShouldAllBe(action => action == "send");
+        document["channels"]!.AsObject().ContainsKey("stock").ShouldBeFalse();
+        document["components"]!["messages"]!.AsObject().ContainsKey("stock.stock-changed").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task TransformAsync_IncludeActionsReceive_LeavesRoutesOut()
+    {
+        // Act
+        var document = await WolverineTestApp.GetDocumentAsync("messaging", options =>
+        {
+            options.AddServer("kafka", "localhost:9092", "kafka");
+            options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka").IncludeActions(AsyncApiAction.Receive));
+        });
+
+        // Assert
+        var operations = document["operations"]!.AsObject();
+        operations.ContainsKey("receive.stock.stock-changed").ShouldBeTrue();
+        operations.Select(o => o.Value!["action"]!.GetValue<string>()).ShouldAllBe(action => action == "receive");
+        document["channels"]!.AsObject().ContainsKey("orders").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IncludeActions_NoActions_Throws()
+    {
+        // Act & Assert
+        Should.Throw<ArgumentException>(() => new WolverineAsyncApiOptions().IncludeActions());
     }
 
     [Fact]

@@ -141,6 +141,36 @@ public class AsyncApiSerializationHelperTests
         result.ShouldNotBeNullOrWhiteSpace();
     }
 
+    [Theory]
+    [InlineData("json")]
+    [InlineData("yaml")]
+    public void SerializeV3_ModelDeclaresAnotherVersion_WritesTheWritersVersion(string format)
+    {
+        // Arrange: a merged document keeps the version of a source document.
+        var document = CreateSimpleDocument();
+        document.Asyncapi = "2.6.0";
+
+        // Act
+        var result = format == "json"
+            ? AsyncApiSerializationHelper.SerializeV3ToJson(document)
+            : AsyncApiSerializationHelper.SerializeV3ToYaml(document);
+
+        // Assert
+        result.ShouldContain("3.1.0");
+        result.ShouldNotContain("2.6.0");
+    }
+
+    [Fact]
+    public void SerializeV3ToJson_DeclaredVersion_ReplacesTheWritersVersion()
+    {
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV3ToJson(CreateSimpleDocument(), "3.0.0");
+
+        // Assert
+        result.ShouldContain("\"asyncapi\": \"3.0.0\"");
+        result.ShouldNotContain("3.1.0");
+    }
+
     [Fact]
     public void SerializeV3ToYaml_ContainsAsyncApiField()
     {
