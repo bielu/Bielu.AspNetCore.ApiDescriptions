@@ -91,7 +91,7 @@ public static partial class OpenRpcValidator
 
                 if (!string.IsNullOrEmpty(method.Value.Name) && !seenNames.Add(method.Value.Name))
                 {
-                    Error($"{path}/name", $"The method name '{method.Value.Name}' is used by another method; names must be unique.");
+                    Error($"{path}/name", $"The method name '{method.Value.Name}' is used by another method; names must be unique. Give overloads distinct RPC names or describe the shared RPC name once.");
                 }
 
                 ValidateMethod(method.Value, path);

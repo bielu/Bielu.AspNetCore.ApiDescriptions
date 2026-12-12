@@ -92,7 +92,7 @@ internal sealed class ReflectionOpenRpcMethodProvider(
             Name = ParamName(conventions.ExplicitParameterName(parameter) ?? parameter.Name ?? $"arg{i}"),
             Description = parameter.GetCustomAttribute<DescriptionAttribute>()?.Description,
             Required = parameter.HasDefaultValue ? null : true,
-            Schema = Schema(parameter.ParameterType, nullability.Create(parameter), context),
+            Schema = context.Schemas.GetMethodSchema(nullability.Create(parameter)),
         }),
     ];
 
@@ -147,18 +147,8 @@ internal sealed class ReflectionOpenRpcMethodProvider(
             Name = "result",
             Schema = resultType is null
                 ? new JsonObject { ["type"] = "null" }
-                : Schema(resultType, ResultNullability(method, nullability), context),
+                : context.Schemas.GetMethodSchema(ResultNullability(method, nullability)),
         };
-    }
-
-    /// <summary>
-    /// The schema of a param or result. The schema of a type does not know whether a reference type was declared
-    /// nullable (<c>string?</c>), so that is read from the declaration and null is allowed here.
-    /// </summary>
-    private static JsonNode Schema(Type type, NullabilityInfo info, OpenRpcMethodProviderContext context)
-    {
-        var schema = context.Schemas.GetSchema(type);
-        return !type.IsValueType && info.ReadState == NullabilityState.Nullable ? OpenRpcSchemaRegistry.AllowNull(schema) : schema;
     }
 
     /// <summary>The nullability of what a method's response carries, looking inside a <see cref="Task{TResult}"/> or <see cref="ValueTask{TResult}"/>.</summary>

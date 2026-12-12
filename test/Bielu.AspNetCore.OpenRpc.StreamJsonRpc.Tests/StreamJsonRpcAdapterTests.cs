@@ -56,6 +56,40 @@ public class StreamJsonRpcAdapterTests
     }
 
     [Fact]
+    public async Task AddStreamJsonRpcTarget_SharedNameForOverloads_ExplainsHowToDocumentIt()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddOpenRpc(options => options.AddStreamJsonRpcTarget<Overloads>());
+        await using var provider = services.BuildServiceProvider();
+        var (serverStream, clientStream) = FullDuplexStream.CreatePair();
+        using var server = new JsonRpc(serverStream);
+        server.AddLocalRpcTarget(new Overloads());
+        server.StartListening();
+        using var client = new JsonRpc(clientStream);
+        client.StartListening();
+
+        // Act
+        var one = await client.InvokeAsync<int>("Add", 3);
+        var two = await client.InvokeAsync<int>("Add", 3, 4);
+        var error = await Should.ThrowAsync<OpenRpcDocumentValidationException>(() => provider.GetOpenRpcDiscoveryDocumentAsync());
+
+        // Assert
+        one.ShouldBe(3);
+        two.ShouldBe(7);
+        var diagnostic = error.Errors.ShouldHaveSingleItem();
+        diagnostic.Path.ShouldBe("/methods/1/name");
+        diagnostic.Message.ShouldContain("Give overloads distinct RPC names or describe the shared RPC name once.");
+    }
+
+    private sealed class Overloads
+    {
+        public int Add(int value) => value;
+
+        public int Add(int value, int other) => value + other;
+    }
+
+    [Fact]
     public async Task AddStreamJsonRpcTarget_DescribesStreamJsonRpcNames()
     {
         // Act

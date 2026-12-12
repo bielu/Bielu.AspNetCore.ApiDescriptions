@@ -45,6 +45,9 @@ export const DEFAULT_TIMEOUT_MS = 30_000
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const isJsonRpc2 = (value: unknown): value is Record<string, unknown> =>
+  isRecord(value) && value.jsonrpc === '2.0'
+
 const isErrorObject = (value: unknown): value is JsonRpcError =>
   isRecord(value) && typeof value.code === 'number' && typeof value.message === 'string'
 
@@ -53,12 +56,15 @@ const isErrorObject = (value: unknown): value is JsonRpcError =>
  * when a (non-conforming) server sends both.
  */
 export const toOutcome = (response: unknown, durationMs: number, status?: number): CallOutcome => {
-  if (isRecord(response) && 'error' in response) {
+  if (!isJsonRpc2(response)) {
+    return { kind: 'failure', message: 'The response is not a JSON-RPC 2.0 response.', durationMs, status, body: JSON.stringify(response) }
+  }
+  if ('error' in response) {
     return isErrorObject(response.error)
       ? { kind: 'error', error: response.error, response, durationMs, status }
       : { kind: 'failure', message: 'The response has an error that is not a JSON-RPC Error Object.', durationMs, status, body: JSON.stringify(response) }
   }
-  if (isRecord(response) && 'result' in response) {
+  if ('result' in response) {
     return { kind: 'result', result: response.result, response, durationMs, status }
   }
   return { kind: 'failure', message: 'The response is not a JSON-RPC 2.0 response.', durationMs, status, body: JSON.stringify(response) }
@@ -138,7 +144,7 @@ export const callOverHttp = async (url: string, request: JsonRpcRequest, options
       status,
       body: text,
     })
-    if (!isRecord(parsed) || parsed.jsonrpc !== '2.0') {
+    if (!isJsonRpc2(parsed)) {
       return failure('The response is not a JSON-RPC 2.0 response.')
     }
 
