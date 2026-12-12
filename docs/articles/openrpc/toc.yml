@@ -1,0 +1,9 @@
+order: -1
+items:
+  - name: Generate an OpenRPC document
+    href: ../openrpc.md
+  - name: OpenRPC in Scalar
+    href: ../scalar-openrpc.md
+  - name: API Reference
+    href: ../../api/openrpc/
+    homepage: ../../api/openrpc/index.md

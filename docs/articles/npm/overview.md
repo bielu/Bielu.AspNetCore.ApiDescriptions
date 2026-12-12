@@ -1,20 +1,61 @@
-# NPM packages
+---
+title: Scalar plugins
+---
 
-The Scalar plugins behind the .NET packages are published to npm too. Use them from a JavaScript app,
-or from any static page, with the [Scalar API Reference](https://github.com/scalar/scalar/tree/main/packages/api-reference)
-and no ASP.NET Core app.
+# Scalar plugins
 
-| Package | What it adds to Scalar | Setup |
-|---------|------------------------|-------|
-| [`@bielu/scalar-arazzo`](https://www.npmjs.com/package/@bielu/scalar-arazzo) | An Arazzo document type: workflows and steps in the sidebar, a flowchart of each workflow, and links from each step to the OpenAPI operation or AsyncAPI channel it calls. Static documents are enough. | [Arazzo for Scalar](scalar-arazzo.md) |
-| [`@bielu/scalar-likec4`](https://www.npmjs.com/package/@bielu/scalar-likec4) | A LikeC4 document type: the views of a LikeC4 architecture model in the sidebar, each drawn as LikeC4 laid it out, dynamic views as sequence diagrams. Needs the JSON `likec4 export json` writes. | [LikeC4 for Scalar](scalar-likec4.md) |
-| [`@bielu/scalar-openrpc`](https://www.npmjs.com/package/@bielu/scalar-openrpc) | An OpenRPC document type: the methods of a JSON-RPC API in the sidebar, its components, a filter box, and a Try it console that calls each method over a WebSocket or HTTP `POST` from the browser. | [OpenRPC in Scalar](../scalar-openrpc.md#without-aspnet-core) |
-| [`@bielu/scalar-signalr`](https://www.npmjs.com/package/@bielu/scalar-signalr) | A live SignalR console: connect to hubs, invoke methods, watch server events. Needs an AsyncAPI document with SignalR bindings and a reachable hub. | [SignalR console](../scalar-consoles.md#signalr-console) |
-| [`@bielu/scalar-grpc`](https://www.npmjs.com/package/@bielu/scalar-grpc) | A live gRPC console for unary and server-streaming methods over gRPC-Web. Needs a server with gRPC-Web enabled and the protobuf descriptor endpoint the .NET package maps. | [gRPC console](../scalar-consoles.md#grpc-console) |
-| [`@bielu/scalar-broker`](https://www.npmjs.com/package/@bielu/scalar-broker) | A Kafka/MQTT/AMQP console that publishes to and tails channels. No browser speaks these protocols, so it needs the server-side bridge `Bielu.AspNetCore.AsyncApi.Scalar.Broker` mounts in an ASP.NET Core app. | [Broker console](../scalar-consoles.md#broker-console-kafka) |
+Choose what to show in Scalar, then follow the setup for your app. Use the npm packages with JavaScript or
+a static HTML page. Use the ASP.NET Core guides to serve the documents and plugin from your app.
 
-All six need `@scalar/api-reference`. The Arazzo, LikeC4 and OpenRPC plugins need 1.80.0 or later, the first release
-with plugin `documentTypes`.
+<a id="npm-packages"></a>
+
+## Choose a plugin
+
+<div class="landing-cards">
+
+<div class="landing-card">
+
+### OpenRPC
+
+Browse JSON-RPC methods and call them over HTTP or WebSocket.
+
+[OpenRPC for JavaScript or CDN](../scalar-openrpc.md#without-aspnet-core) · [OpenRPC for ASP.NET Core](../scalar-openrpc.md#setup)
+
+</div>
+
+<div class="landing-card">
+
+### Arazzo
+
+Show the steps and calls in an API workflow.
+
+[Arazzo for JavaScript or CDN](scalar-arazzo.md) · [Arazzo for ASP.NET Core](../arazzo/scalar.md)
+
+</div>
+
+<div class="landing-card">
+
+### LikeC4
+
+Browse architecture views and sequence diagrams.
+
+[LikeC4 for JavaScript or CDN](scalar-likec4.md) · [LikeC4 for ASP.NET Core](../likec4-scalar.md)
+
+</div>
+
+<div class="landing-card">
+
+### Messaging consoles
+
+Connect to hubs, call gRPC-Web methods, or publish and tail messages through a server-side broker bridge.
+
+[SignalR](../scalar-consoles.md#signalr-console) · [gRPC](../scalar-consoles.md#grpc-console) · [Message broker](../scalar-consoles.md#broker-console-kafka)
+
+</div>
+
+</div>
+
+The OpenRPC, Arazzo, and LikeC4 plugins require `@scalar/api-reference` 1.80.0 or later.
 
 ## Ways to load each package
 

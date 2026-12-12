@@ -1,18 +1,88 @@
 # OpenRPC in Scalar
 
-`Bielu.AspNetCore.OpenRpc.Scalar` shows [OpenRPC](openrpc.md) documents in the [Scalar](https://scalar.com/) API
-Reference, on the same page as the app's OpenAPI and AsyncAPI documents. Each method of the JSON-RPC API gets a
-sidebar entry and a **Try it** console that calls it from the page. The package embeds the
-[`@bielu/scalar-openrpc`](https://www.npmjs.com/package/@bielu/scalar-openrpc) plugin and serves it from the app.
+Browse OpenRPC documents alongside OpenAPI and AsyncAPI, inspect method parameters and results, and call
+JSON-RPC methods from the **Try it** console.
 
-![The summarize method of the JsonRpcCalculator example in Scalar: the methods and components in the sidebar, the by-name param structure, the values and decimals params, and the result linking to the Statistics schema](../images/openrpc/scalar-openrpc-method.jpg)
+- [JavaScript or CDN](#without-aspnet-core) if you already have an OpenRPC document.
+- [ASP.NET Core](#setup) to generate and serve a document from your app.
+- [.NET Aspire](#net-aspire) to add the plugin to an existing Scalar resource.
 
-> [!IMPORTANT]
-> The plugin uses Scalar's plugin `documentTypes` API, first released in `@scalar/api-reference` 1.80.0
-> ([scalar/scalar#10816](https://github.com/scalar/scalar/pull/10816)). `Scalar.AspNetCore` bundles that version from
-> 3.0.1 on, and this package depends on it.
+The plugin requires `@scalar/api-reference` 1.80.0 or later. The ASP.NET Core package uses
+`Scalar.AspNetCore` 3.0.1 or later, which bundles the required version.
+
+## Without ASP.NET Core
+
+### HTML with CDN scripts
+
+Save the example as `index.html` and open it in a browser. It uses a small inline OpenRPC document so you
+can verify the plugin before connecting a server.
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OpenRPC Calculator</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.80.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@bielu/scalar-openrpc@0.1.0/dist/plugin.js"></script>
+    <script>
+      Scalar.createApiReference('#app', {
+        sources: [{
+          title: 'Calculator',
+          content: {
+            openrpc: '1.3.2',
+            info: { title: 'Calculator', version: '1.0.0' },
+            methods: [{
+              name: 'add',
+              params: [
+                { name: 'a', required: true, schema: { type: 'number' } },
+                { name: 'b', required: true, schema: { type: 'number' } },
+              ],
+              result: { name: 'sum', schema: { type: 'number' } },
+            }],
+          },
+        }],
+      })
+    </script>
+  </body>
+</html>
+```
+
+The Scalar sidebar should show the Calculator's `add` method. To use your own OpenRPC document, replace
+`content` with `url: '/openrpc/v1.json'` and serve the page alongside that document. To send a request from
+**Try it**, the browser also needs to reach your JSON-RPC server. See [Try it](#try-it) for transport and CORS details.
+
+### JavaScript app with npm
+
+The plugin is published to npm as [`@bielu/scalar-openrpc`](https://www.npmjs.com/package/@bielu/scalar-openrpc):
+
+```bash
+npm install @scalar/api-reference @bielu/scalar-openrpc
+```
+
+```js
+import { createApiReference } from '@scalar/api-reference'
+import '@scalar/api-reference/style.css'
+import { createOpenRpcPlugin } from '@bielu/scalar-openrpc'
+
+createApiReference('#app', {
+  sources: [{ title: 'Calculator', url: '/openrpc/v1.json' }],
+  plugins: [createOpenRpcPlugin()],
+})
+```
+
+`dist/plugin.js` is a `<script>` bundle that adds the plugin to every `Scalar.createApiReference` call on the page,
+and `dist/scalar-plugin.mjs` a module for Scalar's `pluginUrls`. See [Scalar plugin loading options](npm/overview.md) for how each
+entry point is loaded.
 
 ## Setup
+
+Use this setup in an ASP.NET Core app with an existing JSON-RPC target. Replace the calculator class and
+server URL with your own. To run a complete app with a live endpoint, use the [JsonRpcCalculator example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/JsonRpcCalculator).
 
 ```sh
 dotnet add package Bielu.AspNetCore.OpenRpc.Scalar
@@ -65,6 +135,8 @@ app.MapScalarApiReference(options => options
 ```
 
 ## What it shows
+
+![The summarize method of the JsonRpcCalculator example in Scalar: the methods and components in the sidebar, the by-name param structure, the values and decimals params, and the result linking to the Statistics schema](../images/openrpc/scalar-openrpc-method.jpg)
 
 The page opens with the document's title, version, description and servers. Under it:
 
@@ -144,10 +216,6 @@ when switching shapes and when sending the request. **↺ Reset** restores the p
 
 ## .NET Aspire
 
-> [!NOTE]
-> `Bielu.AspNetCore.OpenRpc.Scalar.Aspire` is released after the first npm release of `@bielu/scalar-openrpc`, which
-> its pinned CDN URL points at.
-
 For the Scalar resource of a .NET Aspire AppHost, `Bielu.AspNetCore.OpenRpc.Scalar.Aspire` registers the plugin
 through Scalar's `PluginUrls` option. By default it loads `dist/scalar-plugin.mjs` from jsDelivr, pinned to the npm
 version released with the package:
@@ -180,26 +248,3 @@ The Scalar container keeps its own bundle and only the plugin is added, so it co
 document types and the SignalR and gRPC consoles on the same resource. The container image must bundle
 `@scalar/api-reference` 1.80.0 or later. The Try it console runs in the browser, so the JSON-RPC server's URL in the
 document must be one the browser can reach.
-
-## Without ASP.NET Core
-
-The plugin is published to npm as [`@bielu/scalar-openrpc`](https://www.npmjs.com/package/@bielu/scalar-openrpc):
-
-```bash
-npm install @scalar/api-reference @bielu/scalar-openrpc
-```
-
-```js
-import { createApiReference } from '@scalar/api-reference'
-import '@scalar/api-reference/style.css'
-import { createOpenRpcPlugin } from '@bielu/scalar-openrpc'
-
-createApiReference('#app', {
-  sources: [{ title: 'Calculator', url: '/openrpc/v1.json' }],
-  plugins: [createOpenRpcPlugin()],
-})
-```
-
-`dist/plugin.js` is a `<script>` bundle that adds the plugin to every `Scalar.createApiReference` call on the page,
-and `dist/scalar-plugin.mjs` a module for Scalar's `pluginUrls`. See [NPM packages](npm/overview.md) for how each
-entry point is loaded.

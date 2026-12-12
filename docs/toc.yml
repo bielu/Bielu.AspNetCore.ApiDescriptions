@@ -1,42 +1,46 @@
+- name: Get started
+  href: articles/getting-started.md
 - name: AsyncAPI
   items:
-    - name: Articles
+    - name: Guides
       href: articles/
       homepage: articles/getting-started.md
     - name: API Reference
       href: api/asyncapi/
       homepage: api/asyncapi/index.md
+- name: OpenRPC
+  items:
+    - name: Generate an OpenRPC document
+      href: articles/openrpc.md
+    - name: OpenRPC in Scalar
+      href: articles/scalar-openrpc.md
+    - name: API Reference
+      href: api/openrpc/
+      homepage: api/openrpc/index.md
 - name: Arazzo
   items:
-    - name: Articles
+    - name: Guides
       href: articles/arazzo/
       homepage: articles/arazzo/overview.md
     - name: API Reference
       href: api/arazzo/
       homepage: api/arazzo/index.md
-- name: API Catalog
-  items:
-    - name: Articles
-      href: articles/api-catalog/
-      homepage: articles/api-catalog/overview.md
-    - name: API Reference
-      href: api/api-catalog/
-      homepage: api/api-catalog/index.md
-- name: NPM packages
-  href: articles/npm/
-  homepage: articles/npm/overview.md
 - name: Overlay
   items:
-    - name: Articles
+    - name: Guides
       href: articles/overlay/
       homepage: articles/overlay/overview.md
     - name: API Reference
       href: api/overlay/
       homepage: api/overlay/index.md
-- name: OpenRPC
+- name: Scalar plugins
+  href: articles/npm/
+  homepage: articles/npm/overview.md
+- name: API Catalog
   items:
-    - name: Overview
-      href: articles/openrpc.md
+    - name: Guides
+      href: articles/api-catalog/
+      homepage: articles/api-catalog/overview.md
     - name: API Reference
-      href: api/openrpc/
-      homepage: api/openrpc/index.md
+      href: api/api-catalog/
+      homepage: api/api-catalog/index.md

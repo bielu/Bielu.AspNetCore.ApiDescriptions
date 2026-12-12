@@ -12,4 +12,6 @@ Technical reference for the OpenRPC packages.
 - **Bielu.AspNetCore.OpenRpc**: ASP.NET Core integration: documents generated from JSON-RPC target classes,
   `MapOpenRpc()`, build-time generation and `rpc.discover`.
 
+- **Bielu.AspNetCore.OpenRpc.Scalar**: [Scalar endpoint and configuration APIs](xref:Bielu.AspNetCore.OpenRpc.Scalar). See [OpenRPC in Scalar](../../articles/scalar-openrpc.md) for setup.
+
 Use the left navigation to explore the namespaces and classes.
