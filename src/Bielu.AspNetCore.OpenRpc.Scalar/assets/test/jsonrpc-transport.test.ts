@@ -53,7 +53,7 @@ describe('toOutcome', () => {
 
   it('toOutcome_MalformedErrorOrNoResult_IsAFailure', () => {
     // Act / Assert
-    expect(toOutcome({ error: 'boom' }, 0)).toMatchObject({ kind: 'failure', message: expect.stringMatching(/Error Object/) })
+    expect(toOutcome({ jsonrpc: '2.0', error: 'boom' }, 0)).toMatchObject({ kind: 'failure', message: expect.stringMatching(/Error Object/) })
     expect(toOutcome({ id: 1 }, 0)).toMatchObject({ kind: 'failure', message: expect.stringMatching(/not a JSON-RPC/) })
     expect(toOutcome('text', 0).kind).toBe('failure')
   })
@@ -411,6 +411,21 @@ describe('JsonRpcSocket', () => {
     expect(await first).toMatchObject({ kind: 'result', result: 3 })
     expect(await second).toMatchObject({ kind: 'result', result: 7, durationMs: 7 })
     expect(fake.requests.map((request) => request.id)).toEqual([1, 2])
+    expect(socket.pendingCount).toBe(0)
+  })
+
+  it.each([undefined, '1.0'])('call_InvalidResponseVersion_FailsTheMatchingCall (%s)', async (jsonrpc) => {
+    // Arrange
+    const { socket, fake } = await connected()
+
+    // Act
+    const invalid = socket.call(buildRequest('add', [1, 2], 1))
+    const valid = socket.call(buildRequest('add', [3, 4], 2))
+    fake.receive([{ jsonrpc, result: 3, id: 1 }, { jsonrpc: '2.0', result: 7, id: 2 }])
+
+    // Assert
+    await expect(invalid).resolves.toMatchObject({ kind: 'failure', message: 'The response is not a JSON-RPC 2.0 response.' })
+    await expect(valid).resolves.toMatchObject({ kind: 'result', result: 7 })
     expect(socket.pendingCount).toBe(0)
   })
 

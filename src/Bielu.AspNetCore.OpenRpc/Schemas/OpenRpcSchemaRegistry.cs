@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
@@ -52,6 +53,71 @@ public sealed class OpenRpcSchemaRegistry
         ArgumentNullException.ThrowIfNull(type);
 
         return Export(type);
+    }
+
+    /// <summary>
+    /// Preserves nullability at a method's use of a type. Generic argument annotations are absent from the CLR
+    /// type, so they cannot be part of a collection schema shared with other parameters or results.
+    /// </summary>
+    internal JsonNode GetMethodSchema(NullabilityInfo nullability) =>
+        ApplyNullability(GetSchema(nullability.Type), nullability);
+
+    private JsonNode ApplyNullability(JsonNode schema, NullabilityInfo nullability)
+    {
+        var updated = ApplyCollectionNullability(schema, nullability);
+        return !nullability.Type.IsValueType && nullability.ReadState == NullabilityState.Nullable
+            ? AllowNull(ReferenceEquals(updated, schema) ? schema.DeepClone() : updated)
+            : updated;
+    }
+
+    private JsonNode ApplyCollectionNullability(JsonNode schema, NullabilityInfo nullability)
+    {
+        if (schema is not JsonObject collection || (nullability.ElementType is null && nullability.GenericTypeArguments.Length == 0))
+        {
+            return schema;
+        }
+
+        var contract = _serializerOptions.GetTypeInfo(nullability.Type);
+        var keyword = contract.Kind switch
+        {
+            JsonTypeInfoKind.Enumerable => "items",
+            JsonTypeInfoKind.Dictionary => "additionalProperties",
+            _ => null,
+        };
+
+        // A dictionary's value argument comes last, including when its key and value share the same CLR type.
+        var element = nullability.ElementType ?? nullability.GenericTypeArguments.LastOrDefault(argument => argument.Type == contract.ElementType);
+        if (keyword is null || element is null)
+        {
+            return schema;
+        }
+
+        // Recursive collections may have been hoisted. Use their schema as the basis of a copy for this use,
+        // leaving the component available for its other references.
+        if (collection["$ref"] is JsonValue reference && reference.TryGetValue<string>(out var pointer)
+            && pointer.StartsWith(SchemasPointer, StringComparison.Ordinal))
+        {
+            var name = pointer[SchemasPointer.Length..].Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+            if (_components.TryGetValue(name, out var target) && target is JsonObject targetCollection)
+            {
+                collection = targetCollection;
+            }
+        }
+
+        if (collection[keyword] is not { } child)
+        {
+            return schema;
+        }
+
+        var updated = ApplyNullability(child, element);
+        if (ReferenceEquals(updated, child))
+        {
+            return schema;
+        }
+
+        var copy = (JsonObject)collection.DeepClone();
+        copy[keyword] = updated;
+        return copy;
     }
 
     /// <summary>

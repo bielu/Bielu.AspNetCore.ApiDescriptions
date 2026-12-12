@@ -134,6 +134,39 @@ public class ReflectionOpenRpcMethodProviderTests
     }
 
     [Fact]
+    public async Task GetMethodsAsync_AnnotatedCollections_PreserveNullabilityAtEachUse()
+    {
+        // Arrange & Act
+        var methods = (await DescribeAllAsync(typeof(NullableCollections))).ToDictionary(method => method.Name);
+
+        // Assert
+        var echo = methods["Echo"];
+        Types(echo.Params[0].Value!.Schema["items"]!).ShouldBe(["string", "null"]);
+        echo.Params[1].Value!.Schema["items"]!["type"]!.GetValue<string>().ShouldBe("string");
+        Types(echo.Result!.Value!.Schema["items"]!).ShouldBe(["string", "null"]);
+
+        var lookup = methods["Lookup"].Result!.Value!.Schema;
+        var items = lookup["additionalProperties"]!["items"]!["anyOf"]!.AsArray();
+        items[0]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Pet");
+        items[1]!["type"]!.GetValue<string>().ShouldBe("null");
+    }
+
+    [Fact]
+    public async Task GetMethodsAsync_RecursiveCollectionWithNullableItems_KeepsTheSharedComponentStrict()
+    {
+        // Arrange
+        var conventions = ReflectionMethodConventions.Default(null);
+
+        // Act
+        var (methods, registry) = await DescribeWithAsync(typeof(NullableCollections), conventions);
+
+        // Assert
+        var result = methods.Single(method => method.Name == "Recursive").Result!.Value!.Schema;
+        result["items"]!["anyOf"]!.AsArray()[1]!["type"]!.GetValue<string>().ShouldBe("null");
+        registry.Components["ListOfPet"]!["items"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/schemas/Pet");
+    }
+
+    [Fact]
     public async Task GetMethodsAsync_Results_UnwrapTasks()
     {
         // Act
@@ -367,6 +400,15 @@ public class ReflectionOpenRpcMethodProviderTests
         public string Name() => string.Empty;
 
         public int? Count() => null;
+    }
+
+    private sealed class NullableCollections
+    {
+        public Task<List<string?>> Echo(List<string?> nullable, List<string> nonNullable) => Task.FromResult(nullable);
+
+        public Dictionary<string, Pet?[]> Lookup() => [];
+
+        public List<Pet?> Recursive() => [];
     }
 
     private sealed class Nullables

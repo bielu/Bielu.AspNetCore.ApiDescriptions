@@ -81,6 +81,11 @@ jsonRpc.AddOpenRpcDiscovery(app.Services);
 | `UseSingleObjectParameterDeserialization` | the parameter type's properties as params, `paramStructure: by-name` |
 | `ClientRequiresNamedArguments` | `paramStructure: by-name` |
 
+StreamJsonRpc can dispatch CLR overloads under one RPC name. OpenRPC requires a single method entry per name.
+Use distinct `[JsonRpcMethod("name")]` values if you can change the wire names. To keep a shared wire name,
+use a custom method provider or `AddMethod(...)` to describe it once and omit the overloaded target from automatic
+registration.
+
 `AddOpenRpcDiscovery()` answers `rpc.discover` with the document `MapOpenRpc()` serves, under any of StreamJsonRpc's
 formatters. Two kinds of number can't be carried exactly as numbers, so they change type:
 
@@ -93,7 +98,8 @@ formatters. Two kinds of number can't be carried exactly as numbers, so they cha
 
 Parameter and result schemas are generated with `System.Text.Json`'s `JsonSchemaExporter`, using
 `OpenRpcOptions.SerializerOptions`. Set it to the options your JSON-RPC server serializes with, so the schemas match
-what it sends. Without it, the web defaults are used (camelCase names, numbers as numbers).
+what it sends. Without it, the web defaults are used (camelCase names, numbers as numbers). Nullable annotations on
+reflected collection parameters and results also apply to array items and dictionary values.
 
 Every object type gets a component in `components/schemas` and is referenced from where it is used, so a type is
 described once and types that contain themselves work. A collection is written inline, unless a type reaches itself
