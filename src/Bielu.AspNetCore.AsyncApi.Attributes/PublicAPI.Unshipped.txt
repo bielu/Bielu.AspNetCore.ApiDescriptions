@@ -1,4 +1,1 @@
 #nullable enable
-Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute
-Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute.AsyncApiTagsAttribute(params string![]! tags) -> void
-Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute.Tags.get -> string![]!

@@ -114,3 +114,6 @@ Bielu.AspNetCore.AsyncApi.Attributes.SendOperationAttribute
 Bielu.AspNetCore.AsyncApi.Attributes.SendOperationAttribute.SendOperationAttribute() -> void
 Bielu.AspNetCore.AsyncApi.Attributes.SendOperationAttribute.SendOperationAttribute(System.Type! messagePayloadType) -> void
 Bielu.AspNetCore.AsyncApi.Attributes.SendOperationAttribute.SendOperationAttribute(System.Type! messagePayloadType, params string![]! tags) -> void
+Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute
+Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute.AsyncApiTagsAttribute(params string![]! tags) -> void
+Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiTagsAttribute.Tags.get -> string![]!

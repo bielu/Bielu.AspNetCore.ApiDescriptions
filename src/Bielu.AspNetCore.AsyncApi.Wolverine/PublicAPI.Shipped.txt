@@ -18,3 +18,4 @@ Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions.WithExternalDocs<TM
 Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions.WithMessageTraits<TMessage>(params string![]! traitKeys) -> Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions!
 Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions.WithOperationTraits<TMessage>(params string![]! traitKeys) -> Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions!
 Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions.DescribeCloudEvents(params System.Uri![]! endpointUris) -> Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions!
+Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions.IncludeActions(params ByteBard.AsyncAPI.Models.AsyncApiAction[]! actions) -> Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions!

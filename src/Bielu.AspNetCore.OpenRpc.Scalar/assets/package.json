@@ -1,6 +1,6 @@
 {
   "name": "@bielu/scalar-openrpc",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "OpenRPC document type for the Scalar API Reference. Shows the methods of a JSON-RPC API, from its OpenRPC document, next to the OpenAPI and AsyncAPI documents of the same app.",
   "license": "MIT",
   "author": "Arkadiusz Biel",
