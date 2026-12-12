@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
+import { stringify } from 'lossless-json'
 import {
   computed,
   onBeforeUnmount,
@@ -32,6 +33,7 @@ import {
 } from '../../helpers/jsonrpc-request'
 import {
   callOverHttp,
+  serializeRequest,
   type CallOutcome,
   type FetchLike,
   type SocketEvent,
@@ -65,7 +67,7 @@ const props = defineProps<{
   timeoutMs?: number
 }>()
 
-const json = (value: unknown) => JSON.stringify(value, null, 2)
+const json = (value: unknown) => stringify(value, null, 2) ?? ''
 
 // Server, variables and the URL they make; editing the URL by hand overrides them until the server changes.
 const serverIndex = ref(0)
@@ -98,6 +100,10 @@ const exampleIndex = ref(0)
 const paramsText = ref('')
 const editorError = ref<string>()
 const notification = ref(false)
+const notificationOnly = computed(() => props.method.result === undefined)
+const sendAsNotification = computed(
+  () => notificationOnly.value || notification.value,
+)
 const names = computed(() => paramNames(props.method.params))
 
 /** Params that are unresolved references: the console cannot tell their names or positions, so it does not send. */
@@ -241,7 +247,7 @@ const disconnect = () => connection.value?.socket.close()
  * connection are taken when the call starts, so a URL edited while it connects cannot send it somewhere else.
  */
 const send = async (request: JsonRpcRequest): Promise<CallOutcome> => {
-  appendLog(log, 'out', JSON.stringify(request))
+  appendLog(log, 'out', serializeRequest(request))
   const target = url.value
   const kind = transport.value
   const shared = connection.value
@@ -300,7 +306,7 @@ const sendRequest = async () => {
         props.method.name,
         parsed.value ? toRequestParams(parsed.value, names.value) : [],
         parsed.value ? structureOf(parsed.value) : props.method.paramStructure,
-        notification.value ? null : nextRequestId(),
+        sendAsNotification.value ? null : nextRequestId(),
       ),
     )
   } finally {
@@ -477,9 +483,11 @@ const clearLog = () => log.splice(0)
     <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
       <label class="flex items-center gap-1.5 text-xs text-c-2">
         <input
-          v-model="notification"
           class="bo-console-notification"
-          type="checkbox" />
+          type="checkbox"
+          :checked="sendAsNotification"
+          :disabled="notificationOnly"
+          @change="notification = !notification" />
         Send as a notification (no id, no response)
       </label>
       <ScalarButton

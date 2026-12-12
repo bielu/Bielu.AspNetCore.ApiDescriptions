@@ -259,6 +259,99 @@ public class ReflectionOpenRpcMethodProviderTests
     }
 
     [Fact]
+    public async Task GetMethodsAsync_DtoCollections_PreserveNullableItemsInComponentsAndFlattenedParams()
+    {
+        // Arrange
+        var flattened = new ReflectionMethodConventions { UsesSingleObjectParameter = _ => true };
+
+        // Act
+        var (methods, _) = await DescribeWithAsync(typeof(SingleObjectTarget<CollectionRequest>), flattened);
+        var registry = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict);
+        registry.GetSchema(typeof(CollectionRequest));
+
+        // Assert
+        var parameters = methods.Single().Params.ToDictionary(param => param.Value!.Name, param => param.Value!.Schema);
+        var properties = registry.Components[nameof(CollectionRequest)]!["properties"]!;
+        foreach (var schema in new[] { parameters["nullable"], properties["nullable"]! })
+        {
+            Types(schema["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        foreach (var schema in new[] { parameters["lookup"], properties["lookup"]! })
+        {
+            Types(schema["additionalProperties"]!["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        foreach (var schema in new[] { parameters["optional"], properties["optional"]! })
+        {
+            Types(schema).ShouldBe(["array", "null"]);
+            Types(schema["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        // A strict collection of the same CLR type continues to reject null items.
+        var strict = properties["strict"]!;
+        if (strict["$ref"] is not null)
+        {
+            strict = registry.Components["ListOfString"]!;
+        }
+
+        Types(strict["items"]!).ShouldBe(["string"]);
+    }
+
+    [Fact]
+    public void GetSchema_HoistedNullableCollection_PreservesContainerAndItemNullability()
+    {
+        // Arrange
+        var registry = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict);
+
+        // Act
+        registry.GetSchema(typeof(HoistedCollectionRequest));
+
+        // Assert
+        var names = registry.Components[nameof(HoistedCollectionRequest)]!["properties"]!["names"]!;
+        var branches = names["anyOf"]!.AsArray();
+        Types(branches[0]!["items"]!).ShouldBe(["string", "null"]);
+        Types(branches[1]!).ShouldBe(["null"]);
+        Types(registry.Components["ListOfString"]!["items"]!).ShouldBe(["string"]);
+    }
+
+    [Fact]
+    public async Task GetMethodsAsync_GenericCollectionContracts_UseTheElementAnnotation()
+    {
+        // Arrange
+        var flattened = new ReflectionMethodConventions { UsesSingleObjectParameter = _ => true };
+
+        // Act
+        var (methods, _) = await DescribeWithAsync(typeof(SingleObjectTarget<TaggedCollectionRequest>), flattened);
+        var registry = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict);
+        registry.GetSchema(typeof(TaggedCollectionRequest));
+
+        // Assert
+        var parameters = methods.Single().Params.ToDictionary(param => param.Value!.Name, param => param.Value!.Schema);
+        var properties = registry.Components[nameof(TaggedCollectionRequest)]!["properties"]!;
+        foreach (var schema in new[] { parameters["strict"], properties["strict"]! })
+        {
+            Types(schema["items"]!).ShouldBe(["string"]);
+        }
+
+        foreach (var schema in new[] { parameters["nullable"], properties["nullable"]! })
+        {
+            Types(schema["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        foreach (var schema in new[] { parameters["lookup"], properties["lookup"]! })
+        {
+            Types(schema["additionalProperties"]!).ShouldBe(["string", "null"]);
+        }
+
+        foreach (var name in new[] { "buffer", "stream" })
+        {
+            Types(parameters[name]["items"]!).ShouldBe(["string", "null"]);
+            Types(properties[name]!["items"]!).ShouldBe(["string", "null"]);
+        }
+    }
+
+    [Fact]
     public async Task GetMethodsAsync_ExplicitParameterName_IsTransformedToo()
     {
         // Arrange
@@ -369,6 +462,21 @@ public class ReflectionOpenRpcMethodProviderTests
 
         public Chain? Next { get; set; }
     }
+
+    private sealed record CollectionRequest(List<string> Strict, List<string?> Nullable, List<string?>? Optional, Dictionary<string, string?[]> Lookup);
+
+    private sealed record HoistedCollectionRequest(List<List<string>> A, List<List<string>> B, List<string?>? Names);
+
+    private sealed record TaggedCollectionRequest(
+        TaggedList<string, string?> Strict,
+        TaggedList<string?, string> Nullable,
+        ValueFirstDictionary<string?, string> Lookup,
+        ReadOnlyMemory<string?> Buffer,
+        IAsyncEnumerable<string?> Stream);
+
+    private sealed class TaggedList<T, TTag> : List<T>;
+
+    private sealed class ValueFirstDictionary<TValue, TKey> : Dictionary<TKey, TValue> where TKey : notnull;
 
     private sealed class SingleObjectTarget<T>
     {

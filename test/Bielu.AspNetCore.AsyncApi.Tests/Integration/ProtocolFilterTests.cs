@@ -293,6 +293,56 @@ public class ProtocolFilterTests
         onRemote.Servers.Select(server => server.Reference.Reference).ShouldBe(["#/servers/remote"]);
     }
 
+    [Fact]
+    public void Apply_ComponentOperationChains_RemovesOnlyOperationsOnFilteredChannels()
+    {
+        // Arrange
+        var kept = OperationOn("#/channels/kept");
+        kept.Reply = new AsyncApiOperationReply { Channel = new AsyncApiChannelReference("#/channels/removed") };
+        var document = new AsyncApiDocument
+        {
+            Servers = new Dictionary<string, AsyncApiServer>
+            {
+                ["broker"] = new() { Host = "localhost:9092", Protocol = "kafka" },
+                ["queues"] = new() { Host = "localhost:1883", Protocol = "mqtt" },
+            },
+            Channels = new Dictionary<string, AsyncApiChannel>
+            {
+                ["kept"] = ChannelOn("#/servers/broker"),
+                ["removed"] = new AsyncApiChannelReference("#/components/channels/removed"),
+            },
+            Operations = new Dictionary<string, AsyncApiOperation>
+            {
+                ["kept"] = new AsyncApiOperationReference("#/components/operations/kept"),
+                ["removed"] = new AsyncApiOperationReference("#/components/operations/alias"),
+            },
+            Components = new AsyncApiComponents
+            {
+                Channels = new Dictionary<string, AsyncApiChannel> { ["removed"] = ChannelOn("#/servers/queues") },
+                Operations = new Dictionary<string, AsyncApiOperation>
+                {
+                    ["kept"] = kept,
+                    ["removed"] = OperationOn("#/channels/removed"),
+                    ["alias"] = new AsyncApiOperationReference("#/components/operations/removed"),
+                },
+            },
+        };
+
+        // Act
+        AsyncApiProtocolFilter.Apply(document, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "kafka" });
+        AsyncApiReplyReconciler.Apply(document);
+
+        // Assert
+        document.Operations.Keys.ShouldBe(["kept"]);
+        document.Components.Operations.Keys.ShouldBe(["kept"]);
+        document.Operations["kept"].ShouldBeOfType<AsyncApiOperationReference>().Reference.Reference
+            .ShouldBe("#/components/operations/kept");
+        kept.Reply.ShouldBeNull();
+        var json = AsyncApiSerializationHelper.SerializeV3ToJson(document);
+        json.ShouldNotContain("#/channels/removed");
+        json.ShouldNotContain("#/servers/queues");
+    }
+
     private static AsyncApiChannel ChannelOn(params string[] servers)
     {
         var channel = new AsyncApiChannel();

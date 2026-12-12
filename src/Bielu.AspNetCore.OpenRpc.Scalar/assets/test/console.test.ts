@@ -36,6 +36,7 @@ const addRaw = {
     { name: 'a', required: true, schema: { type: 'number' } },
     { name: 'b', required: true, schema: { type: 'number' } },
   ],
+  result: { name: 'sum', schema: { type: 'number' } },
   servers: [{ name: 'local', url: 'ws://localhost:5280/rpc' }],
 }
 const add = method(addRaw)
@@ -100,6 +101,40 @@ describe('OpenRpcConsole', () => {
     // Assert
     expect(asArray).toEqual([1, 2])
     expect(JSON.parse(params(view))).toEqual({ a: 1, b: 2 })
+  })
+
+  it('Console_LargeNumericParams_SurviveReshapingAndBothTransports', async () => {
+    // Arrange
+    const { sockets, createSocket } = fakeSockets()
+    const fetch = vi.fn<FetchLike>().mockResolvedValue({ ok: true, status: 204, text: async () => '' })
+    const view = await render({
+      method: method({
+        ...addRaw,
+        result: undefined,
+        servers: [{ url: 'http://localhost/rpc' }, { url: 'ws://localhost/rpc' }],
+      }),
+      createSocket,
+      fetch,
+    })
+    await setParams(view, '{"a":{"id":9007199254740993},"b":0.1234567890123456789}')
+
+    // Act
+    await view.find('.bo-console-shape').trigger('click')
+    await view.find('.bo-console-send').trigger('click')
+    await flushPromises()
+    const httpOutcome = view.find('.bo-console-response').attributes('data-kind')
+    await view.find('.bo-console-url input').setValue('ws://localhost/rpc')
+    await view.find('.bo-console-send').trigger('click')
+    sockets[0]!.open()
+    await flushPromises()
+
+    // Assert
+    const body = '{"jsonrpc":"2.0","method":"add","params":[{"id":9007199254740993},0.1234567890123456789]}'
+    expect(fetch.mock.calls[0]?.[1].body).toBe(body)
+    expect(httpOutcome).toBe('sent')
+    expect(sockets[0]!.sent).toEqual([body])
+    expect(view.find('.bo-console-notification').attributes('disabled')).toBeDefined()
+    expect(view.find('.bo-console-response').attributes('data-kind')).toBe('sent')
   })
 
   it('Console_InvalidJson_IsNotSent', async () => {
