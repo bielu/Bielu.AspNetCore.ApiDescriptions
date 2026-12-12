@@ -20,7 +20,7 @@ internal sealed class OpenRpcDocumentComparer
     private static readonly HashSet<string> LiteralKeywords = ["enum", "const", "default"];
 
     /// <summary>Keywords whose object value maps names to schemas, so the keys are not keywords.</summary>
-    private static readonly HashSet<string> SchemaMaps = ["properties", "patternProperties", "definitions", "$defs", "dependencies"];
+    private static readonly HashSet<string> SchemaMaps = ["properties", "patternProperties", "definitions", "$defs", "dependentSchemas", "dependencies"];
 
     private readonly List<string> _warnings = [];
     private readonly List<UnresolvedReference> _unresolved = [];
@@ -289,53 +289,99 @@ internal sealed class OpenRpcDocumentComparer
         }
     }
 
-    /// <summary>
-    /// Reports a change between two schemas. A reference to another file inside either is recorded as unresolved:
-    /// the same reference on both sides compares equal, but what it points at may not be.
-    /// </summary>
     private void CompareSchema(JsonNode? @base, Side baseSide, JsonNode? head, Side headSide, string path, string message, List<DocumentChange> changes)
     {
-        FindExternalReferences(@base, baseSide, path, inSchemaMap: false);
-        FindExternalReferences(head, headSide, path, inSchemaMap: false);
-        if (!SchemaEquals(@base, head))
+        var baseTargets = CollectSchemaTargets(@base, baseSide, path);
+        var headTargets = CollectSchemaTargets(head, headSide, path);
+        if (!SchemaEquals(@base, head)
+            || baseTargets.Any(entry => headTargets.TryGetValue(entry.Key, out var target) && !SchemaEquals(entry.Value, target)))
         {
             changes.Add(new DocumentChange(path, message, ChangeSeverity.Breaking));
         }
     }
 
-    private void FindExternalReferences(JsonNode? node, Side side, string path, bool inSchemaMap)
+    /// <summary>
+    /// Walks the reachable schema graph without expanding recursive references. Each target is compared at the
+    /// first reference that reaches it. Visit object keys in ordinal order so equivalent documents agree on that path.
+    /// </summary>
+    private Dictionary<string, JsonNode> CollectSchemaTargets(JsonNode? schema, Side side, string path)
     {
-        switch (node)
+        var targets = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        var visited = new HashSet<JsonNode>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<(JsonNode? Schema, JsonObject? Resource, string Path)>();
+        pending.Enqueue((schema, null, path));
+
+        while (pending.TryDequeue(out var item))
         {
-            case JsonObject obj:
-                foreach (var (key, value) in obj)
+            Visit(item.Schema, item.Resource, item.Path, inSchemaMap: false);
+        }
+
+        return targets;
+
+        void Visit(JsonNode? node, JsonObject? resource, string location, bool inSchemaMap)
+        {
+            if (node is JsonObject obj)
+            {
+                // Match the validator's handling of a schema resource's fragment-only references.
+                if (!inSchemaMap && StartsSchemaResource(obj))
                 {
-                    // The values of enum, const and default are data, so a "$ref" in them is not a reference.
-                    if (!inSchemaMap && LiteralKeywords.Contains(key))
+                    resource = obj;
+                }
+
+                foreach (var (key, value) in obj.OrderBy(property => property.Key, StringComparer.Ordinal))
+                {
+                    if (!inSchemaMap && (AnnotationKeywords.Contains(key) || LiteralKeywords.Contains(key)))
                     {
                         continue;
                     }
 
-                    if (!inSchemaMap && key == "$ref" && value is JsonValue refValue && refValue.TryGetValue<string>(out var reference) && !reference.StartsWith('#'))
+                    if (!inSchemaMap && key == "$ref" && value is JsonValue refValue && refValue.TryGetValue<string>(out var reference))
                     {
-                        Unresolved(side, path, reference, "the schema there was compared by its reference only");
+                        var target = reference.StartsWith('#') ? ResolvePointer(resource ?? side.Root, reference) : null;
+                        if (target is not JsonObject && !(target is JsonValue flag && flag.TryGetValue<bool>(out _)))
+                        {
+                            Unresolved(side, location, reference, "the schema there was compared by its reference only");
+                        }
+                        else if (visited.Add(target))
+                        {
+                            var targetPath = $"{location}/$ref";
+                            targets.Add(targetPath, target);
+                            var targetResource = EnclosingSchemaResource(target);
+                            pending.Enqueue((target, targetResource, targetPath));
+                        }
                     }
                     else
                     {
-                        FindExternalReferences(value, side, $"{path}/{key}", inSchemaMap: !inSchemaMap && SchemaMaps.Contains(key));
+                        var token = key.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+                        Visit(value, resource, $"{location}/{token}", inSchemaMap: !inSchemaMap && SchemaMaps.Contains(key));
                     }
                 }
-
-                break;
-            case JsonArray array:
+            }
+            else if (node is JsonArray array)
+            {
                 for (var i = 0; i < array.Count; i++)
                 {
-                    FindExternalReferences(array[i], side, $"{path}/{i}", inSchemaMap: false);
+                    Visit(array[i], resource, $"{location}/{i}", inSchemaMap: false);
                 }
-
-                break;
+            }
         }
     }
+
+    private static JsonObject? EnclosingSchemaResource(JsonNode node)
+    {
+        for (var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (ancestor is JsonObject obj && StartsSchemaResource(obj))
+            {
+                return obj;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool StartsSchemaResource(JsonObject node) =>
+        node["$id"] is JsonValue value && value.TryGetValue<string>(out var id) && !id.StartsWith('#');
 
     /// <summary>
     /// The methods of a document by name. An entry given as a reference is resolved within the document, following

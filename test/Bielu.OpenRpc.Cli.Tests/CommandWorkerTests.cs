@@ -341,6 +341,40 @@ public class DiffCommandWorkerTests
     }
 
     [Fact]
+    public void Process_ChangedSchemaBehindLocalReference_FailsAsBreaking()
+    {
+        // Arrange
+        using var workspace = new CliTestWorkspace();
+        using var console = new ConsoleCapture();
+        const string document = """
+            {
+              "openrpc": "1.4.0",
+              "info": { "title": "Orders", "version": "1" },
+              "methods": [{
+                "name": "find",
+                "params": [{ "name": "id", "required": true, "schema": { "$ref": "#/components/contentDescriptors/Id/schema" } }]
+              }],
+              "components": { "contentDescriptors": { "Id": { "name": "id", "schema": { "type": "string" } } } }
+            }
+            """;
+        var context = new DiffCommandContext
+        {
+            BasePath = workspace.Write("base.json", document),
+            HeadPath = workspace.Write("head.json", document.Replace("string", "integer")),
+            FailOnBreaking = true,
+            Format = "json",
+        };
+
+        // Act
+        var exitCode = Run(workspace, context);
+
+        // Assert
+        exitCode.ShouldBe(CliExitCode.Failure);
+        workspace.Warnings.ShouldBeEmpty();
+        console.Text.ShouldContain("methods/find/params/id/schema");
+    }
+
+    [Fact]
     public void Process_UnresolvedReferenceWithFailOnBreaking_FailsAsIncomplete()
     {
         // Arrange

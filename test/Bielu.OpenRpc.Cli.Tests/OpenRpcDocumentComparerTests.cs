@@ -407,18 +407,18 @@ public class OpenRpcDocumentComparerTests
     }
 
     [Fact]
-    public void Compare_ExternalSchemaReference_IsUnresolved_ButInternalOnesAreNot()
+    public void Compare_ExternalSchemaReference_IsUnresolved_ButLiteralValuesAreIgnored()
     {
         // Arrange
-        var @base = With(Method("m", Param("a", """{ "$ref": "schemas.json#/Id" }"""), Result("""{ "$ref": "#/components/schemas/Sum" }""")));
-        var head = With(Method("m", Param("a", """{ "$ref": "schemas.json#/Id" }"""), Result("""{ "$ref": "#/components/schemas/Sum" }""")));
-        var enumOnly = With(Method("m", Param("a", """{ "enum": [{ "$ref": "not-a-reference" }] }""")));
+        var @base = With(Method("m", Param("a", """{ "$ref": "schemas.json#/Id" }"""), Result()));
+        var head = With(Method("m", Param("a", """{ "$ref": "schemas.json#/Id" }"""), Result()));
+        var literalValues = With(Method("m", Param("a", """{ "enum": [{ "$ref": "not-a-reference" }], "examples": [{ "$ref": "sample.json" }] }""")));
         var comparer = new OpenRpcDocumentComparer();
 
         // Act
         var changes = comparer.Compare(@base, head);
         var unresolved = comparer.UnresolvedReferences.ToList();
-        comparer.Compare(enumOnly, enumOnly);
+        comparer.Compare(literalValues, literalValues);
 
         // Assert
         changes.ShouldBeEmpty();
@@ -444,7 +444,90 @@ public class OpenRpcDocumentComparerTests
         comparer.UnresolvedReferences.Select(r => (r.Document, r.Path)).ShouldBe(
         [
             ("base", "components/schemas/User/properties/id"), ("head", "components/schemas/User/properties/id"),
-            ("base", "components/schemas/Admin/allOf/1"), ("head", "components/schemas/Admin/allOf/1"),
+            ("base", "components/schemas/Admin/allOf/1"), ("base", "components/schemas/Admin/allOf/0/$ref/properties/id"),
+            ("head", "components/schemas/Admin/allOf/1"), ("head", "components/schemas/Admin/allOf/0/$ref/properties/id"),
+        ]);
+    }
+
+    [Theory]
+    [InlineData("integer", true)]
+    [InlineData("string", false)]
+    public void Compare_RecursiveLocalSchemaTarget_ReportsAChangeOnlyWhenTheTargetChanges(string headType, bool changed)
+    {
+        // Arrange
+        const string schema = """{ "$ref": "#/components/contentDescriptors/Id/schema" }""";
+        const string components = """
+            { "contentDescriptors": { "Id": { "name": "id", "schema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "SCHEMA_TYPE" },
+                    "child": { "$ref": "#/components/contentDescriptors/Id/schema" }
+                }
+            } } } }
+            """;
+        var method = Method("m", Param("a", schema));
+        var before = WithComponents(components.Replace("SCHEMA_TYPE", "string"), method);
+        var after = WithComponents(components.Replace("SCHEMA_TYPE", headType), method);
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(before, after);
+
+        // Assert
+        comparer.UnresolvedReferences.ShouldBeEmpty();
+        if (changed)
+        {
+            changes.Summary().ShouldBe([("methods/m/params/a/schema", ChangeSeverity.Breaking)]);
+        }
+        else
+        {
+            changes.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public void Compare_ReferenceUnderSchemaId_UsesTheEnclosingResource()
+    {
+        // Arrange
+        const string schema = """{ "$ref": "#/components/contentDescriptors/Id/schema/properties/value" }""";
+        const string components = """
+            { "contentDescriptors": { "Id": { "name": "id", "schema": {
+                "$id": "id.json",
+                "definitions": { "Value": SCHEMA },
+                "properties": { "value": { "$ref": "#/definitions/Value" } }
+            } } } }
+            """;
+        var method = Method("m", Param("a", schema));
+        var before = WithComponents(components.Replace("SCHEMA", "true"), method);
+        var after = WithComponents(components.Replace("SCHEMA", "false"), method);
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        var changes = comparer.Compare(before, after);
+
+        // Assert
+        comparer.UnresolvedReferences.ShouldBeEmpty();
+        changes.Summary().ShouldBe([("methods/m/params/a/schema", ChangeSeverity.Breaking)]);
+    }
+
+    [Theory]
+    [InlineData("#/components/schemas/Missing")]
+    [InlineData("#unknown")]
+    public void Compare_UnsupportedOrMissingLocalSchemaTarget_IsUnresolved(string reference)
+    {
+        // Arrange
+        var schema = """{ "properties": { "examples": { "$ref": "REFERENCE" } } }""".Replace("REFERENCE", reference);
+        var document = With(Method("m", Param("a", schema)));
+        var comparer = new OpenRpcDocumentComparer();
+
+        // Act
+        comparer.Compare(document, document);
+
+        // Assert
+        comparer.UnresolvedReferences.ShouldBe(
+        [
+            new UnresolvedReference("base", "methods/m/params/a/schema/properties/examples", reference),
+            new UnresolvedReference("head", "methods/m/params/a/schema/properties/examples", reference),
         ]);
     }
 
