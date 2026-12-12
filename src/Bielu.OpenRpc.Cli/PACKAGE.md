@@ -31,8 +31,8 @@ a method that lost its result, and a changed param, result or component schema. 
 optional param, a param that became optional, documented errors, deprecation. Schema changes ignore annotations such as
 `description` and `title`. `--format` is `text`, `json` or `markdown`.
 
-References are followed within each document, including references to references; references to other files or URLs
-are not fetched. Whatever such a reference points at is not compared, and each one is reported as a warning on standard
+Local JSON Pointer references are followed within each document, including references inside schemas. The comparison
+handles recursive schemas. References it cannot resolve, including URLs and other files, produce warnings on standard
 error. `--fail-on-breaking` then fails the run, since the comparison is incomplete: exit code 1 means a breaking change
 or a reference that could not be compared. Without the flag the warnings are printed and the run succeeds.
 
