@@ -363,9 +363,11 @@ describe('OpenRpcConsole', () => {
   it('Console_CheckConnectionFailures_SayWhy', async () => {
     // Arrange
     let mode: 'error' | 'down' = 'error'
-    const fetch: FetchLike = async () => {
+    const fetch: FetchLike = async (_url, init) => {
       if (mode === 'down') throw new TypeError('Failed to fetch')
-      return { ok: true, status: 200, text: async () => '{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":1}' }
+      const { id } = JSON.parse(init.body)
+      const body = JSON.stringify({ jsonrpc: '2.0', error: { code: -32601, message: 'Method not found' }, id })
+      return { ok: true, status: 200, text: async () => body }
     }
     const view = await render({ method: method({ ...addRaw, servers: [{ url: 'http://x' }] }), fetch })
 

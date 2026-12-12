@@ -130,8 +130,31 @@ export const callOverHttp = async (url: string, request: JsonRpcRequest, options
         body: text,
       }
     }
-    const outcome = toOutcome(parsed, elapsed(), status)
-    return outcome.kind === 'failure' && !response.ok ? { ...outcome, message: `HTTP ${status}: ${outcome.message}` } : outcome
+    const durationMs = elapsed()
+    const failure = (message: string): CallOutcome => ({
+      kind: 'failure',
+      message: response.ok ? message : `HTTP ${status}: ${message}`,
+      durationMs,
+      status,
+      body: text,
+    })
+    if (!isRecord(parsed) || parsed.jsonrpc !== '2.0') {
+      return failure('The response is not a JSON-RPC 2.0 response.')
+    }
+
+    const outcome = toOutcome(parsed, durationMs, status)
+    // A server that could not read the request ID can still return a protocol error with a null ID.
+    if (outcome.kind === 'error' && parsed.id === null) {
+      return outcome
+    }
+    if (request.id === undefined) {
+      return failure('The server returned a response to a notification.')
+    }
+    if (parsed.id !== request.id) {
+      return failure('The response ID does not match the request ID.')
+    }
+
+    return outcome.kind === 'failure' ? failure(outcome.message) : outcome
   } catch (error) {
     return {
       kind: 'failure',

@@ -87,6 +87,47 @@ describe('callOverHttp', () => {
     expect(JSON.parse(init.body)).toEqual({ jsonrpc: '2.0', method: 'add', params: [1, 2], id: 1 })
   })
 
+  it.each([
+    ['{"jsonrpc":"2.0","id":99,"result":3}', /ID does not match/],
+    ['{"jsonrpc":"2.0","id":"1","result":3}', /ID does not match/],
+    ['{"jsonrpc":"2.0","result":3}', /ID does not match/],
+    ['{"jsonrpc":"2.0","id":null,"result":3}', /ID does not match/],
+    ['{"jsonrpc":"2.0","id":99,"error":{"code":1,"message":"Wrong call"}}', /ID does not match/],
+    ['{"jsonrpc":"1.0","id":1,"result":3}', /not a JSON-RPC 2.0 response/],
+    ['{"result":3}', /not a JSON-RPC 2.0 response/],
+  ])('callOverHttp_InvalidResponse_DoesNotAttributeItToTheCall (%s)', async (body, message) => {
+    // Arrange
+    const fetch: FetchLike = async () => response(200, body)
+
+    // Act
+    const outcome = await callOverHttp('http://x', buildRequest('add', [], 1), { fetch })
+
+    // Assert
+    expect(outcome).toMatchObject({ kind: 'failure', message: expect.stringMatching(message), body })
+  })
+
+  it('callOverHttp_ErrorWithNullId_PreservesTheProtocolError', async () => {
+    // Arrange
+    const fetch: FetchLike = async () => response(400, '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}')
+
+    // Act
+    const outcome = await callOverHttp('http://x', buildRequest('add', [], 1), { fetch })
+
+    // Assert
+    expect(outcome).toMatchObject({ kind: 'error', error: { code: -32700, message: 'Parse error' }, status: 400 })
+  })
+
+  it('callOverHttp_NotificationWithResult_Fails', async () => {
+    // Arrange
+    const fetch: FetchLike = async () => response(200, '{"jsonrpc":"2.0","result":3}')
+
+    // Act
+    const outcome = await callOverHttp('http://x', buildRequest('add', [], undefined), { fetch })
+
+    // Assert
+    expect(outcome).toMatchObject({ kind: 'failure', message: 'The server returned a response to a notification.' })
+  })
+
   it('callOverHttp_ErrorWithNon2xx_ReadsTheJsonRpcError', async () => {
     // Arrange
     const fetch: FetchLike = async () => response(500, '{"jsonrpc":"2.0","error":{"code":-32603,"message":"Internal error"},"id":1}')
