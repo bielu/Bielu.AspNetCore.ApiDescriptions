@@ -1,92 +1,73 @@
+---
+_disableAffix: true
+---
+
+<div class="landing-hero">
+
 # Bielu API Descriptions
 
-Tools for describing, generating, and validating API specifications for ASP.NET Core — spanning both
-request/response APIs and event-driven, workflow-based ones.
+Document events, JSON-RPC methods, and workflows. Generate descriptions from ASP.NET Core or bring your existing documents to Scalar.
 
-[Supported .NET versions and EOL policy](articles/supported-dotnet-versions.md) covers the current support matrix,
-planned framework additions, and when targets are removed from the package family.
+<div class="landing-actions">
+
+[Generate an API description](#choose-a-specification)
+[Add a Scalar plugin](articles/npm/overview.md)
+
+</div>
+
+[Supported .NET versions](articles/supported-dotnet-versions.md) · [API reference](api/index.md) · [GitHub](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions)
+
+</div>
+
+## Choose a specification
 
 <div class="landing-cards">
 
 <div class="landing-card">
 
-## AsyncAPI
+### AsyncAPI
 
-[Bielu.AspNetCore.AsyncApi](https://www.nuget.org/packages/Bielu.AspNetCore.AsyncApi/) generates
-[AsyncAPI](https://www.asyncapi.com/) documents from minimal or controller-based APIs — the same
-developer experience as `Microsoft.AspNetCore.OpenApi`, for event-driven channels and messages.
-
-- Runtime and build-time document generation
-- Document and schema transformers
-- Protocol bindings — AMQP, Anypoint MQ, Google Pub/Sub, HTTP, IBM MQ, JMS, Kafka, MQTT, MQTT 5, NATS, Pulsar, ROS 2, SNS, Solace, SQS, WebSockets, SignalR, gRPC, SSE, WebRTC
-- Interactive UI via [Scalar](https://scalar.com/)
-- CLI validation/diff and Roslyn analyzers
+Generate documentation for events, message channels, and the operations that send or receive them.
 
 [Get started with AsyncAPI →](articles/getting-started.md)
-&nbsp;·&nbsp;
-[API reference →](api/asyncapi/index.md)
 
 </div>
 
 <div class="landing-card">
 
-## Arazzo
+### OpenRPC
 
-[Bielu.Arazzo.NET](https://www.nuget.org/packages/Bielu.Arazzo.NET/) is the object model, writers,
-validation, and reader for the [Arazzo Specification](https://spec.openapis.org/arazzo/latest.html) —
-describing multi-step API workflows that can span both OpenAPI and AsyncAPI sources.
+Describe a JSON-RPC API from its .NET target class or show an existing OpenRPC document in Scalar.
 
-- `ArazzoDocument` model, JSON/YAML writers, structural validation
-- Runtime-expression parser/evaluator for the full spec §5.9 grammar
-- JSON and YAML readers with diagnostics (`Bielu.Arazzo.NET.Readers`)
-- `ArazzoWorkspace` — the seam for resolving workflow steps against live OpenAPI/AsyncAPI documents
+[Get started with OpenRPC →](articles/openrpc.md)
+
+</div>
+
+<div class="landing-card">
+
+### Arazzo
+
+Describe a workflow that calls several API operations, including HTTP requests and messages.
 
 [Get started with Arazzo →](articles/arazzo/overview.md)
-&nbsp;·&nbsp;
-[API reference →](api/arazzo/index.md)
 
 </div>
 
 <div class="landing-card">
 
-## Overlay
+### Overlay
 
-[Bielu.Overlay.NET](https://www.nuget.org/packages/Bielu.Overlay.NET/) implements the
-[Overlay Specification](https://spec.openapis.org/overlay/latest.html) — declarative, repeatable
-transformations of an API description, so reshaping a generated document is a reviewable artifact
-instead of imperative code.
-
-- `OverlayDocument` model, structural validation, and apply engine
-- Overlay 1.0.0 and 1.1.0, with version-gated semantics
-- Works on a `JsonNode` tree, so OpenAPI, AsyncAPI, and Arazzo descriptions are all valid targets
-- JSON and YAML readers with diagnostics (`Bielu.Overlay.NET.Readers`)
-- `dotnet overlay` CLI for applying and validating overlays
+Apply repeatable changes to OpenAPI, AsyncAPI, and Arazzo documents.
 
 [Get started with Overlay →](articles/overlay/overview.md)
-&nbsp;·&nbsp;
-[API reference →](api/overlay/index.md)
-
-</div>
-
-<div class="landing-card">
-
-## NPM packages
-
-The Scalar plugins behind the .NET packages, published to npm for JavaScript apps and static pages:
-`@bielu/scalar-arazzo` renders Arazzo workflows next to the OpenAPI and AsyncAPI documents they call, and
-`@bielu/scalar-signalr`, `@bielu/scalar-grpc` and `@bielu/scalar-broker` add live consoles.
-
-- Arazzo workflows in Scalar from two static documents, no server code
-- ES module, `<script>` and `pluginUrls` entry points
-- Technical and Pages views of each workflow
-
-[NPM packages →](articles/npm/overview.md)
-&nbsp;·&nbsp;
-[Arazzo for Scalar →](articles/npm/scalar-arazzo.md)
 
 </div>
 
 </div>
 
-> ⚠️ **Note:** Before version 1.0.0, these libraries are regarded as unstable and **breaking changes may be
-> introduced**.
+<a id="npm-packages"></a>
+
+## Publish and browse
+
+- **Scalar plugins** show OpenRPC, Arazzo, and LikeC4 documents and add interactive messaging consoles. [Find a Scalar plugin →](articles/npm/overview.md)
+- **API Catalog** lists the API descriptions an ASP.NET Core app serves. [Set up an API catalog →](articles/api-catalog/overview.md)

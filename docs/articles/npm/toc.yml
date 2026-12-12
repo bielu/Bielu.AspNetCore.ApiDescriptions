@@ -1,12 +1,12 @@
-- name: Overview
+- name: All Scalar plugins
   href: overview.md
+- name: OpenRPC for Scalar
+  href: ../scalar-openrpc.md#without-aspnet-core
 - name: Arazzo for Scalar
   href: scalar-arazzo.md
 - name: LikeC4 for Scalar
   href: scalar-likec4.md
-- name: Arazzo in Scalar (ASP.NET Core) →
+- name: Arazzo in Scalar for ASP.NET Core
   href: ../arazzo/scalar.md
-- name: OpenRPC in Scalar (ASP.NET Core) →
-  href: ../scalar-openrpc.md
-- name: Scalar consoles (ASP.NET Core) →
+- name: SignalR, gRPC, and broker consoles
   href: ../scalar-consoles.md

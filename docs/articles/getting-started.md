@@ -1,94 +1,88 @@
-﻿# Getting Started
+# Getting Started
 
-Bielu.AspNetCore.AsyncApi makes it easy to document your event-driven APIs in ASP.NET Core using a familiar API similar to OpenAPI.
+Generate an AsyncAPI document from a minimal ASP.NET Core app. In this example, an order service declares a
+channel and the event it sends. The app serves the description at `/asyncapi/v1.json`. You can run the
+example without running the MQTT broker listed in the document.
 
 ## Installation
 
-The current runtime libraries target .NET 10. See [Supported .NET versions](supported-dotnet-versions.md) for the
-support matrix, planned .NET 11 and .NET 12 support, and the policy for removing targets at Microsoft EOL.
-
-Install the core package and optionally the attributes package:
+Use the .NET 10 or .NET 11 SDK. The example uses `net10.0`. Pass `--framework net11.0` to `dotnet new`
+if you use .NET 11. See [Supported .NET versions](supported-dotnet-versions.md) for the current matrix.
 
 ```bash
-# Core package for AsyncAPI document generation
+dotnet new web --name OrdersApi --framework net10.0
+cd OrdersApi
 dotnet add package Bielu.AspNetCore.AsyncApi
-
-# Optional: Attributes package for annotating your classes
-dotnet add package Bielu.AspNetCore.AsyncApi.Attributes
-
-# Optional: Scalar UI for interactive documentation (recommended)
-dotnet add package Scalar.AspNetCore
 ```
 
 ## Basic Configuration
 
-In your `Program.cs`, add the AsyncAPI services and map the document endpoint.
+Replace `Program.cs` with this complete example.
 
 ```csharp
+using Bielu.AspNetCore.AsyncApi.Attributes;
 using Bielu.AspNetCore.AsyncApi.Extensions;
-using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add AsyncAPI services
-builder.Services.AddAsyncApi(options =>
-{
-    options.AddServer("mosquitto", "test.mosquitto.org", "mqtt", pathName: null, server =>
-    {
-        server.Description = "Test Mosquitto MQTT Broker";
-    });
-    
-    options.WithDefaultContentType("application/json")
-        .WithInfo("Smartylighting Streetlights API", "1.0.0")
-        .WithDescription("Manage city streetlights remotely.")
-        .WithLicense("Apache 2.0", "https://www.apache.org/licenses/LICENSE-2.0");
-});
+builder.Services.AddAsyncApi(options => options
+    .WithInfo("Orders API", "1.0.0")
+    .AddServer("broker", "localhost:1883", "mqtt"));
 
 var app = builder.Build();
 
-// Map the AsyncAPI document endpoint (defaults to /asyncapi/v1.json)
 app.MapAsyncApi();
-
-// Optional: render the document with Scalar
-app.MapScalarApiReference(options =>
-{
-    options.AddAsyncApiDocument("v1", "Streetlights API", "/asyncapi/v1.json");
-});
-
 app.Run();
+
+[AsyncApi]
+public sealed class OrderEvents
+{
+    [Channel("orders/created", Servers = ["broker"])]
+    [SendOperation(typeof(OrderCreated), OperationId = "publishOrderCreated")]
+    public void PublishOrderCreated(OrderCreated message)
+    {
+    }
+}
+
+public sealed record OrderCreated(string OrderId);
 ```
 
 ## Defining your first Channel
 
-Use attributes to define channels and operations on your message bus or hub classes.
-
-```csharp
-using Bielu.AspNetCore.AsyncApi.Attributes;
-
-[AsyncApi] // Tells the library to scan this class
-public class StreetlightMessageBus
-{
-    private const string LightMeasuredTopic = "subscribe/light/measured";
-
-    [Channel(LightMeasuredTopic, Servers = new[] { "mosquitto" })]
-    [SendOperation(typeof(LightMeasuredEvent), "Light", 
-        Summary = "Subscribe to environmental lighting conditions for a particular streetlight.")]
-    public void PublishLightMeasurement(LightMeasuredEvent lightMeasuredEvent)
-    {
-        // Logic to publish to your broker
-    }
-}
-```
+`[AsyncApi]` marks the class for discovery. `[Channel]` sets the address, and `[SendOperation]`
+declares that this app sends an `OrderCreated` message on it. The method describes the contract.
+Your application can publish the event through its existing messaging code.
 
 ## Accessing the Documentation
 
-Once your app is running:
+```bash
+dotnet run --no-launch-profile -- --urls http://localhost:5050
+```
 
-- **JSON Document**: `GET /asyncapi/v1.json`
-- **Scalar UI**: `GET /scalar` (if configured)
+Open [http://localhost:5050/asyncapi/v1.json](http://localhost:5050/asyncapi/v1.json). The document should
+include the channel address `orders/created`, the `publishOrderCreated` send operation, and the
+`OrderCreated` payload schema.
 
-For more advanced scenarios, see the following guides:
-- [Attributes](attributes.md)
-- [Configuration](configuration.md)
-- [Native AOT Support](native-aot.md)
-- [Scalar Consoles](scalar-consoles.md)
+## Browse the document in Scalar
+
+To add the UI, stop the app and install the Scalar integration.
+
+```bash
+dotnet add package Scalar.AspNetCore
+```
+
+Add `using Scalar.AspNetCore;` at the top of `Program.cs`. Insert this code before `app.Run();`.
+
+```csharp
+app.MapScalarApiReference(options =>
+    options.AddAsyncApiDocument("v1", "Orders API", "/asyncapi/v1.json"));
+```
+
+Run the app again and open [http://localhost:5050/scalar](http://localhost:5050/scalar).
+
+## Next steps
+
+- [Describe more channels and messages](attributes.md)
+- [Customize the generated document](configuration.md)
+- [Generate a document at build time](build-time-generation.md)
+- [Add an interactive Scalar console](scalar-consoles.md)

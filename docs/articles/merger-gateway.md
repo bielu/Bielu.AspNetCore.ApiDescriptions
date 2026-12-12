@@ -52,4 +52,4 @@ public class DownstreamMergerTransformer : IAsyncApiDocumentTransformer
 
 ## .NET Aspire Example
 
-The [Aspire Mini Shop](../../src/examples/aspire) example demonstrates a YARP API Gateway that merges AsyncAPI documents from Order Service, Inventory Service, and Notification Service using this library.
+The [Aspire Mini Shop](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/aspire) example demonstrates a YARP API Gateway that merges AsyncAPI documents from Order Service, Inventory Service, and Notification Service using this library.

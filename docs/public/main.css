@@ -11,18 +11,90 @@
     padding-bottom: 5px;
 }
 
-.landing-cards {
+.landing-hero {
+    padding: clamp(1.25rem, 5vw, 3.25rem);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 1rem;
+    background: linear-gradient(125deg, var(--bs-primary-bg-subtle, #e7f1ff), var(--bs-body-bg, #fff) 83%);
+    margin-bottom: 2rem;
+}
+
+.landing-hero h1 {
+    font-size: clamp(1.9rem, 5vw, 3.25rem);
+    line-height: 1.12;
+    margin: 0 0 0.7rem;
+}
+
+.landing-hero h1 + p {
+    font-size: clamp(1rem, 2.3vw, 1.25rem);
+    max-width: 55ch;
+}
+
+.landing-hero > p:last-child {
+    margin-bottom: 0;
+}
+
+.landing-actions p {
     display: flex;
     flex-wrap: wrap;
-    gap: 1.5rem;
-    margin: 1.5rem 0;
+    gap: 0.65rem;
+    margin: 1.25rem 0;
 }
-.landing-card {
-    flex: 1 1 320px;
+
+.landing-actions a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.5rem;
-    padding: 0.25rem 1.5rem 1rem;
+    background: var(--bs-body-bg, #fff);
+    color: var(--bs-body-color, #212529);
+    font-weight: 600;
+    text-decoration: none;
 }
-.landing-card h2 {
-    margin-top: 0.75rem;
+
+.landing-actions a:first-child {
+    background: #145bc0;
+    border-color: #145bc0;
+    color: #fff;
+}
+
+.landing-actions a:hover {
+    text-decoration: underline;
+}
+
+.landing-actions a:focus-visible {
+    outline: 2px solid var(--bs-body-color, #212529);
+    outline-offset: 3px;
+}
+
+.landing-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 1rem 0 2rem;
+}
+
+.landing-card {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    padding: 1.25rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 0.75rem;
+    background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+.landing-card h3 {
+    margin: 0 0 0.5rem;
+}
+
+.landing-card p:last-child {
+    margin-bottom: 0;
+}
+
+@media (max-width: 600px) {
+    .landing-cards {
+        grid-template-columns: 1fr;
+    }
 }
