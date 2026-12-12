@@ -1,5 +1,0 @@
----
-"bielu-aspnetcore-asyncapi": patch
----
-
-`dotnet openrpc diff --fail-on-breaking` no longer passes a comparison it could not complete. A param, result, error or method given through a `$ref` that does not resolve within its document (a reference to another file, say) used to be dropped silently, so a breaking change behind it went unreported, and an inline param or method compared against an unresolved reference was reported as removed. Every such reference, and every reference to another file inside a compared schema, is now reported as a warning naming the document, the path and the `$ref`, the affected params, result or errors are left out of the comparison rather than reported as changed, and `--fail-on-breaking` fails, saying the comparison was incomplete and listing the references. References to references within a document are followed. Without `--fail-on-breaking` the exit code is unchanged. Warnings now go to standard error, so `--format json` and `--format markdown` output stays valid.

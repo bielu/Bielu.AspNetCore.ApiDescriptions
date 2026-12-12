@@ -1,5 +1,11 @@
 # @bielu/scalar-arazzo
 
+## 1.3.2
+
+### Patch Changes
+
+- [#403](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/403) [`4c93393`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/4c933932c5bd6ede3e5e6ee579911b1993155ac2) Thanks [@bielu](https://github.com/bielu)! - The Arazzo and LikeC4 Scalar plugins now bundle DOMPurify 3.5.1, which fixes a `SAFE_FOR_TEMPLATES` bypass (GHSA-hrxw-jjj6-2g2j) and an earlier advisory (GHSA-qm7q-q8h9-jg8q). Both plugins now require `dompurify` `^3.5.0`.
+
 ## 1.3.1
 
 ### Patch Changes

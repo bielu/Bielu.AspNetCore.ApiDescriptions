@@ -187,3 +187,16 @@ Bielu.AspNetCore.AsyncApi.Transformers.AsyncApiDocumentTransformerContext.GetOrC
 Bielu.AspNetCore.AsyncApi.Transformers.AsyncApiJsonSchemaTransformerContext.GetOrCreateSchemaAsync(System.Type! type, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ByteBard.AsyncAPI.Models.AsyncApiJsonSchema!>!
 Bielu.AspNetCore.AsyncApi.Transformers.AsyncApiOperationTransformerContext.GetOrCreateSchemaAsync(System.Type! type, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ByteBard.AsyncAPI.Models.Interfaces.IAsyncApiSchema!>!
 const Bielu.AspNetCore.AsyncApi.Services.AsyncApiGeneratorConstants.DefaultInfoVersion = "1.0.0" -> string!
+Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiMemberMetadata.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiMemberMetadata.Tags.init -> void
+Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiTypeMetadata.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiTypeMetadata.Tags.init -> void
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.AddExcludedTag(string! tag) -> Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.AddIncludedProtocol(string! protocol) -> Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.AddIncludedTag(string! tag) -> Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.AddMemberFilter(System.Func<Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiTypeMetadata!, Bielu.AspNetCore.AsyncApi.Models.Metadata.AsyncApiMemberMetadata!, bool>! filter) -> Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.ExcludedTags.get -> System.Collections.Generic.ISet<string!>!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.IncludedProtocols.get -> System.Collections.Generic.ISet<string!>!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.IncludedTags.get -> System.Collections.Generic.ISet<string!>!
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.SpecVersion.get -> string?
+Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions.SpecVersion.set -> void

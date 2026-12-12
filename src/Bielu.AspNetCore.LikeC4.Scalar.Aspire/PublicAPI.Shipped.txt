@@ -1,6 +1,6 @@
 ﻿#nullable enable
 Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions
 const Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions.DefaultLikeC4RoutePattern = "/{documentName}.likec4.json" -> string!
-const Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions.DefaultPluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-likec4@0.1.0/dist/scalar-plugin.mjs" -> string!
 static Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions.AddLikeC4Document<TOptions>(this TOptions! options, string! documentName = "architecture", string? title = null, string! routePattern = "/{documentName}.likec4.json", bool isDefault = false) -> TOptions!
-static Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions.WithLikeC4(this Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>! builder, string! pluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-likec4@0.1.0/dist/scalar-plugin.mjs") -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>!
+const Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions.DefaultPluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-likec4@0.1.1/dist/scalar-plugin.mjs" -> string!
+static Bielu.AspNetCore.LikeC4.Scalar.Aspire.ScalarLikeC4AspireExtensions.WithLikeC4(this Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>! builder, string! pluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-likec4@0.1.1/dist/scalar-plugin.mjs") -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>!

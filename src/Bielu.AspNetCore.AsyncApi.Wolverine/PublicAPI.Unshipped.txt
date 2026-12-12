@@ -1,2 +1,1 @@
 #nullable enable
-Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions.IncludeActions(params ByteBard.AsyncAPI.Models.AsyncApiAction[]! actions) -> Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptions!

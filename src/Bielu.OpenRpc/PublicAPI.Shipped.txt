@@ -1,1 +1,277 @@
 #nullable enable
+Bielu.OpenRpc.Models.IOpenRpcExtensible
+Bielu.OpenRpc.Models.IOpenRpcExtensible.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.IOpenRpcExtensible.Extensions.set -> void
+Bielu.OpenRpc.Models.IOpenRpcSerializable
+Bielu.OpenRpc.Models.IOpenRpcSerializable.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcComponents
+Bielu.OpenRpc.Models.OpenRpcComponents.ContentDescriptors.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcContentDescriptor!>?
+Bielu.OpenRpc.Models.OpenRpcComponents.ContentDescriptors.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.Errors.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcError!>?
+Bielu.OpenRpc.Models.OpenRpcComponents.Errors.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.ExamplePairings.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcExamplePairing!>?
+Bielu.OpenRpc.Models.OpenRpcComponents.ExamplePairings.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.Examples.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcExample!>?
+Bielu.OpenRpc.Models.OpenRpcComponents.Examples.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.Links.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcLink!>?
+Bielu.OpenRpc.Models.OpenRpcComponents.Links.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.OpenRpcComponents() -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.Schemas.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcComponents.Schemas.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.Tags.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcTag!>?
+Bielu.OpenRpc.Models.OpenRpcComponents.Tags.set -> void
+Bielu.OpenRpc.Models.OpenRpcComponents.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcContact
+Bielu.OpenRpc.Models.OpenRpcContact.Email.get -> string?
+Bielu.OpenRpc.Models.OpenRpcContact.Email.set -> void
+Bielu.OpenRpc.Models.OpenRpcContact.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcContact.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcContact.Name.get -> string?
+Bielu.OpenRpc.Models.OpenRpcContact.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcContact.OpenRpcContact() -> void
+Bielu.OpenRpc.Models.OpenRpcContact.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcContact.Url.get -> string?
+Bielu.OpenRpc.Models.OpenRpcContact.Url.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Deprecated.get -> bool?
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Deprecated.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Name.get -> string!
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.OpenRpcContentDescriptor() -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Required.get -> bool?
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Required.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Schema.get -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Schema.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Summary.get -> string?
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.Summary.set -> void
+Bielu.OpenRpc.Models.OpenRpcContentDescriptor.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcDocument
+Bielu.OpenRpc.Models.OpenRpcDocument.Components.get -> Bielu.OpenRpc.Models.OpenRpcComponents?
+Bielu.OpenRpc.Models.OpenRpcDocument.Components.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcDocument.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.ExternalDocs.get -> Bielu.OpenRpc.Models.OpenRpcExternalDocs?
+Bielu.OpenRpc.Models.OpenRpcDocument.ExternalDocs.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.Info.get -> Bielu.OpenRpc.Models.OpenRpcInfo!
+Bielu.OpenRpc.Models.OpenRpcDocument.Info.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.Methods.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcMethod!>!>!
+Bielu.OpenRpc.Models.OpenRpcDocument.Methods.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.OpenRpc.get -> string!
+Bielu.OpenRpc.Models.OpenRpcDocument.OpenRpc.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.OpenRpcDocument() -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.Schema.get -> string?
+Bielu.OpenRpc.Models.OpenRpcDocument.Schema.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.Servers.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcServer!>?
+Bielu.OpenRpc.Models.OpenRpcDocument.Servers.set -> void
+Bielu.OpenRpc.Models.OpenRpcDocument.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcError
+Bielu.OpenRpc.Models.OpenRpcError.Code.get -> int
+Bielu.OpenRpc.Models.OpenRpcError.Code.set -> void
+Bielu.OpenRpc.Models.OpenRpcError.Data.get -> System.Text.Json.Nodes.JsonNode?
+Bielu.OpenRpc.Models.OpenRpcError.Data.set -> void
+Bielu.OpenRpc.Models.OpenRpcError.Message.get -> string!
+Bielu.OpenRpc.Models.OpenRpcError.Message.set -> void
+Bielu.OpenRpc.Models.OpenRpcError.OpenRpcError() -> void
+Bielu.OpenRpc.Models.OpenRpcError.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcExample
+Bielu.OpenRpc.Models.OpenRpcExample.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcExample.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcExample.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcExample.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcExample.Name.get -> string!
+Bielu.OpenRpc.Models.OpenRpcExample.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcExample.OpenRpcExample() -> void
+Bielu.OpenRpc.Models.OpenRpcExample.Summary.get -> string?
+Bielu.OpenRpc.Models.OpenRpcExample.Summary.set -> void
+Bielu.OpenRpc.Models.OpenRpcExample.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcExample.Value.get -> System.Text.Json.Nodes.JsonNode?
+Bielu.OpenRpc.Models.OpenRpcExample.Value.set -> void
+Bielu.OpenRpc.Models.OpenRpcExamplePairing
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Name.get -> string!
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.OpenRpcExamplePairing() -> void
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Params.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcExample!>!>!
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Params.set -> void
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Result.get -> Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcExample!>?
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.Result.set -> void
+Bielu.OpenRpc.Models.OpenRpcExamplePairing.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcExternalDocs
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.OpenRpcExternalDocs() -> void
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.Url.get -> string!
+Bielu.OpenRpc.Models.OpenRpcExternalDocs.Url.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo
+Bielu.OpenRpc.Models.OpenRpcInfo.Contact.get -> Bielu.OpenRpc.Models.OpenRpcContact?
+Bielu.OpenRpc.Models.OpenRpcInfo.Contact.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcInfo.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcInfo.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.License.get -> Bielu.OpenRpc.Models.OpenRpcLicense?
+Bielu.OpenRpc.Models.OpenRpcInfo.License.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.OpenRpcInfo() -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.TermsOfService.get -> string?
+Bielu.OpenRpc.Models.OpenRpcInfo.TermsOfService.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.Title.get -> string!
+Bielu.OpenRpc.Models.OpenRpcInfo.Title.set -> void
+Bielu.OpenRpc.Models.OpenRpcInfo.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcInfo.Version.get -> string!
+Bielu.OpenRpc.Models.OpenRpcInfo.Version.set -> void
+Bielu.OpenRpc.Models.OpenRpcLicense
+Bielu.OpenRpc.Models.OpenRpcLicense.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcLicense.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcLicense.Name.get -> string?
+Bielu.OpenRpc.Models.OpenRpcLicense.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcLicense.OpenRpcLicense() -> void
+Bielu.OpenRpc.Models.OpenRpcLicense.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcLicense.Url.get -> string?
+Bielu.OpenRpc.Models.OpenRpcLicense.Url.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink
+Bielu.OpenRpc.Models.OpenRpcLink.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcLink.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcLink.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.Method.get -> string?
+Bielu.OpenRpc.Models.OpenRpcLink.Method.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.Name.get -> string?
+Bielu.OpenRpc.Models.OpenRpcLink.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.OpenRpcLink() -> void
+Bielu.OpenRpc.Models.OpenRpcLink.Params.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcLink.Params.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.Server.get -> Bielu.OpenRpc.Models.OpenRpcServer?
+Bielu.OpenRpc.Models.OpenRpcLink.Server.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.Summary.get -> string?
+Bielu.OpenRpc.Models.OpenRpcLink.Summary.set -> void
+Bielu.OpenRpc.Models.OpenRpcLink.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcMethod
+Bielu.OpenRpc.Models.OpenRpcMethod.Deprecated.get -> bool?
+Bielu.OpenRpc.Models.OpenRpcMethod.Deprecated.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcMethod.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Errors.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcError!>!>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Errors.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Examples.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcExamplePairing!>!>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Examples.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.ExternalDocs.get -> Bielu.OpenRpc.Models.OpenRpcExternalDocs?
+Bielu.OpenRpc.Models.OpenRpcMethod.ExternalDocs.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Links.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcLink!>!>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Links.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Name.get -> string!
+Bielu.OpenRpc.Models.OpenRpcMethod.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.OpenRpcMethod() -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.ParamStructure.get -> Bielu.OpenRpc.Models.OpenRpcParamStructure?
+Bielu.OpenRpc.Models.OpenRpcMethod.ParamStructure.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Params.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcContentDescriptor!>!>!
+Bielu.OpenRpc.Models.OpenRpcMethod.Params.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Result.get -> Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcContentDescriptor!>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Result.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Servers.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcServer!>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Servers.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Summary.get -> string?
+Bielu.OpenRpc.Models.OpenRpcMethod.Summary.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.Tags.get -> System.Collections.Generic.IList<Bielu.OpenRpc.Models.OpenRpcReferenceable<Bielu.OpenRpc.Models.OpenRpcTag!>!>?
+Bielu.OpenRpc.Models.OpenRpcMethod.Tags.set -> void
+Bielu.OpenRpc.Models.OpenRpcMethod.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcParamStructure
+Bielu.OpenRpc.Models.OpenRpcParamStructure.ByName = 1 -> Bielu.OpenRpc.Models.OpenRpcParamStructure
+Bielu.OpenRpc.Models.OpenRpcParamStructure.ByPosition = 2 -> Bielu.OpenRpc.Models.OpenRpcParamStructure
+Bielu.OpenRpc.Models.OpenRpcParamStructure.Either = 0 -> Bielu.OpenRpc.Models.OpenRpcParamStructure
+Bielu.OpenRpc.Models.OpenRpcParamStructureExtensions
+Bielu.OpenRpc.Models.OpenRpcReference
+Bielu.OpenRpc.Models.OpenRpcReference.OpenRpcReference() -> void
+Bielu.OpenRpc.Models.OpenRpcReference.Ref.get -> string!
+Bielu.OpenRpc.Models.OpenRpcReference.Ref.set -> void
+Bielu.OpenRpc.Models.OpenRpcReference.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.IsReference.get -> bool
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.OpenRpcReferenceable() -> void
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.Reference.get -> Bielu.OpenRpc.Models.OpenRpcReference?
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.Reference.set -> void
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.Value.get -> T?
+Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.Value.set -> void
+Bielu.OpenRpc.Models.OpenRpcServer
+Bielu.OpenRpc.Models.OpenRpcServer.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcServer.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcServer.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcServer.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcServer.Name.get -> string?
+Bielu.OpenRpc.Models.OpenRpcServer.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcServer.OpenRpcServer() -> void
+Bielu.OpenRpc.Models.OpenRpcServer.Summary.get -> string?
+Bielu.OpenRpc.Models.OpenRpcServer.Summary.set -> void
+Bielu.OpenRpc.Models.OpenRpcServer.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcServer.Url.get -> string!
+Bielu.OpenRpc.Models.OpenRpcServer.Url.set -> void
+Bielu.OpenRpc.Models.OpenRpcServer.Variables.get -> System.Collections.Generic.IDictionary<string!, Bielu.OpenRpc.Models.OpenRpcServerVariable!>?
+Bielu.OpenRpc.Models.OpenRpcServer.Variables.set -> void
+Bielu.OpenRpc.Models.OpenRpcServerVariable
+Bielu.OpenRpc.Models.OpenRpcServerVariable.Default.get -> string!
+Bielu.OpenRpc.Models.OpenRpcServerVariable.Default.set -> void
+Bielu.OpenRpc.Models.OpenRpcServerVariable.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcServerVariable.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcServerVariable.Enum.get -> System.Collections.Generic.IList<string!>?
+Bielu.OpenRpc.Models.OpenRpcServerVariable.Enum.set -> void
+Bielu.OpenRpc.Models.OpenRpcServerVariable.OpenRpcServerVariable() -> void
+Bielu.OpenRpc.Models.OpenRpcServerVariable.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.Models.OpenRpcTag
+Bielu.OpenRpc.Models.OpenRpcTag.Description.get -> string?
+Bielu.OpenRpc.Models.OpenRpcTag.Description.set -> void
+Bielu.OpenRpc.Models.OpenRpcTag.Extensions.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>?
+Bielu.OpenRpc.Models.OpenRpcTag.Extensions.set -> void
+Bielu.OpenRpc.Models.OpenRpcTag.ExternalDocs.get -> Bielu.OpenRpc.Models.OpenRpcExternalDocs?
+Bielu.OpenRpc.Models.OpenRpcTag.ExternalDocs.set -> void
+Bielu.OpenRpc.Models.OpenRpcTag.Name.get -> string!
+Bielu.OpenRpc.Models.OpenRpcTag.Name.set -> void
+Bielu.OpenRpc.Models.OpenRpcTag.OpenRpcTag() -> void
+Bielu.OpenRpc.Models.OpenRpcTag.ToJsonNode() -> System.Text.Json.Nodes.JsonNode!
+Bielu.OpenRpc.OpenRpcVersion
+Bielu.OpenRpc.OpenRpcVersion.V1_0 = 0 -> Bielu.OpenRpc.OpenRpcVersion
+Bielu.OpenRpc.OpenRpcVersion.V1_1 = 1 -> Bielu.OpenRpc.OpenRpcVersion
+Bielu.OpenRpc.OpenRpcVersion.V1_2 = 2 -> Bielu.OpenRpc.OpenRpcVersion
+Bielu.OpenRpc.OpenRpcVersion.V1_3 = 3 -> Bielu.OpenRpc.OpenRpcVersion
+Bielu.OpenRpc.OpenRpcVersion.V1_4 = 4 -> Bielu.OpenRpc.OpenRpcVersion
+Bielu.OpenRpc.OpenRpcVersionExtensions
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.<Clone>$() -> Bielu.OpenRpc.Validation.OpenRpcDiagnostic!
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.Equals(Bielu.OpenRpc.Validation.OpenRpcDiagnostic? other) -> bool
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.IsWarning.get -> bool
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.IsWarning.init -> void
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.Message.get -> string!
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.Message.init -> void
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.OpenRpcDiagnostic(string! path, string! message, bool isWarning = false) -> void
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.Path.get -> string!
+Bielu.OpenRpc.Validation.OpenRpcDiagnostic.Path.init -> void
+Bielu.OpenRpc.Validation.OpenRpcValidator
+Bielu.OpenRpc.Writers.OpenRpcJsonWriter
+Bielu.OpenRpc.Writers.OpenRpcYamlWriter
+const Bielu.OpenRpc.OpenRpcVersionExtensions.Latest = Bielu.OpenRpc.OpenRpcVersion.V1_4 -> Bielu.OpenRpc.OpenRpcVersion
+override Bielu.OpenRpc.Validation.OpenRpcDiagnostic.Equals(object? obj) -> bool
+override Bielu.OpenRpc.Validation.OpenRpcDiagnostic.GetHashCode() -> int
+override Bielu.OpenRpc.Validation.OpenRpcDiagnostic.ToString() -> string!
+static Bielu.OpenRpc.Models.OpenRpcParamStructureExtensions.ToSpecString(this Bielu.OpenRpc.Models.OpenRpcParamStructure value) -> string!
+static Bielu.OpenRpc.Models.OpenRpcParamStructureExtensions.TryParse(string? value, out Bielu.OpenRpc.Models.OpenRpcParamStructure structure) -> bool
+static Bielu.OpenRpc.Models.OpenRpcReference.ToComponent(string! section, string! name) -> Bielu.OpenRpc.Models.OpenRpcReference!
+static Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.Of(Bielu.OpenRpc.Models.OpenRpcReference! reference) -> Bielu.OpenRpc.Models.OpenRpcReferenceable<T!>!
+static Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.Of(T! value) -> Bielu.OpenRpc.Models.OpenRpcReferenceable<T!>!
+static Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.implicit operator Bielu.OpenRpc.Models.OpenRpcReferenceable<T!>!(Bielu.OpenRpc.Models.OpenRpcReference! reference) -> Bielu.OpenRpc.Models.OpenRpcReferenceable<T!>!
+static Bielu.OpenRpc.Models.OpenRpcReferenceable<T>.implicit operator Bielu.OpenRpc.Models.OpenRpcReferenceable<T!>!(T! value) -> Bielu.OpenRpc.Models.OpenRpcReferenceable<T!>!
+static Bielu.OpenRpc.OpenRpcVersionExtensions.ToVersionString(this Bielu.OpenRpc.OpenRpcVersion version) -> string!
+static Bielu.OpenRpc.OpenRpcVersionExtensions.TryParse(string? value, out Bielu.OpenRpc.OpenRpcVersion version) -> bool
+static Bielu.OpenRpc.Validation.OpenRpcDiagnostic.operator !=(Bielu.OpenRpc.Validation.OpenRpcDiagnostic? left, Bielu.OpenRpc.Validation.OpenRpcDiagnostic? right) -> bool
+static Bielu.OpenRpc.Validation.OpenRpcDiagnostic.operator ==(Bielu.OpenRpc.Validation.OpenRpcDiagnostic? left, Bielu.OpenRpc.Validation.OpenRpcDiagnostic? right) -> bool
+static Bielu.OpenRpc.Validation.OpenRpcValidator.Validate(Bielu.OpenRpc.Models.OpenRpcDocument! document) -> System.Collections.Generic.IReadOnlyList<Bielu.OpenRpc.Validation.OpenRpcDiagnostic!>!
+static Bielu.OpenRpc.Writers.OpenRpcJsonWriter.Write(Bielu.OpenRpc.Models.IOpenRpcSerializable! value, bool indented = true) -> string!
+static Bielu.OpenRpc.Writers.OpenRpcYamlWriter.Write(Bielu.OpenRpc.Models.IOpenRpcSerializable! value) -> string!
