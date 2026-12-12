@@ -11,7 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Bielu.AspNetCore.AsyncApi" Version="3.4.0" />
     <PackageReference Include="Bielu.AspNetCore.AsyncApi.Attributes" Version="3.4.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
   </ItemGroup>
 
 </Project>

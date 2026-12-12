@@ -20,7 +20,7 @@ cd "$repo_root"
 
 TEMPLATES=(asyncapi-webapi asyncapi-signalr asyncapi-grpc asyncapi-console asyncapi-sln)
 FRAMEWORKS=(net10.0 net11.0)
-declare -A HOSTING_VERSION=([net10.0]=10.0.15 [net11.0]=11.0.0)
+declare -A HOSTING_VERSION=([net10.0]=10.0.16 [net11.0]=11.0.1)
 HIVE="$WORK/hive"
 
 echo "==> Packing the template pack"
