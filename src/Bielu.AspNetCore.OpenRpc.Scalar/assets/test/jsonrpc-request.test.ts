@@ -219,10 +219,9 @@ describe('parseParams', () => {
     expect(!parsed.ok && parsed.error).toMatch(/not valid JSON/)
   })
 
-  it('parseParams_Scalar_IsRejected', () => {
+  it.each(['42', 'null', '1.0', '9007199254740993'])('parseParams_Scalar_%s_IsRejected', (input) => {
     // Act / Assert
-    expect(parseParams('42', undefined)).toMatchObject({ ok: false, error: expect.stringMatching(/JSON object/) })
-    expect(parseParams('null', undefined).ok).toBe(false)
+    expect(parseParams(input, undefined)).toMatchObject({ ok: false, error: expect.stringMatching(/JSON object/) })
   })
 
   it('parseParams_ShapeAgainstParamStructure_IsRejected', () => {

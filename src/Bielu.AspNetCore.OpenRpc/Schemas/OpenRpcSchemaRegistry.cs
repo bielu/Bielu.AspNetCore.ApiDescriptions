@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -86,12 +87,84 @@ public sealed class OpenRpcSchemaRegistry
             _ => null,
         };
 
-        // A dictionary's value argument comes last, including when its key and value share the same CLR type.
-        var element = nullability.ElementType ?? nullability.GenericTypeArguments.LastOrDefault(argument => argument.Type == contract.ElementType);
-        if (keyword is null || element is null)
+        if (keyword is null)
         {
             return schema;
         }
+
+        var element = nullability.ElementType ?? GetGenericElementNullability(nullability, contract);
+        return element is null ? schema : ApplyCollectionItemNullability(collection, keyword, element);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075",
+        Justification = "Interface metadata is optional here. When the mapping cannot be found, the serializer's schema is retained.")]
+    private static NullabilityInfo? GetGenericElementNullability(NullabilityInfo collection, JsonTypeInfo contract)
+    {
+        // Match the generic parameter on the open interface. Two parameters can have the same closed CLR type
+        // while carrying different annotations, and a derived collection can reorder its parameters.
+        var definition = collection.Type.GetGenericTypeDefinition();
+        // The built-in memory converters expose the single type argument as items without an enumerable interface.
+        if (definition == typeof(Memory<>) || definition == typeof(ReadOnlyMemory<>))
+        {
+            return collection.GenericTypeArguments[0];
+        }
+
+        var parameters = definition.GetGenericArguments();
+        NullabilityInfo? element = null;
+        foreach (var candidate in definition.GetInterfaces().Prepend(definition))
+        {
+            if (!candidate.IsGenericType)
+            {
+                continue;
+            }
+
+            var candidateDefinition = candidate.GetGenericTypeDefinition();
+            var matches = contract.Kind == JsonTypeInfoKind.Dictionary
+                ? candidateDefinition == typeof(IDictionary<,>) || candidateDefinition == typeof(IReadOnlyDictionary<,>)
+                : candidateDefinition == typeof(IEnumerable<>) || candidateDefinition == typeof(IAsyncEnumerable<>);
+            if (!matches)
+            {
+                continue;
+            }
+
+            var index = Array.IndexOf(parameters, candidate.GetGenericArguments()[^1]);
+            if (index < 0 || collection.GenericTypeArguments[index].Type != contract.ElementType)
+            {
+                continue;
+            }
+
+            var annotation = collection.GenericTypeArguments[index];
+            // Multiple collection interfaces can close over the same type. Use an annotation only when its
+            // parameter is unambiguous.
+            if (element is not null && !ReferenceEquals(element, annotation))
+            {
+                return null;
+            }
+
+            element = annotation;
+        }
+
+        return element;
+    }
+
+    private JsonObject ApplyCollectionItemNullability(JsonObject schema, string keyword, NullabilityInfo element)
+    {
+        // A nullable reference produced by the hoister has a collection branch and a separate null branch.
+        if (schema["anyOf"] is JsonArray branches && branches is [JsonObject branch, JsonObject nullBranch]
+            && branch["$ref"] is not null && IsNull(nullBranch["type"]))
+        {
+            var updatedBranch = ApplyCollectionItemNullability(branch, keyword, element);
+            if (ReferenceEquals(updatedBranch, branch))
+            {
+                return schema;
+            }
+
+            var updatedSchema = (JsonObject)schema.DeepClone();
+            updatedSchema["anyOf"]![0] = updatedBranch;
+            return updatedSchema;
+        }
+
+        var collection = schema;
 
         // Recursive collections may have been hoisted. Use their schema as the basis of a copy for this use,
         // leaving the component available for its other references.

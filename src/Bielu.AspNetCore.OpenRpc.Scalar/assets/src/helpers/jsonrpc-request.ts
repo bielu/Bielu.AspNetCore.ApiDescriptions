@@ -178,7 +178,7 @@ export const parseParams = (text: string, structure: ParamStructure | undefined)
   } catch (error) {
     return { ok: false, error: `The params are not valid JSON: ${error instanceof Error ? error.message : String(error)}` }
   }
-  if (typeof value !== 'object' || value === null) {
+  if (typeof value !== 'object' || value === null || value instanceof LosslessNumber) {
     return { ok: false, error: 'The params must be a JSON object (by name) or a JSON array (by position).' }
   }
   if (structure === 'by-name' && Array.isArray(value)) {
