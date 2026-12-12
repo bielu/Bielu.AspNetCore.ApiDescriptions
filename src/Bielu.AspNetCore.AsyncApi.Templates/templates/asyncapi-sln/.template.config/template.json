@@ -29,18 +29,18 @@
       "type": "generated",
       "generator": "switch",
       "description": "The Microsoft.Extensions.Hosting version that matches Framework.",
-      "replaces": "10.0.15",
+      "replaces": "10.0.16",
       "parameters": {
         "evaluator": "C++",
         "datatype": "string",
         "cases": [
           {
             "condition": "(Framework == 'net11.0')",
-            "value": "11.0.0"
+            "value": "11.0.1"
           },
           {
             "condition": "",
-            "value": "10.0.15"
+            "value": "10.0.16"
           }
         ]
       }

@@ -27,11 +27,11 @@
     <PackageVersion Include="JsonPointer.Net" Version="7.0.2" />
     <PackageVersion Include="JsonSchema.Net" Version="9.4.0" />
     <!-- Microsoft Extensions -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
-    <PackageVersion Include="System.Text.Json" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.16" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <!-- Provides `dotnet getdocument`, used by src/examples/BuildTimeDocuments to write documents at build time. -->
-    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16" />
     <!-- Analyzers -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
@@ -114,31 +114,31 @@
   -->
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <!-- Arazzo ASP.NET Core integration (OpenAPI self-wiring source) -->
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <!-- Referenced directly, not just transitively through Microsoft.AspNetCore.OpenApi, to lift the
          Microsoft.OpenApi it drags in past GHSA-v5pm-xwqc-g5wc — a high-severity advisory covering
          >= 2.0.0-preview.11 through 2.7.4, patched in 2.7.5. Transitive pinning is disabled repo-wide,
          so a PackageVersion alone would not move it.
 
-         Held at the floor `Microsoft.AspNetCore.OpenApi` itself declares: 10.0.15 depends on
+         Held at the floor `Microsoft.AspNetCore.OpenApi` itself declares: 10.0.16 depends on
          [2.13.0, 3.0.0), so anything lower is a downgrade (NU1605). Earlier 10.0.x releases' XML-comment
          source generator assigned `IOpenApiMediaType.Example`, which became read-only in 2.11.0; 10.0.15
          is built against 2.13 and no longer does. 3.x stays out of reach until the net10.0 package moves. -->
     <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.11.0" />
     <!-- ASP.NET Core testing -->
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
-    <!-- Microsoft.AspNetCore.OpenApi 11.0.0 depends on [3.11.0, 4.0.0); see the net10.0 entry for why
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+    <!-- Microsoft.AspNetCore.OpenApi 11.0.1 depends on [3.11.0, 4.0.0); see the net10.0 entry for why
          it is referenced directly. -->
     <PackageVersion Include="Microsoft.OpenApi" Version="3.11.0" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
   </ItemGroup>
 </Project>
