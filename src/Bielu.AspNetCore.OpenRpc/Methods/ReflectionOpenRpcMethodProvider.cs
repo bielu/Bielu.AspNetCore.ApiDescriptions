@@ -122,13 +122,10 @@ internal sealed class ReflectionOpenRpcMethodProvider(
     /// </summary>
     private static JsonNode PropertySchema(Type containingType, JsonPropertyInfo property, OpenRpcMethodProviderContext context)
     {
-        if (property.CustomConverter is null && property.NumberHandling is null)
-        {
-            return context.Schemas.GetSchema(property.PropertyType);
-        }
-
-        return context.Schemas.GetPropertySchema(containingType, property.Name)
-            ?? context.Schemas.GetSchema(property.PropertyType);
+        return (property.CustomConverter is not null || property.NumberHandling is not null
+                ? context.Schemas.GetPropertySchema(containingType, property.Name)
+                : null)
+            ?? context.Schemas.GetPropertyTypeSchema(property);
     }
 
     private string ParamName(string name) => conventions.ParameterNameTransform?.Invoke(name) ?? name;

@@ -41,7 +41,7 @@ expose a target object:
 | method name, or `[OpenRpcMethod("name")]` | `name` (pass a `nameTransform` to `AddMethods` to camelCase names) |
 | parameters, except a `CancellationToken` | `params`, in order |
 | a parameter with a default value | `required` left out; any other parameter is `required: true`, even one that may be `null` or is marked `[Optional]`, since a JSON-RPC server fails a call that leaves it out |
-| a nullable reference type (`string?`) as a parameter or result | a schema that also allows `null` |
+| a nullable reference type (`string?`) as a parameter or result | a schema that also allows `null`, including nullable collection items in DTO properties |
 | return type, with `Task<T>`/`ValueTask<T>` unwrapped | `result` |
 | `void`, `Task`, `ValueTask` | `result` with a `null` schema; with `[OpenRpcMethod(IsNotification = true)]`, no `result` |
 | `[OpenRpcError(code, message)]` on the method or class | `errors` (the method's own code wins) |
@@ -157,6 +157,7 @@ dotnet openrpc convert --file openrpc.json --output openrpc.yaml
 
 `diff` reports what a client would notice: a removed method or param, a new required param, params inserted or
 reordered by position, and a changed schema are breaking; new methods, new optional params and deprecation are not.
+Reordering the property names in a schema's `required` array leaves validation unchanged and produces no diff.
 Use it in CI against the document `dotnet getdocument` writes, to catch a breaking change before it ships.
 
 `diff` follows `$ref`s within each document, including references to references, but does not fetch other files or

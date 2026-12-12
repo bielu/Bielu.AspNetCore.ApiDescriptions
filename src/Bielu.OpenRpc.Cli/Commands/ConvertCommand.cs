@@ -1,5 +1,5 @@
-﻿using Bielu.Cli.Shared;
-using System.Text.Json;
+﻿using System.Text.Json;
+using Bielu.Cli.Shared;
 using Bielu.OpenRpc.Readers;
 using Bielu.OpenRpc.Validation;
 using Bielu.OpenRpc.Writers;

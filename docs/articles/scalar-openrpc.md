@@ -117,12 +117,13 @@ The URL's scheme picks the transport:
 
 The params start from the method's first example pairing (a picker chooses another when there are several), or else
 from its param schemas. They are written as an object (by name) or an array (by position) following
-`paramStructure`; a method that takes either can be switched. **↺ Reset** restores the prefill.
+`paramStructure`; a method that takes either can be switched. Numbers typed into the editor retain their precision
+when switching shapes and when sending the request. **↺ Reset** restores the prefill.
 
 - **Send** shows the result, or the error with its code, message and data, and adds the call to the request and
   response log under it.
 - **Send as a notification** sends the call with no `id`: a JSON-RPC server answers a notification with nothing, so the
-  console shows the call as sent, with no result.
+  console shows the call as sent, with no result. Methods without a `result` always use this mode.
 - **Check connection** calls `rpc.discover`, the method OpenRPC reserves for returning the document, to check the
   server answers. `AddOpenRpcDiscovery()` adds it to a StreamJsonRpc connection (see [OpenRPC](openrpc.md)).
 

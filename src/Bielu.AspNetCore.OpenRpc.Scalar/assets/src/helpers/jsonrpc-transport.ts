@@ -1,4 +1,9 @@
+import { stringify } from 'lossless-json'
+
 import type { JsonRpcRequest } from './request'
+
+/** Serializes a request while preserving the numeric tokens entered in the params editor. */
+export const serializeRequest = (request: JsonRpcRequest): string => stringify(request) ?? ''
 
 /**
  * Calls a JSON-RPC 2.0 server from the browser: one `POST` per call over HTTP, or one long-lived WebSocket that
@@ -107,7 +112,7 @@ export const callOverHttp = async (url: string, request: JsonRpcRequest, options
     const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(request),
+      body: serializeRequest(request),
       signal: controller?.signal,
     })
     const text = await response.text()
@@ -334,7 +339,7 @@ export class JsonRpcSocket {
       return Promise.resolve({ kind: 'failure', message: `A call with id ${JSON.stringify(request.id)} is still waiting.`, durationMs: 0 })
     }
     try {
-      socket.send(JSON.stringify(request))
+      socket.send(serializeRequest(request))
     } catch (error) {
       return Promise.resolve({
         kind: 'failure',

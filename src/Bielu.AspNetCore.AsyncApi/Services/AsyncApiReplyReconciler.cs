@@ -25,12 +25,10 @@ internal static class AsyncApiReplyReconciler
     public static void Apply(AsyncApiDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (document.Operations is null)
-        {
-            return;
-        }
+        var operations = document.Operations?.Values ?? [];
+        var components = document.Components?.Operations?.Values ?? [];
 
-        foreach (var operation in document.Operations.Values)
+        foreach (var operation in operations.Concat(components))
         {
             if (operation.Reply is not { Channel.Reference.Reference: { } channelReference } reply
                 || !AsyncApiLocalReference.TryGetKey(channelReference, "channels", out var channelKey))

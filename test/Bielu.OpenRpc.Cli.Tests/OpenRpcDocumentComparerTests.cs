@@ -72,6 +72,19 @@ public class OpenRpcDocumentComparerTests
     }
 
     [Fact]
+    public void Compare_RequiredPropertyOrder_DoesNotChangeTheSchema()
+    {
+        // Arrange
+        var before = With(Method("m", Param("a", """{ "type": "object", "required": ["first", "second"] }""")));
+        var reordered = With(Method("m", Param("a", """{ "type": "object", "required": ["second", "first"] }""")));
+        var changed = With(Method("m", Param("a", """{ "type": "object", "required": ["first", "third"] }""")));
+
+        // Act & Assert
+        Compare(before, reordered).ShouldBeEmpty();
+        Compare(before, changed).Summary().ShouldBe([("methods/m/params/a/schema", ChangeSeverity.Breaking)]);
+    }
+
+    [Fact]
     public void Compare_PropertyNamedLikeAnAnnotation_IsNotIgnored()
     {
         // Act

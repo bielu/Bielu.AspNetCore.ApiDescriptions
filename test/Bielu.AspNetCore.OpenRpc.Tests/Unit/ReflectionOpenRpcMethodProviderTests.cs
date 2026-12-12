@@ -259,6 +259,46 @@ public class ReflectionOpenRpcMethodProviderTests
     }
 
     [Fact]
+    public async Task GetMethodsAsync_DtoCollections_PreserveNullableItemsInComponentsAndFlattenedParams()
+    {
+        // Arrange
+        var flattened = new ReflectionMethodConventions { UsesSingleObjectParameter = _ => true };
+
+        // Act
+        var (methods, _) = await DescribeWithAsync(typeof(SingleObjectTarget<CollectionRequest>), flattened);
+        var registry = new OpenRpcSchemaRegistry(TestSerializerOptions.Strict);
+        registry.GetSchema(typeof(CollectionRequest));
+
+        // Assert
+        var parameters = methods.Single().Params.ToDictionary(param => param.Value!.Name, param => param.Value!.Schema);
+        var properties = registry.Components[nameof(CollectionRequest)]!["properties"]!;
+        foreach (var schema in new[] { parameters["nullable"], properties["nullable"]! })
+        {
+            Types(schema["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        foreach (var schema in new[] { parameters["lookup"], properties["lookup"]! })
+        {
+            Types(schema["additionalProperties"]!["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        foreach (var schema in new[] { parameters["optional"], properties["optional"]! })
+        {
+            Types(schema).ShouldBe(["array", "null"]);
+            Types(schema["items"]!).ShouldBe(["string", "null"]);
+        }
+
+        // A strict collection of the same CLR type continues to reject null items.
+        var strict = properties["strict"]!;
+        if (strict["$ref"] is not null)
+        {
+            strict = registry.Components["ListOfString"]!;
+        }
+
+        Types(strict["items"]!).ShouldBe(["string"]);
+    }
+
+    [Fact]
     public async Task GetMethodsAsync_ExplicitParameterName_IsTransformedToo()
     {
         // Arrange
@@ -369,6 +409,8 @@ public class ReflectionOpenRpcMethodProviderTests
 
         public Chain? Next { get; set; }
     }
+
+    private sealed record CollectionRequest(List<string> Strict, List<string?> Nullable, List<string?>? Optional, Dictionary<string, string?[]> Lookup);
 
     private sealed class SingleObjectTarget<T>
     {

@@ -21,6 +21,7 @@ public sealed class OpenRpcSchemaRegistry
     private const string SchemasPointer = "#/components/schemas/";
 
     private readonly JsonSerializerOptions _serializerOptions;
+    private readonly NullabilityInfoContext _nullability = new();
     private readonly Dictionary<Type, string> _names = [];
     private readonly HashSet<string> _usedNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonNode?> _components = new(StringComparer.Ordinal);
@@ -146,9 +147,39 @@ public sealed class OpenRpcSchemaRegistry
         var exporterOptions = new JsonSchemaExporterOptions
         {
             TreatNullObliviousAsNonNullable = true,
-            TransformSchemaNode = HoistObjectSchema,
+            TransformSchemaNode = TransformSchema,
         };
         return JsonSchemaExporter.GetJsonSchemaAsNode(_serializerOptions, type, exporterOptions);
+    }
+
+    /// <summary>Describes a flattened parameter using the property's item annotations.</summary>
+    internal JsonNode GetPropertyTypeSchema(JsonPropertyInfo property) =>
+        ApplyPropertyCollectionNullability(GetSchema(property.PropertyType), property);
+
+    private JsonNode TransformSchema(JsonSchemaExporterContext context, JsonNode schema)
+    {
+        var transformed = HoistObjectSchema(context, schema);
+        return context.PropertyInfo is { } property && context.TypeInfo.Type == property.PropertyType
+            ? ApplyPropertyCollectionNullability(transformed, property)
+            : transformed;
+    }
+
+    private JsonNode ApplyPropertyCollectionNullability(JsonNode schema, JsonPropertyInfo property)
+    {
+        if (property.CustomConverter is not null
+            || _serializerOptions.GetTypeInfo(property.PropertyType).Kind is not (JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary))
+        {
+            return schema;
+        }
+
+        // The exporter sees the CLR collection type. The declaring property or field carries the item annotations.
+        var nullability = property.AttributeProvider switch
+        {
+            PropertyInfo member => _nullability.Create(member),
+            FieldInfo member => _nullability.Create(member),
+            _ => null,
+        };
+        return nullability is null ? schema : ApplyCollectionNullability(schema, nullability);
     }
 
     /// <summary>

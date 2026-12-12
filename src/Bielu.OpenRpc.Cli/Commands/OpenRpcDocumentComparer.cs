@@ -578,6 +578,15 @@ internal sealed class OpenRpcDocumentComparer
                     result[key] = !inSchemaMap && LiteralKeywords.Contains(key)
                         ? value?.DeepClone()
                         : Normalize(value, inSchemaMap: !inSchemaMap && SchemaMaps.Contains(key));
+
+                    // The order of property names in "required" does not affect validation.
+                    if (!inSchemaMap && key == "required" && result[key] is JsonArray required
+                        && required.All(item => item is JsonValue name && name.TryGetValue<string>(out _)))
+                    {
+                        result[key] = new JsonArray([.. required
+                            .OrderBy(item => item!.GetValue<string>(), StringComparer.Ordinal)
+                            .Select(item => item?.DeepClone())]);
+                    }
                 }
 
                 return result;

@@ -23,9 +23,8 @@ namespace Bielu.AspNetCore.AsyncApi.Services;
 /// </item>
 /// </list>
 /// References are compared as decoded JSON Pointers, so <c>#/channels/%71ueue</c> is a reference to <c>queue</c>.
-/// A channel or server that is a <c>$ref</c> to <c>#/components/channels/…</c> or <c>#/components/servers/…</c> is
-/// judged by its target, and a kept one keeps its <c>$ref</c>.
-/// Components (messages, schemas) the removed channels and operations used are left in place.
+/// Local references to component servers, channels and operations are judged by their targets.
+/// Unused messages and schemas are left in place.
 /// </remarks>
 internal static class AsyncApiProtocolFilter
 {
@@ -78,16 +77,59 @@ internal static class AsyncApiProtocolFilter
             }
         }
 
-        if (removedChannels.Count > 0 && document.Operations is { } operations)
+        // Component channels can remain even when none of their root aliases survived.
+        if (document.Components?.Channels is { } componentChannels)
         {
-            foreach (var (key, operation) in operations.ToList())
+            foreach (var component in componentChannels.Values)
             {
-                if (AsyncApiLocalReference.TryGetKey(operation.Channel?.Reference?.Reference, "channels", out var channel)
-                    && removedChannels.Contains(channel))
-                {
-                    operations.Remove(key);
-                }
+                RemoveServerReferences(component, keptServers);
             }
+        }
+
+        if (removedChannels.Count == 0)
+        {
+            return;
+        }
+
+        var components = document.Components?.Operations;
+        RemoveOperations(document.Operations, components, removedChannels);
+        RemoveOperations(components, components, removedChannels);
+    }
+
+    private static void RemoveServerReferences(AsyncApiChannel channel, HashSet<string> keptServers)
+    {
+        if (channel.Servers is { } references)
+        {
+            foreach (var reference in references.Where(reference =>
+                AsyncApiLocalReference.TryGetKey(reference.Reference?.Reference, "servers", out var key)
+                && !keptServers.Contains(key)).ToList())
+            {
+                references.Remove(reference);
+            }
+        }
+    }
+
+    private static void RemoveOperations(
+        IDictionary<string, AsyncApiOperation>? operations,
+        IDictionary<string, AsyncApiOperation>? components,
+        HashSet<string> removedChannels)
+    {
+        if (operations is null)
+        {
+            return;
+        }
+
+        // Resolve all aliases before removing any entries from the component dictionary.
+        var removed = operations.Where(entry =>
+        {
+            var operation = Resolve(entry.Value, "operations", components);
+            return AsyncApiLocalReference.TryGetKey(operation.Channel?.Reference?.Reference, "channels", out var channel)
+                && removedChannels.Contains(channel);
+        }).Select(entry => entry.Key).ToList();
+
+        foreach (var key in removed)
+        {
+            operations.Remove(key);
         }
     }
 

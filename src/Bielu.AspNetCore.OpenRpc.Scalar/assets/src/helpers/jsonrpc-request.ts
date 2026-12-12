@@ -1,4 +1,5 @@
 import { exampleFromSchema } from '@bielu/scalar-core'
+import { LosslessNumber, parse } from 'lossless-json'
 
 import { buildJsonRpcRequest, exampleRequestParams, type RequestParam } from './request'
 import type { OpenRpcContentDescriptor, OpenRpcServer, ParamStructure, Resolution, ResolvedMethod, UnresolvedReason } from './resolve'
@@ -167,7 +168,13 @@ export const parseParams = (text: string, structure: ParamStructure | undefined)
   }
   let value: unknown
   try {
-    value = JSON.parse(trimmed)
+    value = parse(trimmed, null, {
+      parseNumber: (token) => {
+        const number = Number(token)
+        return Number.isFinite(number) && String(number) === token ? number : new LosslessNumber(token)
+      },
+      onDuplicateKey: ({ newValue }) => newValue,
+    })
   } catch (error) {
     return { ok: false, error: `The params are not valid JSON: ${error instanceof Error ? error.message : String(error)}` }
   }
