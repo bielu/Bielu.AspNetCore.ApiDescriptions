@@ -67,7 +67,8 @@ public class AsyncApiSourceResolverTests
               "channels": {
                 "orders.created": {
                   "subscribe": { "operationId": "receiveOrderCreated", "message": { "payload": { "type": "object" } } }
-                }
+                },
+                "orders.alias": { "$ref": "#/channels/orders.created" }
               }
             }
             """;
@@ -75,8 +76,27 @@ public class AsyncApiSourceResolverTests
 
         var resolved = new AsyncApiSourceResolver().TryResolveChannelPath(document!, "/channels/orders.created", out var channel);
 
+        // The alias reports the address of the channel it points at, but is not a second channel at that address.
         resolved.ShouldBeTrue();
         channel.ShouldNotBeNull();
+        channel["address"]!.GetValue<string>().ShouldBe("orders.created");
+    }
+
+    // Two channels of a 2.x model at one address: the pointer can't tell which one it means.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2AddressOfTwoChannels_DoesNotResolve()
+    {
+        var document = CreateDocument(new Dictionary<string, AsyncApiChannel>
+        {
+            ["ordersCreated"] = new() { Address = "orders.created" },
+            ["ordersCreatedAgain"] = new() { Address = "orders.created" },
+        });
+        document.Asyncapi = "2.6.0";
+
+        var resolved = new AsyncApiSourceResolver().TryResolveChannelPath(document, "/channels/orders.created", out var channel);
+
+        resolved.ShouldBeFalse();
+        channel.ShouldBeNull();
     }
 
     // In AsyncAPI 3 a channel pointer names the channel's id, never its address.
