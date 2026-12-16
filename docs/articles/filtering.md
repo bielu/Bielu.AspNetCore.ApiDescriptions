@@ -30,6 +30,7 @@ builder.Services.AddAsyncApi("public", options => options
   This works with the source-generated metadata provider as well as the reflection-based one.
 - Channels that document transformers add, such as [Wolverine](wolverine.md)'s, are not members and
   are not filtered. Remove them in a document transformer, or with an [overlay](overlay/overview.md).
+  Tags are the exception: Wolverine applies the tag filters below to its message classes.
 
 ## Replies to channels left out
 
@@ -45,7 +46,7 @@ Documents built without any filter are left as they are.
 
 ## Tags
 
-`[AsyncApiTags]` tags an `[AsyncApi]` class, or one of its `[Channel]` methods. Tags on a
+`[AsyncApiTags]` tags an `[AsyncApi]` class, one of its `[Channel]` methods, or a [Wolverine](wolverine.md#tags-and-filtering) message class. Tags on a
 class apply to all its members. The attribute can be repeated.
 
 ```csharp
@@ -81,7 +82,9 @@ builder.Services.AddAsyncApi("public", options => options.AddExcludedTag("intern
 - Filtering applies to whole members: a member that is left out contributes none of its channel,
   messages and operations, even when only one of its operations carries the tag.
 - `IncludedTags` and `ExcludedTags` can also be edited directly as sets.
-- Channels that document transformers add, such as [Wolverine](wolverine.md)'s, are not filtered.
+- [Wolverine](wolverine.md#tags-and-filtering) applies the same rules to the `[AsyncApiTags]` of its message
+  classes: a message they leave out gets none of its routes or listeners documented. Channels that other
+  document transformers add are not filtered.
 
 ## Protocols
 

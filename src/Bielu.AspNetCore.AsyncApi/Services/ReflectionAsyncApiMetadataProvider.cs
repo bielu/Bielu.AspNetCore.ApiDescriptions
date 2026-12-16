@@ -58,7 +58,8 @@ internal sealed class ReflectionAsyncApiMetadataProvider : IAsyncApiMetadataProv
         }
     }
 
-    private static List<string> TagsOf(MemberInfo member) =>
+    /// <summary>The tags of every <c>[AsyncApiTags]</c> on <paramref name="member"/>, inherited ones included.</summary>
+    internal static List<string> TagsOf(MemberInfo member) =>
         member.GetCustomAttributes<AsyncApiTagsAttribute>(inherit: true).SelectMany(attribute => attribute.Tags).Distinct(StringComparer.Ordinal).ToList();
 
     // Referenced assemblies already loaded by an earlier scan, or null when loading one failed.

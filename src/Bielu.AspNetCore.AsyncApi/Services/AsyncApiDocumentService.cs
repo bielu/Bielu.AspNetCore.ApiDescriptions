@@ -232,9 +232,7 @@ internal sealed class AsyncApiDocumentService(
             return true;
         }
 
-        var allTags = tags.Concat(memberMetadata.Operations.SelectMany(operation => operation.Tags ?? [])).ToList();
-        return (_options.IncludedTags.Count == 0 || allTags.Any(_options.IncludedTags.Contains))
-               && !allTags.Any(_options.ExcludedTags.Contains);
+        return _options.IncludesTags(tags.Concat(memberMetadata.Operations.SelectMany(operation => operation.Tags ?? [])).ToList());
     }
 
     /// <summary>Whether any option may leave declared members out of the document.</summary>

@@ -16,6 +16,7 @@ using ByteBard.AsyncAPI.Models.Interfaces;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Wolverine;
 using Wolverine.Configuration;
 using Wolverine.Runtime;
@@ -79,6 +80,11 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         var schemas = services.GetRequiredKeyedService<AsyncApiJsonSchemaService>(context.DocumentName);
         var xmlDocs = services.GetRequiredKeyedService<XmlDocumentationProvider>(context.DocumentName);
 
+        // The document's IncludedTags and ExcludedTags apply to a message type's [AsyncApiTags] as they apply to
+        // an [AsyncApi] member's: a message they leave out gets none of its routes or listeners documented.
+        var documentOptions = services.GetRequiredService<IOptionsMonitor<AsyncApiOptions>>().Get(context.DocumentName);
+        bool IncludedByTags(Type messageType) => documentOptions.IncludesTags(ReflectionAsyncApiMetadataProvider.TagsOf(messageType));
+
         var builder = new Builder(document, context, schemas, xmlDocs, options, services);
 
         var assemblies = options.Assemblies.Count > 0
@@ -92,26 +98,36 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             xmlDocs.Load(AsyncApiOptions.GetXmlDocumentationPath(assembly));
         }
 
-        foreach (var messageType in assemblies.SelectMany(CandidateTypes)
-                     .Where(_ => options.IsIncluded(AsyncApiAction.Send))
-                     .OrderBy(t => t.FullName, StringComparer.Ordinal))
+        var routes = assemblies.SelectMany(CandidateTypes)
+            .Where(_ => options.IsIncluded(AsyncApiAction.Send))
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
+            .SelectMany(messageType => runtime.RoutingFor(messageType).Routes.OfType<MessageRoute>()
+                .Where(route => options.IsIncluded(route.Uri))
+                .Select(route => (MessageType: messageType, route.Uri)))
+            .ToList();
+        var listeners = runtime.Options.Transports.AllEndpoints()
+            .Where(e => e is { IsListener: true, MessageType: not null } && options.IsIncluded(e.Uri) &&
+                        options.IsIncluded(AsyncApiAction.Receive))
+            .OrderBy(e => e.Uri.ToString(), StringComparer.Ordinal)
+            .ToList();
+
+        // Channel keys are numbered in the order endpoints are met, so every endpoint the tags could leave out
+        // still reserves its key: each documented endpoint then has the key it has without tag filters, and a
+        // reference to a left-out endpoint resolves to nothing rather than to another endpoint's channel.
+        foreach (var endpointUri in routes.Select(route => route.Uri).Concat(listeners.Select(e => e.Uri)))
         {
-            foreach (var route in runtime.RoutingFor(messageType).Routes.OfType<MessageRoute>())
-            {
-                if (options.IsIncluded(route.Uri))
-                {
-                    await builder.AddOperationAsync(AsyncApiAction.Send, route.Uri, messageType, cancellationToken);
-                }
-            }
+            builder.ReserveChannelKey(endpointUri);
+        }
+
+        foreach (var (messageType, endpointUri) in routes.Where(route => IncludedByTags(route.MessageType)))
+        {
+            await builder.AddOperationAsync(AsyncApiAction.Send, endpointUri, messageType, cancellationToken);
         }
 
         var describesReplies = !document.IsAsyncApiVersion(AsyncApiVersion.AsyncApi2_0);
         var chains = describesReplies ? ChainsByMessageType(runtime) : null;
 
-        foreach (var endpoint in runtime.Options.Transports.AllEndpoints()
-                     .Where(e => e is { IsListener: true, MessageType: not null } && options.IsIncluded(e.Uri) &&
-                                 options.IsIncluded(AsyncApiAction.Receive))
-                     .OrderBy(e => e.Uri.ToString(), StringComparer.Ordinal))
+        foreach (var endpoint in listeners.Where(e => IncludedByTags(e.MessageType!)))
         {
             var operation = await builder.AddOperationAsync(AsyncApiAction.Receive, endpoint.Uri, endpoint.MessageType!, cancellationToken);
             if (operation is not null && chains is not null)
@@ -210,6 +226,8 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         IServiceProvider services)
     {
         private readonly Dictionary<Uri, string> _channelKeys = [];
+        private readonly Dictionary<Uri, string> _reservedChannelKeys = [];
+        private readonly HashSet<string> _reservedKeys = new(StringComparer.Ordinal);
         private readonly HashSet<(AsyncApiAction Action, Uri EndpointUri, Type MessageType)> _operations = [];
         private readonly Dictionary<string, string> _messageTypeNames = [];
         private string? _hubPath;
@@ -351,6 +369,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                 Bindings = OperationBindings(endpointUri, action),
             };
             ApplyOperationMetadata(operation, messageType);
+            AddTags(operation, messageType);
             document.Operations[operationId] = operation;
             return (operationId, operation);
         }
@@ -367,7 +386,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                 return;
             }
 
-            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey($"{operationId}.reply"), document.Channels.ContainsKey);
+            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey($"{operationId}.reply"), IsChannelKeyTaken);
             var channel = new AsyncApiChannel
             {
                 Description = $"Replies to '{operationId}'. Wolverine sends them to the endpoint named in the request's '{EnvelopeConstants.ReplyUriKey}' header.",
@@ -396,9 +415,28 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         }
 
         /// <summary>
+        /// Gives <paramref name="endpointUri"/> its channel key without adding the channel, so endpoints that end up
+        /// documented keep the keys they would have if every reserved endpoint were documented.
+        /// </summary>
+        public void ReserveChannelKey(Uri endpointUri)
+        {
+            if (_channelKeys.ContainsKey(endpointUri) || _reservedChannelKeys.ContainsKey(endpointUri))
+            {
+                return;
+            }
+
+            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey(ResolveAddress(endpointUri)), IsChannelKeyTaken);
+            _reservedChannelKeys[endpointUri] = channelKey;
+            _reservedKeys.Add(channelKey);
+        }
+
+        private bool IsChannelKeyTaken(string key) => document.Channels.ContainsKey(key) || _reservedKeys.Contains(key);
+
+        /// <summary>
         /// Returns the key of the channel for <paramref name="endpointUri"/>, adding the channel on first use.
         /// Each endpoint gets its own channel, numbered when its address sanitizes to a key already in use
-        /// (say a Kafka topic and a RabbitMQ queue both named "orders"), so neither loses its bindings.
+        /// (say a Kafka topic and a RabbitMQ queue both named "orders"), so neither loses its bindings. An endpoint
+        /// whose key was reserved (<see cref="ReserveChannelKey"/>) gets that key.
         /// </summary>
         private string GetOrCreateChannel(Uri endpointUri)
         {
@@ -408,7 +446,9 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             }
 
             var address = ResolveAddress(endpointUri);
-            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey(address), document.Channels.ContainsKey);
+            var channelKey = _reservedChannelKeys.TryGetValue(endpointUri, out var reservedKey)
+                ? reservedKey
+                : UniqueKey(AsyncApiNamingHelper.SanitizeKey(address), IsChannelKeyTaken);
             _channelKeys[endpointUri] = channelKey;
 
             var channel = new AsyncApiChannel
@@ -544,6 +584,22 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                     message.Traits.Add(new AsyncApiMessageTraitReference(reference));
                 }
             }
+        }
+
+        /// <summary>
+        /// Adds the <c>[AsyncApiTags]</c> of <paramref name="messageType"/> to <paramref name="operation"/>, as the
+        /// attribute pipeline adds a member's tags to its operations, and lists them under <c>components.tags</c>.
+        /// </summary>
+        private void AddTags(AsyncApiOperation operation, Type messageType)
+        {
+            var tags = ReflectionAsyncApiMetadataProvider.TagsOf(messageType);
+            if (tags.Count == 0)
+            {
+                return;
+            }
+
+            operation.Tags ??= new List<AsyncApiTag>();
+            AttributeMetadataMapper.AddTags(document, operation.Tags, [.. tags]);
         }
 
         private void ApplyOperationMetadata(AsyncApiOperation operation, Type messageType)

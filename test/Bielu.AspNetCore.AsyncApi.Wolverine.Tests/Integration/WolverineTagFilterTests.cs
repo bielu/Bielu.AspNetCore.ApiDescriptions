@@ -1,0 +1,140 @@
+﻿using System.Text.Json.Nodes;
+using Bielu.AspNetCore.AsyncApi.Services;
+using Bielu.AspNetCore.AsyncApi.Wolverine.Tests.Fixtures;
+using Shouldly;
+using Wolverine;
+using Wolverine.Kafka;
+using Xunit;
+
+namespace Bielu.AspNetCore.AsyncApi.Wolverine.Tests.Integration;
+
+/// <summary>
+/// <c>[AsyncApiTags]</c> on a Wolverine message class: its routes and listeners get the tags, and the document's
+/// <c>IncludedTags</c>/<c>ExcludedTags</c> decide whether they are documented.
+/// </summary>
+public class WolverineTagFilterTests
+{
+    private const string AcceptedSend = "send.decisions.recommendation-accepted";
+    private const string AuditedSend = "send.decisions.recommendation-audited";
+    private const string PublishedReceive = "receive.recommendations.recommendations-published";
+    private const string OrderPlacedSend = "send.orders.order-placed";
+    private const string StockChangedReceive = "receive.stock.stock-changed";
+
+    [Fact]
+    public async Task TransformAsync_TaggedMessage_AddsItsTagsToItsOperations()
+    {
+        // Act
+        var document = await GetDocumentAsync(_ => { });
+
+        // Assert
+        TagNames(document["operations"]![AcceptedSend]!).ShouldBe(["recommendations"]);
+        TagNames(document["operations"]![AuditedSend]!).ShouldBe(["recommendations", "internal"], ignoreOrder: true);
+        TagNames(document["operations"]![PublishedReceive]!).ShouldBe(["recommendations"]);
+        document["operations"]![OrderPlacedSend]!["tags"].ShouldBeNull();
+        document["components"]!["tags"]!["recommendations"].ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task TransformAsync_IncludedTag_DocumentsOnlyRoutesAndListenersOfTaggedMessages()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedTag("recommendations"));
+
+        // Assert
+        OperationIds(document).ShouldBe([AcceptedSend, AuditedSend, PublishedReceive], ignoreOrder: true);
+        var messages = document["components"]!["messages"]!.AsObject();
+        messages.ContainsKey("orders.order-placed").ShouldBeFalse();
+        messages.ContainsKey("stock.stock-changed").ShouldBeFalse();
+        document["channels"]!.AsObject().Select(channel => channel.Value!["address"]!.GetValue<string>())
+            .ShouldBe(["decisions", "audit", "recommendations"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task TransformAsync_IncludedTagInOtherCase_MatchesCaseInsensitively()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedTag("Recommendations"));
+
+        // Assert
+        OperationIds(document).ShouldContain(AcceptedSend);
+        OperationIds(document).ShouldNotContain(OrderPlacedSend);
+    }
+
+    [Fact]
+    public async Task TransformAsync_ExcludedTag_LeavesTaggedMessagesOutEvenWhenAlsoIncluded()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddIncludedTag("recommendations").AddExcludedTag("internal"));
+
+        // Assert
+        OperationIds(document).ShouldBe([AcceptedSend, PublishedReceive], ignoreOrder: true);
+        document["components"]!["messages"]!.AsObject().ContainsKey("decisions.recommendation-audited").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task TransformAsync_OnlyExcludedTag_KeepsUntaggedMessages()
+    {
+        // Act
+        var document = await GetDocumentAsync(options => options.AddExcludedTag("internal"));
+
+        // Assert
+        var operationIds = OperationIds(document);
+        operationIds.ShouldContain(OrderPlacedSend);
+        operationIds.ShouldContain(StockChangedReceive);
+        operationIds.ShouldContain(AcceptedSend);
+        operationIds.ShouldNotContain(AuditedSend);
+    }
+
+    [Fact]
+    public async Task TransformAsync_EndpointLeftOutByTags_KeepsTheOtherEndpointsChannelKeys()
+    {
+        // Arrange: two topics whose channels both resolve to the address "audit". Unfiltered, the first one met
+        // (RecommendationAccepted's) takes the key "audit" and RecommendationAudited's is numbered.
+        static Task<JsonNode> GetCollidingDocumentAsync(Action<AsyncApiOptions> filter) =>
+            WolverineTestApp.GetDocumentAsync("tagged", options =>
+            {
+                options.AddWolverine(wolverine => wolverine
+                    .IncludeSchemes("kafka")
+                    .MapChannel(new Uri("kafka://topic/audit-accepted"), "audit")
+                    .MapChannel(new Uri("kafka://topic/audit-audited"), "audit"));
+                filter(options);
+            }, configureWolverine: wolverine =>
+            {
+                wolverine.PublishMessage<RecommendationAccepted>().ToKafkaTopic("audit-accepted");
+                wolverine.PublishMessage<RecommendationAudited>().ToKafkaTopic("audit-audited");
+            });
+
+        var unfiltered = await GetCollidingDocumentAsync(_ => { });
+        var acceptedChannel = ChannelRef(unfiltered, AcceptedSend);
+        var auditedChannel = ChannelRef(unfiltered, AuditedSend);
+        acceptedChannel.ShouldNotBe(auditedChannel);
+
+        // Act: leave RecommendationAccepted out
+        var filtered = await GetCollidingDocumentAsync(options => options.AddIncludedTag("internal"));
+
+        // Assert: the audited route keeps its key, and a reference to the left-out channel resolves to nothing
+        ChannelRef(filtered, AuditedSend).ShouldBe(auditedChannel);
+        filtered["channels"]!.AsObject().ContainsKey(acceptedChannel.Split('/')[^1]).ShouldBeFalse();
+    }
+
+    private static string ChannelRef(JsonNode document, string operationId) =>
+        document["operations"]![operationId]!["channel"]!["$ref"]!.GetValue<string>();
+
+    private static Task<JsonNode> GetDocumentAsync(Action<AsyncApiOptions> filter) =>
+        WolverineTestApp.GetDocumentAsync("tagged", options =>
+        {
+            options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka"));
+            filter(options);
+        }, configureWolverine: wolverine =>
+        {
+            wolverine.PublishMessage<RecommendationAccepted>().ToKafkaTopic("decisions");
+            wolverine.PublishMessage<RecommendationAudited>().ToKafkaTopic("audit");
+            wolverine.ListenToKafkaTopic("recommendations").DefaultIncomingMessage<RecommendationsPublished>();
+        });
+
+    private static List<string> OperationIds(JsonNode document) =>
+        document["operations"]!.AsObject().Select(operation => operation.Key).ToList();
+
+    private static List<string> TagNames(JsonNode operation) =>
+        operation["tags"]!.AsArray().Select(tag => tag!["name"]!.GetValue<string>()).ToList();
+}

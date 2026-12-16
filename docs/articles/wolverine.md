@@ -221,6 +221,32 @@ one is kept. The component key, and the channel and operation ids derived from i
 message type name (`[MessageIdentity]`), since that is what is on the wire. `Name` changes only the
 displayed `name`; `MessageId` is ignored.
 
+### Tags and filtering
+
+`[AsyncApiTags]` on a message class tags every route and listener of that message: each `send` and
+`receive` operation gets the tags, and they are listed under `components.tags`. The document's
+`AddIncludedTag` and `AddExcludedTag` apply to them as they apply to `[AsyncApi]` members (see
+[Filtering a Document](filtering.md#tags)), so one app can serve a document per audience:
+
+```csharp
+[MessageIdentity("decisions.recommendation-accepted")]
+[AsyncApiTags("recommendations")]
+public sealed record RecommendationAccepted(Guid RecommendationKey);
+
+builder.Services.AddAsyncApi("recommendations", options =>
+{
+    options.AddWolverine(wolverine => wolverine.IncludeActions(AsyncApiAction.Send));
+    options.AddIncludedTag("recommendations");
+});
+```
+
+A message the tags leave out gets none of its routes or listeners documented; its channel is added only
+when another documented message uses it. Filtering never renumbers a channel: endpoints whose addresses share a key
+keep the keys they have in the unfiltered document, so a reference to a left-out endpoint's channel
+resolves to nothing rather than to another endpoint. Replies are documented with the operation they answer, so a
+reply message is not filtered on its own tags. `[Message]` tags are the message's own and are not used for
+filtering.
+
 ## Combining with attributes
 
 `AddWolverine` runs as a document transformer, after attribute discovery. Integrations that don't go
