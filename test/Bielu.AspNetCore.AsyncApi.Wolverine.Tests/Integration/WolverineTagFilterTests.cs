@@ -85,6 +85,41 @@ public class WolverineTagFilterTests
         operationIds.ShouldNotContain(AuditedSend);
     }
 
+    [Fact]
+    public async Task TransformAsync_EndpointLeftOutByTags_KeepsTheOtherEndpointsChannelKeys()
+    {
+        // Arrange: two topics whose channels both resolve to the address "audit". Unfiltered, the first one met
+        // (RecommendationAccepted's) takes the key "audit" and RecommendationAudited's is numbered.
+        static Task<JsonNode> GetCollidingDocumentAsync(Action<AsyncApiOptions> filter) =>
+            WolverineTestApp.GetDocumentAsync("tagged", options =>
+            {
+                options.AddWolverine(wolverine => wolverine
+                    .IncludeSchemes("kafka")
+                    .MapChannel(new Uri("kafka://topic/audit-accepted"), "audit")
+                    .MapChannel(new Uri("kafka://topic/audit-audited"), "audit"));
+                filter(options);
+            }, configureWolverine: wolverine =>
+            {
+                wolverine.PublishMessage<RecommendationAccepted>().ToKafkaTopic("audit-accepted");
+                wolverine.PublishMessage<RecommendationAudited>().ToKafkaTopic("audit-audited");
+            });
+
+        var unfiltered = await GetCollidingDocumentAsync(_ => { });
+        var acceptedChannel = ChannelRef(unfiltered, AcceptedSend);
+        var auditedChannel = ChannelRef(unfiltered, AuditedSend);
+        acceptedChannel.ShouldNotBe(auditedChannel);
+
+        // Act: leave RecommendationAccepted out
+        var filtered = await GetCollidingDocumentAsync(options => options.AddIncludedTag("internal"));
+
+        // Assert: the audited route keeps its key, and a reference to the left-out channel resolves to nothing
+        ChannelRef(filtered, AuditedSend).ShouldBe(auditedChannel);
+        filtered["channels"]!.AsObject().ContainsKey(acceptedChannel.Split('/')[^1]).ShouldBeFalse();
+    }
+
+    private static string ChannelRef(JsonNode document, string operationId) =>
+        document["operations"]![operationId]!["channel"]!["$ref"]!.GetValue<string>();
+
     private static Task<JsonNode> GetDocumentAsync(Action<AsyncApiOptions> filter) =>
         WolverineTestApp.GetDocumentAsync("tagged", options =>
         {

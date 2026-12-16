@@ -241,7 +241,9 @@ builder.Services.AddAsyncApi("recommendations", options =>
 ```
 
 A message the tags leave out gets none of its routes or listeners documented; its channel is added only
-when another documented message uses it. Replies are documented with the operation they answer, so a
+when another documented message uses it. Filtering never renumbers a channel: endpoints whose addresses share a key
+keep the keys they have in the unfiltered document, so a reference to a left-out endpoint's channel
+resolves to nothing rather than to another endpoint. Replies are documented with the operation they answer, so a
 reply message is not filtered on its own tags. `[Message]` tags are the message's own and are not used for
 filtering.
 
