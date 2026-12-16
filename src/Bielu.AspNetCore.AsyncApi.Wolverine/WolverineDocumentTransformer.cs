@@ -16,6 +16,7 @@ using ByteBard.AsyncAPI.Models.Interfaces;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Wolverine;
 using Wolverine.Configuration;
 using Wolverine.Runtime;
@@ -79,6 +80,11 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         var schemas = services.GetRequiredKeyedService<AsyncApiJsonSchemaService>(context.DocumentName);
         var xmlDocs = services.GetRequiredKeyedService<XmlDocumentationProvider>(context.DocumentName);
 
+        // The document's IncludedTags and ExcludedTags apply to a message type's [AsyncApiTags] as they apply to
+        // an [AsyncApi] member's: a message they leave out gets none of its routes or listeners documented.
+        var documentOptions = services.GetRequiredService<IOptionsMonitor<AsyncApiOptions>>().Get(context.DocumentName);
+        bool IncludedByTags(Type messageType) => documentOptions.IncludesTags(ReflectionAsyncApiMetadataProvider.TagsOf(messageType));
+
         var builder = new Builder(document, context, schemas, xmlDocs, options, services);
 
         var assemblies = options.Assemblies.Count > 0
@@ -93,7 +99,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         }
 
         foreach (var messageType in assemblies.SelectMany(CandidateTypes)
-                     .Where(_ => options.IsIncluded(AsyncApiAction.Send))
+                     .Where(t => options.IsIncluded(AsyncApiAction.Send) && IncludedByTags(t))
                      .OrderBy(t => t.FullName, StringComparer.Ordinal))
         {
             foreach (var route in runtime.RoutingFor(messageType).Routes.OfType<MessageRoute>())
@@ -110,7 +116,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
 
         foreach (var endpoint in runtime.Options.Transports.AllEndpoints()
                      .Where(e => e is { IsListener: true, MessageType: not null } && options.IsIncluded(e.Uri) &&
-                                 options.IsIncluded(AsyncApiAction.Receive))
+                                 options.IsIncluded(AsyncApiAction.Receive) && IncludedByTags(e.MessageType))
                      .OrderBy(e => e.Uri.ToString(), StringComparer.Ordinal))
         {
             var operation = await builder.AddOperationAsync(AsyncApiAction.Receive, endpoint.Uri, endpoint.MessageType!, cancellationToken);
@@ -351,6 +357,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                 Bindings = OperationBindings(endpointUri, action),
             };
             ApplyOperationMetadata(operation, messageType);
+            AddTags(operation, messageType);
             document.Operations[operationId] = operation;
             return (operationId, operation);
         }
@@ -544,6 +551,22 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                     message.Traits.Add(new AsyncApiMessageTraitReference(reference));
                 }
             }
+        }
+
+        /// <summary>
+        /// Adds the <c>[AsyncApiTags]</c> of <paramref name="messageType"/> to <paramref name="operation"/>, as the
+        /// attribute pipeline adds a member's tags to its operations, and lists them under <c>components.tags</c>.
+        /// </summary>
+        private void AddTags(AsyncApiOperation operation, Type messageType)
+        {
+            var tags = ReflectionAsyncApiMetadataProvider.TagsOf(messageType);
+            if (tags.Count == 0)
+            {
+                return;
+            }
+
+            operation.Tags ??= new List<AsyncApiTag>();
+            AttributeMetadataMapper.AddTags(document, operation.Tags, [.. tags]);
         }
 
         private void ApplyOperationMetadata(AsyncApiOperation operation, Type messageType)

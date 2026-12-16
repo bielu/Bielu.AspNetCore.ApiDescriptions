@@ -500,7 +500,8 @@ public sealed class AsyncApiOptions
     /// </summary>
     /// <remarks>
     /// The filter applies to whole members: a member that is left out contributes none of its channel,
-    /// messages and operations. Channels that document transformers add (Wolverine's, for example) are not filtered.
+    /// messages and operations. The Wolverine integration applies the same rules to the <c>[AsyncApiTags]</c> of its
+    /// message classes; channels that other document transformers add are not filtered.
     /// </remarks>
     public ISet<string> IncludedTags { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -537,6 +538,14 @@ public sealed class AsyncApiOptions
         ExcludedTags.Add(tag);
         return this;
     }
+
+    /// <summary>
+    /// Whether something carrying <paramref name="tags"/> is used in this document: it has one of the
+    /// <see cref="IncludedTags"/> (when there are any) and none of the <see cref="ExcludedTags"/>.
+    /// </summary>
+    internal bool IncludesTags(IReadOnlyCollection<string> tags) =>
+        (IncludedTags.Count == 0 || tags.Any(IncludedTags.Contains))
+        && !tags.Any(ExcludedTags.Contains);
 
     /// <summary>
     /// When non-empty, the document keeps only the servers whose <c>protocol</c> is in this set, and only the
