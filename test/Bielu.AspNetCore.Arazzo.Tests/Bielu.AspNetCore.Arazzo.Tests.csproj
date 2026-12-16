@@ -7,6 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- AsyncApiSourceResolverTests read a real AsyncAPI 2.x document, as an app's source is read. -->
+    <PackageReference Include="ByteBard.AsyncAPI.NET.Readers" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

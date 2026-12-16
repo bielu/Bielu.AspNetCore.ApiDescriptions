@@ -168,6 +168,11 @@ By default (`ArazzoOptions.ValidateSourceReferencesOnStartup = true`), every ste
 documents once at app startup — a renamed channel or operation throws `ArazzoStartupValidationException`
 and fails startup, rather than failing the first time a workflow actually runs in production.
 
+A channel is named by its key in the AsyncAPI document as written, which is what `channelPath` points at. In an
+AsyncAPI 2.x source that key is the channel's address (`orders.created`), and startup validation finds the
+channel by it, although ByteBard keys a 2.x channel by an id it makes from the address. In AsyncAPI 3 the key is
+the channel's id, and only the id resolves.
+
 Only steps whose source is self-wired (`AddOpenApiSource`/`AddAsyncApiSource`/`AddSelfWiredSource`) are
 checked. A source added by URL alone with `AddSourceDescription`, such as another service's OpenAPI document,
 isn't fetched at startup, so steps that target it are not checked; a step naming a source the document doesn't

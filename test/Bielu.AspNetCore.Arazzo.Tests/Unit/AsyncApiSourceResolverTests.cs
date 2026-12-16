@@ -1,5 +1,6 @@
 ﻿using Bielu.AspNetCore.Arazzo.SourceResolvers;
 using ByteBard.AsyncAPI.Models;
+using ByteBard.AsyncAPI.Readers;
 using Shouldly;
 using Xunit;
 
@@ -49,6 +50,62 @@ public class AsyncApiSourceResolverTests
         var resolver = new AsyncApiSourceResolver();
 
         var resolved = resolver.TryResolveChannelPath(document, "/channels/doesNotExist", out var channel);
+
+        resolved.ShouldBeFalse();
+        channel.ShouldBeNull();
+    }
+
+    // In AsyncAPI 2.x a channel's key is its address, and the source document as served keys it that way, but ByteBard's
+    // model keys a 2.x channel by an id made from the address ("orders.created" becomes "orderscreated").
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2ChannelByItsAddress_Resolves()
+    {
+        const string json = """
+            {
+              "asyncapi": "2.6.0",
+              "info": { "title": "Orders", "version": "1.0.0" },
+              "channels": {
+                "orders.created": {
+                  "subscribe": { "operationId": "receiveOrderCreated", "message": { "payload": { "type": "object" } } }
+                },
+                "orders.alias": { "$ref": "#/channels/orders.created" }
+              }
+            }
+            """;
+        var document = new AsyncApiStringReader().Read(json, out _);
+
+        var resolved = new AsyncApiSourceResolver().TryResolveChannelPath(document!, "/channels/orders.created", out var channel);
+
+        // The alias reports the address of the channel it points at, but is not a second channel at that address.
+        resolved.ShouldBeTrue();
+        channel.ShouldNotBeNull();
+        channel["address"]!.GetValue<string>().ShouldBe("orders.created");
+    }
+
+    // Two channels of a 2.x model at one address: the pointer can't tell which one it means.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2AddressOfTwoChannels_DoesNotResolve()
+    {
+        var document = CreateDocument(new Dictionary<string, AsyncApiChannel>
+        {
+            ["ordersCreated"] = new() { Address = "orders.created" },
+            ["ordersCreatedAgain"] = new() { Address = "orders.created" },
+        });
+        document.Asyncapi = "2.6.0";
+
+        var resolved = new AsyncApiSourceResolver().TryResolveChannelPath(document, "/channels/orders.created", out var channel);
+
+        resolved.ShouldBeFalse();
+        channel.ShouldBeNull();
+    }
+
+    // In AsyncAPI 3 a channel pointer names the channel's id, never its address.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi3ChannelByItsAddress_DoesNotResolve()
+    {
+        var document = CreateDocument(new Dictionary<string, AsyncApiChannel> { ["ordersCreated"] = new() { Address = "orders.created" } });
+
+        var resolved = new AsyncApiSourceResolver().TryResolveChannelPath(document, "/channels/orders.created", out var channel);
 
         resolved.ShouldBeFalse();
         channel.ShouldBeNull();
