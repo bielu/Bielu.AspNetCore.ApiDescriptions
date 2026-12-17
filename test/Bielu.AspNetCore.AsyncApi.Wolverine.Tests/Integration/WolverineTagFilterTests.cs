@@ -4,6 +4,7 @@ using Bielu.AspNetCore.AsyncApi.Wolverine.Tests.Fixtures;
 using Shouldly;
 using Wolverine;
 using Wolverine.Kafka;
+using Wolverine.SignalR;
 using Xunit;
 
 namespace Bielu.AspNetCore.AsyncApi.Wolverine.Tests.Integration;
@@ -115,6 +116,43 @@ public class WolverineTagFilterTests
         // Assert: the audited route keeps its key, and a reference to the left-out channel resolves to nothing
         ChannelRef(filtered, AuditedSend).ShouldBe(auditedChannel);
         filtered["channels"]!.AsObject().ContainsKey(acceptedChannel.Split('/')[^1]).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task TransformAsync_SignalRRouteLeftOutByTagsWithoutMappedHub_DocumentsTheOtherRoutes()
+    {
+        // Arrange: untagged messages are routed to SignalR, whose channel address comes from the mapped hub, and no
+        // hub is mapped. The included tag leaves those routes out, so their address is never needed.
+        static Task<JsonNode> Act() => WolverineTestApp.GetDocumentAsync("partner", options =>
+            {
+                options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka", "signalr"));
+                options.AddIncludedTag("recommendations");
+            },
+            mapHub: false,
+            configureWolverine: wolverine => wolverine.PublishMessage<RecommendationAccepted>().ToKafkaTopic("decisions"));
+
+        // Act
+        var document = await Act();
+
+        // Assert
+        OperationIds(document).ShouldBe([AcceptedSend]);
+    }
+
+    [Fact]
+    public async Task TransformAsync_DocumentedSignalRRouteWithoutMappedHub_Throws()
+    {
+        // Arrange: the tagged message goes to SignalR too, so its channel needs the hub's address.
+        static Task<JsonNode> Act() => WolverineTestApp.GetDocumentAsync("partner", options =>
+            {
+                options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka", "signalr"));
+                options.AddIncludedTag("recommendations");
+            },
+            mapHub: false,
+            configureWolverine: wolverine => wolverine.PublishMessage<RecommendationAccepted>().ToSignalR());
+
+        // Act & Assert
+        var exception = await Should.ThrowAsync<InvalidOperationException>(Act);
+        exception.Message.ShouldContain("found 0 mapped Wolverine hubs");
     }
 
     private static string ChannelRef(JsonNode document, string operationId) =>

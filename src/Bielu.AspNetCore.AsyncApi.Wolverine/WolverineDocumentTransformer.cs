@@ -114,12 +114,17 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         // Channel keys are numbered in the order endpoints are met, so every endpoint the tags could leave out
         // still reserves its key: each documented endpoint then has the key it has without tag filters, and a
         // reference to a left-out endpoint resolves to nothing rather than to another endpoint's channel.
+        var documentedRoutes = routes.Where(route => IncludedByTags(route.MessageType)).ToList();
+        var documentedListeners = listeners.Where(e => IncludedByTags(e.MessageType!)).ToList();
+        var documentedEndpoints = documentedRoutes.Select(route => route.Uri)
+            .Concat(documentedListeners.Select(e => e.Uri))
+            .ToHashSet();
         foreach (var endpointUri in routes.Select(route => route.Uri).Concat(listeners.Select(e => e.Uri)))
         {
-            builder.ReserveChannelKey(endpointUri);
+            builder.ReserveChannelKey(endpointUri, documentedEndpoints.Contains(endpointUri));
         }
 
-        foreach (var (messageType, endpointUri) in routes.Where(route => IncludedByTags(route.MessageType)))
+        foreach (var (messageType, endpointUri) in documentedRoutes)
         {
             await builder.AddOperationAsync(AsyncApiAction.Send, endpointUri, messageType, cancellationToken);
         }
@@ -127,7 +132,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         var describesReplies = !document.IsAsyncApiVersion(AsyncApiVersion.AsyncApi2_0);
         var chains = describesReplies ? ChainsByMessageType(runtime) : null;
 
-        foreach (var endpoint in listeners.Where(e => IncludedByTags(e.MessageType!)))
+        foreach (var endpoint in documentedListeners)
         {
             var operation = await builder.AddOperationAsync(AsyncApiAction.Receive, endpoint.Uri, endpoint.MessageType!, cancellationToken);
             if (operation is not null && chains is not null)
@@ -416,16 +421,25 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
 
         /// <summary>
         /// Gives <paramref name="endpointUri"/> its channel key without adding the channel, so endpoints that end up
-        /// documented keep the keys they would have if every reserved endpoint were documented.
+        /// documented keep the keys they would have if every reserved endpoint were documented. An endpoint the
+        /// document leaves out (<paramref name="documented"/> false) reserves nothing when its address can't be
+        /// found, such as a SignalR route with no Wolverine hub mapped: it never becomes a channel, so it must not
+        /// fail the document. A documented one still throws, as it would when its channel is added.
         /// </summary>
-        public void ReserveChannelKey(Uri endpointUri)
+        public void ReserveChannelKey(Uri endpointUri, bool documented)
         {
             if (_channelKeys.ContainsKey(endpointUri) || _reservedChannelKeys.ContainsKey(endpointUri))
             {
                 return;
             }
 
-            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey(ResolveAddress(endpointUri)), IsChannelKeyTaken);
+            var address = documented ? ResolveAddress(endpointUri) : TryResolveAddress(endpointUri);
+            if (address is null)
+            {
+                return;
+            }
+
+            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey(address), IsChannelKeyTaken);
             _reservedChannelKeys[endpointUri] = channelKey;
             _reservedKeys.Add(channelKey);
         }
@@ -625,7 +639,16 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             }
         }
 
-        private string ResolveAddress(Uri endpointUri)
+        private string ResolveAddress(Uri endpointUri) =>
+            TryResolveAddress(endpointUri) ?? throw new InvalidOperationException(
+                $"Could not work out the channel address for {endpointUri}: found {WolverineHubPaths().Count} mapped Wolverine hubs. " +
+                $"Call {nameof(WolverineAsyncApiOptions.MapChannel)}(new Uri(\"{endpointUri}\"), \"/your/hub\") to set it.");
+
+        /// <summary>
+        /// The channel address of <paramref name="endpointUri"/>, or <see langword="null"/> for a SignalR endpoint
+        /// whose address has to be found from the mapped hubs and isn't (no Wolverine hub is mapped, or several are).
+        /// </summary>
+        private string? TryResolveAddress(Uri endpointUri)
         {
             if (options.ChannelAddresses.TryGetValue(endpointUri, out var mapped))
             {
@@ -634,16 +657,15 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
 
             if (endpointUri.Scheme == SignalRScheme)
             {
-                return _hubPath ??= FindWolverineHubPath(endpointUri);
+                return _hubPath ??= WolverineHubPaths() is [var path] ? path : null;
             }
 
             var lastSegment = endpointUri.Segments.LastOrDefault(s => s != "/")?.Trim('/');
             return string.IsNullOrEmpty(lastSegment) ? endpointUri.Host : lastSegment;
         }
 
-        private string FindWolverineHubPath(Uri endpointUri)
-        {
-            var paths = services.GetService<EndpointDataSource>()?.Endpoints
+        private List<string> WolverineHubPaths() =>
+            services.GetService<EndpointDataSource>()?.Endpoints
                 .OfType<RouteEndpoint>()
                 .Where(e => e.Metadata.GetMetadata<HubMetadata>() is { } hub && IsWolverineHub(hub.HubType))
                 .Select(e => e.RoutePattern.RawText)
@@ -651,13 +673,6 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                 .Where(p => !p.EndsWith("/negotiate", StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList() ?? [];
-
-            return paths.Count == 1
-                ? paths[0]
-                : throw new InvalidOperationException(
-                    $"Could not work out the channel address for {endpointUri}: found {paths.Count} mapped Wolverine hubs. " +
-                    $"Call {nameof(WolverineAsyncApiOptions.MapChannel)}(new Uri(\"{endpointUri}\"), \"/your/hub\") to set it.");
-        }
 
         private static bool IsWolverineHub(Type? type)
         {
