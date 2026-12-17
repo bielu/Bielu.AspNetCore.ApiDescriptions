@@ -31,3 +31,20 @@ public static class RecommendationsPublishedHandler
     {
     }
 }
+
+/// <summary>
+/// Routed to two topics, so its second route gets an id qualified by the channel. Its type name sorts before
+/// <see cref="PartnerRouteMessage"/>'s, so its routes are met first.
+/// </summary>
+/// <param name="Value">Any value.</param>
+[MessageIdentity("review.route")]
+public sealed record AuditRouteMessage(string Value);
+
+/// <summary>
+/// Its plain operation id, <c>send.review.route.second</c>, is the id <see cref="AuditRouteMessage"/>'s second route
+/// takes first, so without filters its own route is numbered past it.
+/// </summary>
+/// <param name="Value">Any value.</param>
+[MessageIdentity("review.route.second")]
+[AsyncApiTags("partner")]
+public sealed record PartnerRouteMessage(string Value);

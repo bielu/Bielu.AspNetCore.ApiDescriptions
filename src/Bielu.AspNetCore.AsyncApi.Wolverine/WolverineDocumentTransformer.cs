@@ -103,6 +103,9 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .SelectMany(messageType => runtime.RoutingFor(messageType).Routes.OfType<MessageRoute>()
                 .Where(route => options.IsIncluded(route.Uri))
+                // Wolverine doesn't list a message's routes in a stable order, and a message's second route gets an
+                // operation id qualified by its channel, so the routes are sorted to give each one the same id every run.
+                .OrderBy(route => route.Uri.ToString(), StringComparer.Ordinal)
                 .Select(route => (MessageType: messageType, route.Uri)))
             .ToList();
         var listeners = runtime.Options.Transports.AllEndpoints()
@@ -236,6 +239,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         private readonly Dictionary<Uri, string> _channelKeys = [];
         private readonly Dictionary<Uri, string> _reservedChannelKeys = [];
         private readonly Dictionary<(Uri EndpointUri, Type MessageType), string> _reservedReplyKeys = [];
+        private readonly Dictionary<(AsyncApiAction Action, Uri EndpointUri, Type MessageType), string> _reservedOperationIds = [];
         private readonly HashSet<string> _reservedKeys = new(StringComparer.Ordinal);
         private readonly HashSet<(AsyncApiAction Action, Uri EndpointUri, Type MessageType)> _operations = [];
         private readonly Dictionary<string, string> _messageTypeNames = [];
@@ -358,7 +362,9 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             var messageKey = await GetOrCreateMessageAsync(messageType, endpointUri.Scheme != SignalRScheme, cancellationToken);
             channel.Messages.TryAdd(messageKey, new AsyncApiMessageReference($"#/components/messages/{messageKey}"));
 
-            var operationId = OperationId(action, messageKey, channelKey, document.Operations.ContainsKey);
+            var operationId = _reservedOperationIds.TryGetValue((action, endpointUri, messageType), out var reservedId)
+                ? reservedId
+                : OperationId(action, messageKey, channelKey, document.Operations.ContainsKey);
 
             var docs = xmlDocs.GetDocumentation(messageType);
             var operation = new AsyncApiOperation
@@ -422,8 +428,9 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         /// <summary>
         /// Reserves the channel keys of every route and listener, and of each listener's reply, in the order the
         /// channels are added when nothing is filtered out: routes first, then each listener followed by its reply.
-        /// Operation ids are worked out along the way, as the reply key is made from its operation's id. Channels that
-        /// end up documented then keep the keys they have in the unfiltered document, whatever the tags leave out.
+        /// Operation ids are worked out along the way and reserved too, as the reply key is made from its operation's
+        /// id. Channels and operations that end up documented then keep the keys they have in the unfiltered document,
+        /// whatever the tags leave out, so an id the tags free is never taken by another operation.
         /// </summary>
         public void ReserveChannelKeys(
             IEnumerable<(Type MessageType, Uri EndpointUri)> routes,
@@ -459,6 +466,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                 var messageKey = AsyncApiNamingHelper.SanitizeKey(messageType.ToMessageTypeName());
                 var operationId = OperationId(action, messageKey, channelKey, operationIds.Contains);
                 operationIds.Add(operationId);
+                _reservedOperationIds[(action, endpointUri, messageType)] = operationId;
                 if (replyTypes.Count == 0)
                 {
                     return;
