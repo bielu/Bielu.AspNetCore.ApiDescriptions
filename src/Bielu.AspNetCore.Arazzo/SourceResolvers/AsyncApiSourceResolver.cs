@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Nodes;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Nodes;
 using Bielu.Arazzo;
 using Bielu.Arazzo.Models;
 using Bielu.AspNetCore.AsyncApi.Extensions;
@@ -56,8 +57,8 @@ public sealed class AsyncApiSourceResolver : ArazzoSourceResolver<AsyncApiDocume
 
     /// <summary>
     /// Resolves an <c>/channels/{name}</c> JSON Pointer, as produced by <c>ArazzoStepBuilder.Channel</c>. In an
-    /// AsyncAPI 2.x document the name is the channel's address, its key in the document as written; ByteBard keys a
-    /// 2.x channel by an id it makes from the address, so the address is matched too.
+    /// AsyncAPI 2.x document the name is a key of the document as written (a channel's address, or a channel
+    /// <c>$ref</c>'s own name), not the id ByteBard's model keys the channel by; in AsyncAPI 3 it is the channel's id.
     /// </summary>
     public override bool TryResolveChannelPath(AsyncApiDocument document, string jsonPointer, out JsonNode? channel)
     {
@@ -70,7 +71,15 @@ public sealed class AsyncApiSourceResolver : ArazzoSourceResolver<AsyncApiDocume
             return false;
         }
 
-        if (!document.Channels.TryGetValue(name, out var candidate) && !TryFindAsyncApi2Channel(document, name, out candidate))
+        AsyncApiChannel? candidate;
+        if (document.IsAsyncApiVersion(AsyncApiVersion.AsyncApi2_0))
+        {
+            if (!TryFindWrittenAsyncApi2Channel(document, name, out candidate))
+            {
+                return false;
+            }
+        }
+        else if (!document.Channels.TryGetValue(name, out candidate))
         {
             return false;
         }
@@ -80,30 +89,81 @@ public sealed class AsyncApiSourceResolver : ArazzoSourceResolver<AsyncApiDocume
     }
 
     /// <summary>
-    /// The channel of an AsyncAPI 2.x <paramref name="document"/> whose address is <paramref name="address"/>. Only for
-    /// 2.x: in AsyncAPI 3 a pointer names the channel's id, and a channel found by its address there would be one the
-    /// pointer doesn't reach in the document as written. A channel <c>$ref</c> is skipped: it reports its target's
-    /// address, but in the document as written it is keyed by its own name, so it neither answers the pointer nor
-    /// makes the channel it points at ambiguous.
+    /// The channel an AsyncAPI 2.x <paramref name="document"/> writes under <paramref name="key"/>. A 2.x pointer names
+    /// a key of the document as served, never ByteBard's model id, so this mirrors the key ByteBard writes each channel
+    /// under (see <see cref="GetWrittenAsyncApi2Key"/>). A key that two channels are written under is ambiguous and
+    /// resolves to nothing; such a document can't be served anyway.
     /// </summary>
-    private static bool TryFindAsyncApi2Channel(AsyncApiDocument document, string address, out AsyncApiChannel candidate)
+    private static bool TryFindWrittenAsyncApi2Channel(AsyncApiDocument document, string key, [NotNullWhen(true)] out AsyncApiChannel? candidate)
     {
-        candidate = null!;
-        if (!document.IsAsyncApiVersion(AsyncApiVersion.AsyncApi2_0))
+        candidate = null;
+        foreach (var (modelKey, channel) in document.Channels)
+        {
+            if (channel is null || GetWrittenAsyncApi2Key(document, modelKey, channel) != key)
+            {
+                continue;
+            }
+
+            if (candidate is not null)
+            {
+                candidate = null;
+                return false;
+            }
+
+            candidate = channel;
+        }
+
+        return candidate is not null;
+    }
+
+    /// <summary>
+    /// The key ByteBard writes a 2.x channel under: a channel <c>$ref</c> to another root channel keeps its model key
+    /// (its own name in the document), any other channel is written under its address, or under its model key when it
+    /// has none.
+    /// </summary>
+    private static string GetWrittenAsyncApi2Key(AsyncApiDocument document, string modelKey, AsyncApiChannel channel)
+    {
+        if (channel is AsyncApiChannelReference reference && TryGetLocalPointer(reference.Reference, out var tokens) && tokens is ["channels", _])
+        {
+            return modelKey;
+        }
+
+        var address = GetAddress(document, channel);
+        return string.IsNullOrWhiteSpace(address) ? modelKey : address;
+    }
+
+    /// <summary>
+    /// The address of <paramref name="channel"/>. A <c>$ref</c> reports its target's address only once something has
+    /// written the document (writing binds it to its target), so a local <c>$ref</c> into <c>components/channels</c> is
+    /// followed here instead; the depth limit stops a reference cycle.
+    /// </summary>
+    private static string? GetAddress(AsyncApiDocument document, AsyncApiChannel channel, int depth = 0)
+    {
+        var address = channel.Address;
+        if (address is not null
+            || depth > 8
+            || channel is not AsyncApiChannelReference reference
+            || !TryGetLocalPointer(reference.Reference, out var tokens)
+            || tokens is not ["components", "channels", var name]
+            || document.Components?.Channels is not { } components
+            || !components.TryGetValue(name, out var target)
+            || target is null)
+        {
+            return address;
+        }
+
+        return GetAddress(document, target, depth + 1);
+    }
+
+    private static bool TryGetLocalPointer(AsyncApiReference reference, out string[] tokens)
+    {
+        tokens = [];
+        if (reference.IsExternal || !JsonPointer.TryFromUriFragment(reference.FragmentId, out var pointer))
         {
             return false;
         }
 
-        var matches = document.Channels.Values
-            .Where(channel => channel is not AsyncApiChannelReference && channel.Address == address)
-            .Take(2)
-            .ToList();
-        if (matches.Count != 1)
-        {
-            return false;
-        }
-
-        candidate = matches[0];
+        tokens = pointer.Tokens;
         return true;
     }
 

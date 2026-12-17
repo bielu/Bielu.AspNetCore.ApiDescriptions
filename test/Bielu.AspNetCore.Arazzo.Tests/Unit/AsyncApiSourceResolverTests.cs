@@ -111,6 +111,118 @@ public class AsyncApiSourceResolverTests
         channel.ShouldBeNull();
     }
 
+    // ByteBard's model id for "orders.created" is "orderscreated", but the served 2.x document has no key by that name.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2ModelIdThatIsNotWritten_DoesNotResolve()
+    {
+        // Arrange
+        const string json = """
+            {"asyncapi":"2.6.0","info":{"title":"Test","version":"1.0.0"},"channels":{"orders.created":{"subscribe":{"operationId":"receive","message":{"payload":{"type":"object"}}}}}}
+            """;
+        var document = new AsyncApiStringReader().Read(json, out _)!;
+        var resolver = new AsyncApiSourceResolver();
+
+        // Act
+        var byAddress = resolver.TryResolveChannelPath(document, "/channels/orders.created", out _);
+        var byModelId = resolver.TryResolveChannelPath(document, "/channels/orderscreated", out var channel);
+
+        // Assert
+        byAddress.ShouldBeTrue();
+        byModelId.ShouldBeFalse();
+        channel.ShouldBeNull();
+    }
+
+    // One channel's model id is another channel's address: the pointer means the key as written, so the address wins.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2AddressEqualToAnotherChannelsModelId_ResolvesTheAddress()
+    {
+        // Arrange
+        var document = CreateDocument(new Dictionary<string, AsyncApiChannel>
+        {
+            ["orderscreated"] = new() { Address = "orders/created" },
+            ["orderscreated2"] = new() { Address = "orderscreated" },
+        });
+        document.Asyncapi = "2.6.0";
+
+        // Act
+        var resolved = new AsyncApiSourceResolver().TryResolveChannelPath(document, "/channels/orderscreated", out var channel);
+
+        // Assert
+        resolved.ShouldBeTrue();
+        channel!["address"]!.GetValue<string>().ShouldBe("orderscreated");
+    }
+
+    // A channel $ref to a root channel is written under its own name, not under the address of the channel it points at.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2ChannelReferenceByItsOwnKey_Resolves()
+    {
+        // Arrange
+        var document = CreateDocument(new Dictionary<string, AsyncApiChannel>
+        {
+            ["orderscreated"] = new() { Address = "orders.created" },
+            ["orders.alias"] = new AsyncApiChannelReference("#/channels/orderscreated"),
+        });
+        document.Asyncapi = "2.6.0";
+        var resolver = new AsyncApiSourceResolver();
+
+        // Act
+        var byAlias = resolver.TryResolveChannelPath(document, "/channels/orders.alias", out var alias);
+        var byAddress = resolver.TryResolveChannelPath(document, "/channels/orders.created", out var target);
+
+        // Assert
+        byAlias.ShouldBeTrue();
+        alias.ShouldNotBeNull();
+        byAddress.ShouldBeTrue();
+        target!["address"]!.GetValue<string>().ShouldBe("orders.created");
+    }
+
+    // ByteBard's 2.x reader keys a channel $ref by its key with everything but letters and digits dropped, and keeps
+    // nothing of the key as written ("orders.alias" is served again as "ordersalias"). The pointer follows the served key.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2ReadChannelReference_ResolvesTheKeyItIsServedUnder()
+    {
+        // Arrange
+        const string json = """
+            {"asyncapi":"2.6.0","info":{"title":"Test","version":"1.0.0"},"channels":{"orders.created":{"subscribe":{"operationId":"receive","message":{"payload":{"type":"object"}}}},"orders.alias":{"$ref":"#/channels/orders.created"}}}
+            """;
+        var document = new AsyncApiStringReader().Read(json, out _)!;
+        var resolver = new AsyncApiSourceResolver();
+
+        // Act
+        var byServedKey = resolver.TryResolveChannelPath(document, "/channels/ordersalias", out _);
+        var byInputKey = resolver.TryResolveChannelPath(document, "/channels/orders.alias", out _);
+
+        // Assert
+        byServedKey.ShouldBeTrue();
+        byInputKey.ShouldBeFalse();
+    }
+
+    // A $ref outside the root channels map is written under the address of the channel it points at.
+    [Fact]
+    public void TryResolveChannelPath_AsyncApi2ComponentChannelReference_ResolvesByTheTargetAddress()
+    {
+        // Arrange
+        var document = CreateDocument(new Dictionary<string, AsyncApiChannel>
+        {
+            ["shared"] = new AsyncApiChannelReference("#/components/channels/shared"),
+        });
+        document.Asyncapi = "2.6.0";
+        document.Components = new AsyncApiComponents
+        {
+            Channels = new Dictionary<string, AsyncApiChannel> { ["shared"] = new() { Address = "orders.shared" } },
+        };
+        var resolver = new AsyncApiSourceResolver();
+
+        // Act
+        var byAddress = resolver.TryResolveChannelPath(document, "/channels/orders.shared", out _);
+
+        // Assert: resolved before anything wrote the document (writing binds the reference to its target).
+        using var text = new StringWriter();
+        document.SerializeV2(new ByteBard.AsyncAPI.Writers.AsyncApiJsonWriter(text));
+        text.ToString().ShouldContain("\"orders.shared\"");
+        byAddress.ShouldBeTrue();
+    }
+
     private static AsyncApiDocument CreateDocumentWithOperation()
     {
         var document = CreateDocument(new Dictionary<string, AsyncApiChannel> { ["orders"] = new() { Address = "orders" } });
