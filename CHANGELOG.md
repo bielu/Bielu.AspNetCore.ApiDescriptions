@@ -19,6 +19,24 @@ This project is a fork/evolution of [Saunter](https://github.com/asyncapi/saunte
 
 _Nothing yet._
 
+## [3.6.0] - 2026-12-17
+
+### Minor Changes
+
+- [#424](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/424) [`282b6c1`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/282b6c13b6e7c8f4f94c2f01bdd576c38fabf6b4) Thanks [@bielu](https://github.com/bielu)! - The Wolverine integration reads `[AsyncApiTags]` on message classes: every route and listener of a tagged message gets its tags, and the document's `AddIncludedTag`/`AddExcludedTag` now decide which Wolverine messages are documented, as they already did for `[AsyncApi]` members. One app can serve a document per audience, such as one with only the messages tagged for a partner.
+
+### Patch Changes
+
+- [#426](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/426) [`eb78cee`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/eb78ceeae7e4eef70fa2ee67669e7e82a404adef) Thanks [@bielu](https://github.com/bielu)! - Arazzo startup validation resolves a `channelPath` into an AsyncAPI 2.x source by the channel's address, its key in the document as written. ByteBard keys a 2.x channel by an id made from the address (`orders.created` becomes `orderscreated`), so a step pointing at a 2.x document's channel failed validation with the key that resolves in the served document. AsyncAPI 3 channels still resolve by id only.
+
+- [#427](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/427) [`26783a0`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/26783a0e2231dc35324831c648ae6dc61da66a44) Thanks [@bielu](https://github.com/bielu)! - Arazzo startup validation resolves a `channelPath` into an AsyncAPI 2.x source only by a key the served document has: the channel's address, or a channel `$ref`'s own name. A 2.x step that names the sanitized key BARAZZO009 used to recommend (`ordersidshipped` for `[Channel("orders/{id}/shipped")]`) now fails startup, since the served document has no channel by that key; use the channel's address instead. An address that equals another channel's sanitized key now resolves to the channel at that address.
+
+- [#430](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/430) [`9b9cc78`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/9b9cc786adebaa588f2d60f60a9ec876dbeb8adb) Thanks [@bielu](https://github.com/bielu)! - BARAZZO009 knows the AsyncAPI version of the document a `Channel` step's source is bound to. For a document whose `AddAsyncApi` lambda sets `AsyncApiVersion = AsyncApiVersion.AsyncApi2_0`, a step naming the channel's address (`orders/{id}/shipped`) is no longer reported, and one naming the sanitized key (`ordersidshipped`), which the served 2.x document doesn't have, is reported with the address to use. When the version isn't a constant, or is set outside the document's `AddAsyncApi` lambda, either form is accepted and neither is suggested.
+
+- [#428](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/428) [`1e03e72`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/1e03e725b11a9ed4c4e14dd6407c9ccc4a2b94b1) Thanks [@bielu](https://github.com/bielu)! - A Wolverine SignalR route that the document's tag filters leave out no longer needs a mapped Wolverine hub. Reserving stable channel keys tried to resolve every endpoint's address, so a Kafka-only document filtered with `AddIncludedTag` threw `InvalidOperationException` when an untagged message was routed to an unmapped SignalR hub. A route the document does describe still throws, as before.
+
+- [#429](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/429) [`65471ec`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/65471ece26455fe66958ba09d7ce60063ffcc35b) Thanks [@bielu](https://github.com/bielu)! - Wolverine reply channels keep the keys they had in 3.5.0. Channel keys for tag filtering were reserved for every route and listener before any reply was added, so a listener whose address matched an earlier reply's key (`receive.quotes.get-quote.reply`) took that key and moved the reply to `….reply.2`, and an existing pointer to the reply resolved to the listener. Keys are now reserved in the order channels are added without filters, each listener followed by its reply, including replies of listeners the tags leave out.
+
 ## [3.5.0] - 2026-12-12
 
 ### Minor Changes
