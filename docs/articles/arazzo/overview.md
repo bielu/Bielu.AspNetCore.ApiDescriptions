@@ -173,7 +173,9 @@ AsyncAPI 2.x source that key is the channel's address (`orders.created`), or a c
 startup validation resolves only those keys. ByteBard keys a 2.x channel by an id it makes from the address
 (`orderscreated`), but that id isn't in the served document, so a pointer to it fails startup, and an address that
 equals another channel's id still means the channel at that address. In AsyncAPI 3 the key is the channel's id, and
-only the id resolves.
+only the id resolves. Validation reads the document as the generator writes it, before any serialized-document transformer
+(`AddSerializedDocumentTransformer`) or overlay (`AddOverlay`) rewrites the output: a channel key renamed there isn't
+seen, so point `channelPath` at the key the generator writes, or keep that key when rewriting.
 
 Only steps whose source is self-wired (`AddOpenApiSource`/`AddAsyncApiSource`/`AddSelfWiredSource`) are
 checked. A source added by URL alone with `AddSourceDescription`, such as another service's OpenAPI document,
