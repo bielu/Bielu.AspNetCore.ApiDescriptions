@@ -169,9 +169,11 @@ documents once at app startup — a renamed channel or operation throws `ArazzoS
 and fails startup, rather than failing the first time a workflow actually runs in production.
 
 A channel is named by its key in the AsyncAPI document as written, which is what `channelPath` points at. In an
-AsyncAPI 2.x source that key is the channel's address (`orders.created`), and startup validation finds the
-channel by it, although ByteBard keys a 2.x channel by an id it makes from the address. In AsyncAPI 3 the key is
-the channel's id, and only the id resolves.
+AsyncAPI 2.x source that key is the channel's address (`orders.created`), or a channel `$ref`'s own name, and
+startup validation resolves only those keys. ByteBard keys a 2.x channel by an id it makes from the address
+(`orderscreated`), but that id isn't in the served document, so a pointer to it fails startup, and an address that
+equals another channel's id still means the channel at that address. In AsyncAPI 3 the key is the channel's id, and
+only the id resolves.
 
 Only steps whose source is self-wired (`AddOpenApiSource`/`AddAsyncApiSource`/`AddSelfWiredSource`) are
 checked. A source added by URL alone with `AddSourceDescription`, such as another service's OpenAPI document,
