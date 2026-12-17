@@ -401,7 +401,8 @@ to use. An AsyncAPI 2.x document, one whose `AddAsyncApi` lambda sets
 `AsyncApiVersion = AsyncApiVersion.AsyncApi2_0`, keys the channel by its address, the declared name
 `orders/{id}`, so there a step using `ordersid` is reported with the address to use, as startup validation
 would reject it. When the analyzer can't tell the version (it isn't a constant, or it is set outside the
-document's `AddAsyncApi` lambda), it accepts either form and suggests neither. A channel added at runtime is invisible to
+document's `AddAsyncApi` lambda), it accepts either form and suggests neither. Only an `AsyncApiVersion` assigned in code is
+read: a version bound from configuration is invisible to the analyzer, which then gives the AsyncAPI 3 advice. A channel added at runtime is invisible to
 the analyzer, whether Wolverine's message routing or a document transformer adds it. Mark the step with
 `dynamic: true` and the analyzer skips it, while startup validation still checks it against the live document:
 
