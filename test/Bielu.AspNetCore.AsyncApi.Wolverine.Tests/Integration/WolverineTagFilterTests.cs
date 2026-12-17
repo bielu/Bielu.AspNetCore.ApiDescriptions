@@ -155,6 +155,49 @@ public class WolverineTagFilterTests
         exception.Message.ShouldContain("found 0 mapped Wolverine hubs");
     }
 
+    // A listener met after the quotes listener resolves to the address its reply channel is keyed by. The reply is
+    // added first, right after its listener, so it keeps that key and the later listener's channel is numbered.
+    private const string QuoteReplyKey = "receive.quotes.get-quote.reply";
+
+    private static Task<JsonNode> GetReplyCollisionDocumentAsync(Action<AsyncApiOptions> filter) =>
+        WolverineTestApp.GetDocumentAsync("replies", options =>
+        {
+            options.AddWolverine(wolverine => wolverine
+                .IncludeSchemes("kafka")
+                .IncludeReplies()
+                .MapChannel(new Uri("kafka://topic/zzz-audit"), QuoteReplyKey));
+            filter(options);
+        }, configureWolverine: wolverine =>
+        {
+            wolverine.ListenToKafkaTopic("quotes").DefaultIncomingMessage<GetQuote>();
+            wolverine.ListenToKafkaTopic("zzz-audit").DefaultIncomingMessage<RecommendationsPublished>();
+        });
+
+    [Fact]
+    public async Task TransformAsync_LaterListenerAtTheReplyKey_KeepsTheReplysKey()
+    {
+        // Act
+        var document = await GetReplyCollisionDocumentAsync(_ => { });
+
+        // Assert
+        document["operations"]!["receive.quotes.get-quote"]!["reply"]!["channel"]!["$ref"]!.GetValue<string>()
+            .ShouldBe($"#/channels/{QuoteReplyKey}");
+        ChannelRef(document, PublishedReceive).ShouldBe($"#/channels/{QuoteReplyKey}.2");
+        document["channels"]![$"{QuoteReplyKey}.2"]!["address"]!.GetValue<string>().ShouldBe(QuoteReplyKey);
+    }
+
+    [Fact]
+    public async Task TransformAsync_ListenerLeftOutByTags_StillReservesItsReplysKey()
+    {
+        // Act: leave the untagged quotes listener, and so its reply, out
+        var document = await GetReplyCollisionDocumentAsync(options => options.AddIncludedTag("recommendations"));
+
+        // Assert: the documented listener keeps its unfiltered key, and the reply's key resolves to nothing
+        OperationIds(document).ShouldBe([PublishedReceive]);
+        ChannelRef(document, PublishedReceive).ShouldBe($"#/channels/{QuoteReplyKey}.2");
+        document["channels"]!.AsObject().ContainsKey(QuoteReplyKey).ShouldBeFalse();
+    }
+
     private static string ChannelRef(JsonNode document, string operationId) =>
         document["operations"]![operationId]!["channel"]!["$ref"]!.GetValue<string>();
 

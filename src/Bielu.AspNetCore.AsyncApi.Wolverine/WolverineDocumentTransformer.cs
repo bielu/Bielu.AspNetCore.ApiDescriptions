@@ -111,34 +111,37 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             .OrderBy(e => e.Uri.ToString(), StringComparer.Ordinal)
             .ToList();
 
-        // Channel keys are numbered in the order endpoints are met, so every endpoint the tags could leave out
-        // still reserves its key: each documented endpoint then has the key it has without tag filters, and a
-        // reference to a left-out endpoint resolves to nothing rather than to another endpoint's channel.
+        var describesReplies = !document.IsAsyncApiVersion(AsyncApiVersion.AsyncApi2_0);
+        var chains = describesReplies ? ChainsByMessageType(runtime) : null;
+        var replies = listeners.ToDictionary(
+            endpoint => endpoint,
+            endpoint => chains is null ? new List<Type>() : ReplyTypes(runtime, HandlingChains(chains, endpoint)));
+
+        // Channel keys are numbered in the order channels are met, so every endpoint the tags could leave out still
+        // reserves its key, and so does its reply: each documented channel then has the key it has without tag
+        // filters, and a reference to a left-out channel resolves to nothing rather than to another one.
         var documentedRoutes = routes.Where(route => IncludedByTags(route.MessageType)).ToList();
         var documentedListeners = listeners.Where(e => IncludedByTags(e.MessageType!)).ToList();
         var documentedEndpoints = documentedRoutes.Select(route => route.Uri)
             .Concat(documentedListeners.Select(e => e.Uri))
             .ToHashSet();
-        foreach (var endpointUri in routes.Select(route => route.Uri).Concat(listeners.Select(e => e.Uri)))
-        {
-            builder.ReserveChannelKey(endpointUri, documentedEndpoints.Contains(endpointUri));
-        }
+        builder.ReserveChannelKeys(
+            routes,
+            listeners.Select(endpoint => (endpoint.Uri, endpoint.MessageType!, (IReadOnlyList<Type>)replies[endpoint])),
+            documentedEndpoints);
 
         foreach (var (messageType, endpointUri) in documentedRoutes)
         {
             await builder.AddOperationAsync(AsyncApiAction.Send, endpointUri, messageType, cancellationToken);
         }
 
-        var describesReplies = !document.IsAsyncApiVersion(AsyncApiVersion.AsyncApi2_0);
-        var chains = describesReplies ? ChainsByMessageType(runtime) : null;
-
         foreach (var endpoint in documentedListeners)
         {
             var operation = await builder.AddOperationAsync(AsyncApiAction.Receive, endpoint.Uri, endpoint.MessageType!, cancellationToken);
-            if (operation is not null && chains is not null)
+            if (operation is not null)
             {
-                await builder.AddReplyAsync(operation.Value.Id, operation.Value.Operation,
-                    ReplyTypes(runtime, HandlingChains(chains, endpoint)), cancellationToken);
+                await builder.AddReplyAsync(operation.Value.Id, operation.Value.Operation, endpoint.Uri, endpoint.MessageType!,
+                    replies[endpoint], cancellationToken);
             }
         }
 
@@ -232,6 +235,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
     {
         private readonly Dictionary<Uri, string> _channelKeys = [];
         private readonly Dictionary<Uri, string> _reservedChannelKeys = [];
+        private readonly Dictionary<(Uri EndpointUri, Type MessageType), string> _reservedReplyKeys = [];
         private readonly HashSet<string> _reservedKeys = new(StringComparer.Ordinal);
         private readonly HashSet<(AsyncApiAction Action, Uri EndpointUri, Type MessageType)> _operations = [];
         private readonly Dictionary<string, string> _messageTypeNames = [];
@@ -354,14 +358,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             var messageKey = await GetOrCreateMessageAsync(messageType, endpointUri.Scheme != SignalRScheme, cancellationToken);
             channel.Messages.TryAdd(messageKey, new AsyncApiMessageReference($"#/components/messages/{messageKey}"));
 
-            // The first route of a message gets the short id; any further route is qualified by its channel,
-            // and numbered if that still clashes (two operation ids can sanitize to the same key).
-            var verb = action == AsyncApiAction.Send ? "send" : "receive";
-            var operationId = AsyncApiNamingHelper.SanitizeKey($"{verb}.{messageKey}");
-            if (document.Operations.ContainsKey(operationId))
-            {
-                operationId = UniqueKey(AsyncApiNamingHelper.SanitizeKey($"{verb}.{messageKey}.{channelKey}"), document.Operations.ContainsKey);
-            }
+            var operationId = OperationId(action, messageKey, channelKey, document.Operations.ContainsKey);
 
             var docs = xmlDocs.GetDocumentation(messageType);
             var operation = new AsyncApiOperation
@@ -384,14 +381,17 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         /// of its own. That channel has no address: Wolverine replies to whichever endpoint the request names
         /// in its <c>reply-uri</c> header, which is what the reply address points at.
         /// </summary>
-        public async Task AddReplyAsync(string operationId, AsyncApiOperation operation, IReadOnlyList<Type> replyTypes, CancellationToken cancellationToken)
+        public async Task AddReplyAsync(
+            string operationId, AsyncApiOperation operation, Uri endpointUri, Type messageType, IReadOnlyList<Type> replyTypes, CancellationToken cancellationToken)
         {
             if (replyTypes.Count == 0)
             {
                 return;
             }
 
-            var channelKey = UniqueKey(AsyncApiNamingHelper.SanitizeKey($"{operationId}.reply"), IsChannelKeyTaken);
+            var channelKey = _reservedReplyKeys.TryGetValue((endpointUri, messageType), out var reservedKey)
+                ? reservedKey
+                : UniqueKey(ReplyChannelKey(operationId), IsChannelKeyTaken);
             var channel = new AsyncApiChannel
             {
                 Description = $"Replies to '{operationId}'. Wolverine sends them to the endpoint named in the request's '{EnvelopeConstants.ReplyUriKey}' header.",
@@ -420,13 +420,79 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         }
 
         /// <summary>
+        /// Reserves the channel keys of every route and listener, and of each listener's reply, in the order the
+        /// channels are added when nothing is filtered out: routes first, then each listener followed by its reply.
+        /// Operation ids are worked out along the way, as the reply key is made from its operation's id. Channels that
+        /// end up documented then keep the keys they have in the unfiltered document, whatever the tags leave out.
+        /// </summary>
+        public void ReserveChannelKeys(
+            IEnumerable<(Type MessageType, Uri EndpointUri)> routes,
+            IEnumerable<(Uri EndpointUri, Type MessageType, IReadOnlyList<Type> ReplyTypes)> listeners,
+            IReadOnlySet<Uri> documentedEndpoints)
+        {
+            var operationIds = new HashSet<string>(document.Operations.Keys, StringComparer.Ordinal);
+            var operations = new HashSet<(AsyncApiAction, Uri, Type)>();
+
+            foreach (var (messageType, endpointUri) in routes)
+            {
+                Reserve(AsyncApiAction.Send, endpointUri, messageType, []);
+            }
+
+            foreach (var (endpointUri, messageType, replyTypes) in listeners)
+            {
+                Reserve(AsyncApiAction.Receive, endpointUri, messageType, replyTypes);
+            }
+
+            void Reserve(AsyncApiAction action, Uri endpointUri, Type messageType, IReadOnlyList<Type> replyTypes)
+            {
+                if (!operations.Add((action, endpointUri, messageType)))
+                {
+                    return;
+                }
+
+                ReserveChannelKey(endpointUri, documentedEndpoints.Contains(endpointUri));
+                if (!_reservedChannelKeys.TryGetValue(endpointUri, out var channelKey))
+                {
+                    return;
+                }
+
+                var messageKey = AsyncApiNamingHelper.SanitizeKey(messageType.ToMessageTypeName());
+                var operationId = OperationId(action, messageKey, channelKey, operationIds.Contains);
+                operationIds.Add(operationId);
+                if (replyTypes.Count == 0)
+                {
+                    return;
+                }
+
+                var replyKey = UniqueKey(ReplyChannelKey(operationId), IsChannelKeyTaken);
+                _reservedReplyKeys[(endpointUri, messageType)] = replyKey;
+                _reservedKeys.Add(replyKey);
+            }
+        }
+
+        /// <summary>
+        /// The id of an operation: the first route of a message gets the short id; any further route is qualified by
+        /// its channel, and numbered if that still clashes (two operation ids can sanitize to the same key).
+        /// </summary>
+        private static string OperationId(AsyncApiAction action, string messageKey, string channelKey, Func<string, bool> isTaken)
+        {
+            var verb = action == AsyncApiAction.Send ? "send" : "receive";
+            var operationId = AsyncApiNamingHelper.SanitizeKey($"{verb}.{messageKey}");
+            return isTaken(operationId)
+                ? UniqueKey(AsyncApiNamingHelper.SanitizeKey($"{verb}.{messageKey}.{channelKey}"), isTaken)
+                : operationId;
+        }
+
+        private static string ReplyChannelKey(string operationId) => AsyncApiNamingHelper.SanitizeKey($"{operationId}.reply");
+
+        /// <summary>
         /// Gives <paramref name="endpointUri"/> its channel key without adding the channel, so endpoints that end up
         /// documented keep the keys they would have if every reserved endpoint were documented. An endpoint the
         /// document leaves out (<paramref name="documented"/> false) reserves nothing when its address can't be
         /// found, such as a SignalR route with no Wolverine hub mapped: it never becomes a channel, so it must not
         /// fail the document. A documented one still throws, as it would when its channel is added.
         /// </summary>
-        public void ReserveChannelKey(Uri endpointUri, bool documented)
+        private void ReserveChannelKey(Uri endpointUri, bool documented)
         {
             if (_channelKeys.ContainsKey(endpointUri) || _reservedChannelKeys.ContainsKey(endpointUri))
             {
