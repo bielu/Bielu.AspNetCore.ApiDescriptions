@@ -198,6 +198,69 @@ public class WolverineTagFilterTests
         document["channels"]!.AsObject().ContainsKey(QuoteReplyKey).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task TransformAsync_OperationLeftOutByTags_KeepsTheOtherOperationsIds()
+    {
+        // Arrange: AuditRouteMessage's second route takes "send.review.route.second", which is PartnerRouteMessage's
+        // plain id, so unfiltered PartnerRouteMessage's route is qualified by its channel.
+        const string sharedSecond = "send.review.route.second";
+        const string partnerThird = "send.review.route.second.third";
+        static Task<JsonNode> GetOperationIdDocumentAsync(Action<AsyncApiOptions> filter) =>
+            WolverineTestApp.GetDocumentAsync("tagged", options =>
+            {
+                options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka"));
+                filter(options);
+            }, configureWolverine: wolverine =>
+            {
+                wolverine.PublishMessage<AuditRouteMessage>().ToKafkaTopic("first");
+                wolverine.PublishMessage<AuditRouteMessage>().ToKafkaTopic("second");
+                wolverine.PublishMessage<PartnerRouteMessage>().ToKafkaTopic("third");
+            });
+
+        var unfiltered = await GetOperationIdDocumentAsync(_ => { });
+        ChannelRef(unfiltered, sharedSecond).ShouldBe("#/channels/second");
+        ChannelRef(unfiltered, partnerThird).ShouldBe("#/channels/third");
+
+        // Act: leave AuditRouteMessage out
+        var filtered = await GetOperationIdDocumentAsync(options => options.AddIncludedTag("partner"));
+
+        // Assert: the kept route keeps its id, and the freed id names nothing
+        OperationIds(filtered).ShouldBe([partnerThird]);
+        ChannelRef(filtered, partnerThird).ShouldBe("#/channels/third");
+    }
+
+    [Fact]
+    public async Task TransformAsync_SchemaTransformerTakesAReservedId_KeepsItsOperationAndRenumbersTheRoute()
+    {
+        // Arrange: while AuditRouteMessage's payload schema is generated, a schema transformer adds an operation under
+        // the id reserved for that message's first route.
+        const string takenId = "send.review.route";
+        var document = await WolverineTestApp.GetDocumentAsync("tagged", options =>
+        {
+            options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka"));
+            options.AddSchemaTransformer((_, context, _) =>
+            {
+                if (context.JsonTypeInfo.Type == typeof(AuditRouteMessage) && context.Document is { } target)
+                {
+                    target.Operations.TryAdd(takenId, new ByteBard.AsyncAPI.Models.AsyncApiOperation { Title = "from a schema transformer" });
+                }
+
+                return Task.CompletedTask;
+            });
+        }, configureWolverine: wolverine =>
+        {
+            wolverine.PublishMessage<AuditRouteMessage>().ToKafkaTopic("first");
+            wolverine.PublishMessage<AuditRouteMessage>().ToKafkaTopic("second");
+            wolverine.PublishMessage<PartnerRouteMessage>().ToKafkaTopic("third");
+        });
+
+        // Assert: the transformer's operation survives, the route moves to a free id, and the later routes keep theirs
+        document["operations"]![takenId]!["title"]!.GetValue<string>().ShouldBe("from a schema transformer");
+        ChannelRef(document, "send.review.route.first").ShouldBe("#/channels/first");
+        ChannelRef(document, "send.review.route.second").ShouldBe("#/channels/second");
+        ChannelRef(document, "send.review.route.second.third").ShouldBe("#/channels/third");
+    }
+
     private static string ChannelRef(JsonNode document, string operationId) =>
         document["operations"]![operationId]!["channel"]!["$ref"]!.GetValue<string>();
 
