@@ -394,9 +394,14 @@ puts there: a `[Channel]` on a type marked `[AsyncApi]` for that document (or fo
 the type's public methods. A `[Channel]` on an unmarked type, or on an `[AsyncApi("v2")]` type when the source
 is bound to `v1`, doesn't count.
 
-It compares the step's channel with the document key the AsyncAPI generator gives each `[Channel]`: its
-name without the characters outside `[A-Za-z0-9._-]`. So `[Channel("orders/{id}")]` is keyed `ordersid`, and a
-step that uses the declared name is reported with the key to use. A channel added at runtime is invisible to
+It compares the step's channel with the document key the AsyncAPI generator gives each `[Channel]`. In an
+AsyncAPI 3 document that is its name without the characters outside `[A-Za-z0-9._-]`, so
+`[Channel("orders/{id}")]` is keyed `ordersid`, and a step that uses the declared name is reported with the key
+to use. An AsyncAPI 2.x document, one whose `AddAsyncApi` lambda sets
+`AsyncApiVersion = AsyncApiVersion.AsyncApi2_0`, keys the channel by its address, the declared name
+`orders/{id}`, so there a step using `ordersid` is reported with the address to use, as startup validation
+would reject it. When the analyzer can't tell the version (it isn't a constant, or it is set outside the
+document's `AddAsyncApi` lambda), it accepts either form and suggests neither. A channel added at runtime is invisible to
 the analyzer, whether Wolverine's message routing or a document transformer adds it. Mark the step with
 `dynamic: true` and the analyzer skips it, while startup validation still checks it against the live document:
 
