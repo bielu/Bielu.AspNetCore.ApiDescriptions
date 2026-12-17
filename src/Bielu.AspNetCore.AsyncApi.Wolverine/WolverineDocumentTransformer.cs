@@ -240,6 +240,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         private readonly Dictionary<Uri, string> _reservedChannelKeys = [];
         private readonly Dictionary<(Uri EndpointUri, Type MessageType), string> _reservedReplyKeys = [];
         private readonly Dictionary<(AsyncApiAction Action, Uri EndpointUri, Type MessageType), string> _reservedOperationIds = [];
+        private readonly HashSet<string> _reservedOperationIdSet = new(StringComparer.Ordinal);
         private readonly HashSet<string> _reservedKeys = new(StringComparer.Ordinal);
         private readonly HashSet<(AsyncApiAction Action, Uri EndpointUri, Type MessageType)> _operations = [];
         private readonly Dictionary<string, string> _messageTypeNames = [];
@@ -362,9 +363,13 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
             var messageKey = await GetOrCreateMessageAsync(messageType, endpointUri.Scheme != SignalRScheme, cancellationToken);
             channel.Messages.TryAdd(messageKey, new AsyncApiMessageReference($"#/components/messages/{messageKey}"));
 
+            // The reserved id, unless something took it since it was reserved: a schema transformer can add operations
+            // through its context's document while the payload above is generated. Then the id is picked afresh, past
+            // the ids reserved for the operations still to come, so they keep theirs.
             var operationId = _reservedOperationIds.TryGetValue((action, endpointUri, messageType), out var reservedId)
+                              && !document.Operations.ContainsKey(reservedId)
                 ? reservedId
-                : OperationId(action, messageKey, channelKey, document.Operations.ContainsKey);
+                : OperationId(action, messageKey, channelKey, id => document.Operations.ContainsKey(id) || _reservedOperationIdSet.Contains(id));
 
             var docs = xmlDocs.GetDocumentation(messageType);
             var operation = new AsyncApiOperation
@@ -430,7 +435,9 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
         /// channels are added when nothing is filtered out: routes first, then each listener followed by its reply.
         /// Operation ids are worked out along the way and reserved too, as the reply key is made from its operation's
         /// id. Channels and operations that end up documented then keep the keys they have in the unfiltered document,
-        /// whatever the tags leave out, so an id the tags free is never taken by another operation.
+        /// whatever the tags leave out, so an id the tags free is never taken by another Wolverine operation. Operations
+        /// of the attribute pipeline are only seen as they are in the document: one the tags left out before this
+        /// transformer ran doesn't hold its id here.
         /// </summary>
         public void ReserveChannelKeys(
             IEnumerable<(Type MessageType, Uri EndpointUri)> routes,
@@ -467,6 +474,7 @@ internal sealed class WolverineDocumentTransformer(WolverineAsyncApiOptions opti
                 var operationId = OperationId(action, messageKey, channelKey, operationIds.Contains);
                 operationIds.Add(operationId);
                 _reservedOperationIds[(action, endpointUri, messageType)] = operationId;
+                _reservedOperationIdSet.Add(operationId);
                 if (replyTypes.Count == 0)
                 {
                     return;
