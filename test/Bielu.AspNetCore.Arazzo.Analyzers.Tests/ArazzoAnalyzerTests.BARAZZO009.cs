@@ -322,6 +322,140 @@ public partial class ArazzoAnalyzerTests
         RuleBARAZZO009UnknownChannel.ChannelKey(name).ShouldBe(key);
     }
 
+    // How the AsyncAPI document 'v1' sets its version, prepended to a channel step.
+    private static string WithVersion(string configure, string step) => configure + "\n" + step;
+
+    private const string AsyncApi2 = """
+        new ServiceCollection().AddAsyncApi("v1", options =>
+            options.AsyncApiVersion = ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0);
+        """;
+
+    [Fact]
+    public async Task BARAZZO009_AsyncApi2DocumentAndDeclaredAddress_NoWarning()
+    {
+        // Act: a 2.x document keys the channel by its address, which is the declared name
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(AsyncApi2, ChannelStep("orders/{id}/shipped")));
+
+        // Assert
+        diagnostics.Where(d => d.Id == "BARAZZO009").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task BARAZZO009_AsyncApi2DocumentAndSanitizedKey_SuggestsTheAddress()
+    {
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(AsyncApi2, ChannelStep("ordersidshipped")));
+
+        // Assert
+        diagnostics.Single(d => d.Id == "BARAZZO009").GetMessage().ShouldEndWith(
+            "an AsyncAPI 2.x document keys a channel by its address, so use 'orders/{id}/shipped'");
+    }
+
+    [Fact]
+    public async Task BARAZZO009_AsyncApi2DocumentAndUndeclaredChannel_ReportsWarning()
+    {
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(AsyncApi2, ChannelStep("payments")));
+
+        // Assert
+        diagnostics.Single(d => d.Id == "BARAZZO009").GetMessage().ShouldEndWith("pass dynamic: true");
+    }
+
+    [Fact]
+    public async Task BARAZZO009_AsyncApi3SetExplicitly_SuggestsTheKey()
+    {
+        // Arrange
+        const string configure = """
+            new ServiceCollection().AddAsyncApi("v1", options =>
+                options.AsyncApiVersion = ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi3_0);
+            """;
+
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(configure, ChannelStep("orders/{id}/shipped")));
+
+        // Assert
+        diagnostics.Single(d => d.Id == "BARAZZO009").GetMessage().ShouldEndWith(
+            "the document keys the channel declared as 'orders/{id}/shipped' as 'ordersidshipped', so use that");
+    }
+
+    [Fact]
+    public async Task BARAZZO009_AsyncApi2OnAnotherDocument_StillSuggestsTheKey()
+    {
+        // Arrange: only 'v2' is 2.x; the step's source is bound to 'v1'
+        const string configure = """
+            new ServiceCollection().AddAsyncApi("v2", options =>
+                options.AsyncApiVersion = ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0);
+            """;
+
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(configure, ChannelStep("orders/{id}/shipped")));
+
+        // Assert
+        diagnostics.Single(d => d.Id == "BARAZZO009").GetMessage().ShouldEndWith("so use that");
+    }
+
+    public static TheoryData<string, string> UncertainVersions => new()
+    {
+        // A version chosen at runtime.
+        {
+            """
+            new ServiceCollection().AddAsyncApi("v1", options => options.AsyncApiVersion =
+                System.DateTime.Now.Second > 1 ? ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0 : ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi3_0);
+            """,
+            "orders/{id}/shipped"
+        },
+        {
+            """
+            new ServiceCollection().AddAsyncApi("v1", options => options.AsyncApiVersion =
+                System.DateTime.Now.Second > 1 ? ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0 : ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi3_0);
+            """,
+            "ordersidshipped"
+        },
+
+        // Set where the analyzer can't tell which document's options these are.
+        {
+            """
+            static void Configure(Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions options) =>
+                options.AsyncApiVersion = ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0;
+            """,
+            "orders/{id}/shipped"
+        },
+        {
+            """
+            static void Configure(Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions options) =>
+                options.AsyncApiVersion = ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0;
+            """,
+            "ordersidshipped"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(UncertainVersions))]
+    public async Task BARAZZO009_UncertainVersion_AcceptsTheAddressAndTheKey(string configure, string channel)
+    {
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(configure, ChannelStep(channel)));
+
+        // Assert
+        diagnostics.Where(d => d.Id == "BARAZZO009").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task BARAZZO009_UncertainVersionAndUndeclaredChannel_ReportsWithoutSuggestingAForm()
+    {
+        // Arrange
+        const string configure = """
+            new ServiceCollection().AddAsyncApi("v1", options => options.AsyncApiVersion =
+                System.DateTime.Now.Second > 1 ? ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0 : ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi3_0);
+            """;
+
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(WithVersion(configure, ChannelStep("orders.shipped")));
+
+        // Assert
+        diagnostics.Single(d => d.Id == "BARAZZO009").GetMessage().ShouldEndWith("pass dynamic: true");
+    }
+
     private static MetadataReference Library(string methodVisibility, string channel)
     {
         var source = $$"""

@@ -22,9 +22,13 @@ namespace Bielu.AspNetCore.Arazzo.Analyzers.Rules;
 /// <c>[AsyncApi]</c> for that document (or for every document), or on one of its public methods.
 /// </para>
 /// <para>
-/// A channel's key in the generated document is its <c>[Channel]</c> name with every character outside
+/// In an AsyncAPI 3 document a channel's key is its <c>[Channel]</c> name with every character outside
 /// <c>[A-Za-z0-9._-]</c> removed, so a step that uses the declared name instead of the key is reported too, with
-/// the key to use.
+/// the key to use. An AsyncAPI 2.x document (<c>AsyncApiVersion = AsyncApiVersion.AsyncApi2_0</c> in the
+/// document's <c>AddAsyncApi</c> lambda) keys a channel by its address, the declared name, so there a step using
+/// the sanitized key is reported with the name to use. When the analyzer can't tell the version (a value that isn't
+/// a constant, or one set outside an <c>AddAsyncApi</c> lambda with a constant document name), either form is
+/// accepted and no form is suggested.
 /// </para>
 /// <para>
 /// Channels can also be added at runtime, which the analyzer can't see. A step passing <c>dynamic: true</c> is
@@ -44,23 +48,30 @@ internal sealed class RuleBARAZZO009UnknownChannel
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "A Channel step points at /channels/<name> in the app's own AsyncAPI document, where the key is the [Channel] name without the characters outside [A-Za-z0-9._-]. Only a [Channel] on an [AsyncApi] type of that document, or on one of its public methods, ends up there. A step naming any other channel fails startup validation, or ships a workflow that points at nothing. Pass dynamic: true for a channel a runtime mapping such as Wolverine routing creates.",
+        description: "A Channel step points at /channels/<name> in the app's own AsyncAPI document, where the key is the [Channel] name without the characters outside [A-Za-z0-9._-] in AsyncAPI 3, and the [Channel] name itself, the channel's address, in AsyncAPI 2.x. Only a [Channel] on an [AsyncApi] type of that document, or on one of its public methods, ends up there. A step naming any other channel fails startup validation, or ships a workflow that points at nothing. Pass dynamic: true for a channel a runtime mapping such as Wolverine routing creates.",
         customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     private const string AsyncApiAttributeType = "Bielu.AspNetCore.AsyncApi.Attributes.AsyncApiAttribute";
     private const string ChannelAttributeType = "Bielu.AspNetCore.AsyncApi.Attributes.ChannelAttribute";
     private const string AttributesAssembly = "Bielu.AspNetCore.AsyncApi.Attributes";
     private const string WolverineExtensionsType = "Bielu.AspNetCore.AsyncApi.Wolverine.WolverineAsyncApiOptionsExtensions";
+    private const string AsyncApiOptionsType = "Bielu.AspNetCore.AsyncApi.Services.AsyncApiOptions";
+    private const string AsyncApiExtensionsNamespace = "Bielu.AspNetCore.AsyncApi.Extensions";
+    private const string DefaultAsyncApiDocumentName = "v1";
 
     private static readonly Regex KeyDisallowedCharacters = new(@"[^a-zA-Z0-9\.\-_]", RegexOptions.Compiled);
 
     private readonly INamedTypeSymbol _asyncApiAttribute;
     private readonly INamedTypeSymbol _channelAttribute;
 
-    // Channel key -> declared name: for [AsyncApi] types without a document name, which every document gets, and
-    // for the ones naming a document, by that (lowercased) name.
-    private readonly ConcurrentDictionary<string, string> _channelsOfEveryDocument = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> _channelsByDocument = new(StringComparer.Ordinal);
+    // Declared [Channel] names: for [AsyncApi] types without a document name, which every document gets, and for the
+    // ones naming a document, by that (lowercased) name.
+    private readonly ConcurrentDictionary<string, byte> _channelsOfEveryDocument = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _channelsByDocument = new(StringComparer.Ordinal);
+
+    // The AsyncAPI version each document sets, by (lowercased) document name; one it doesn't set is AsyncAPI 3.
+    private readonly ConcurrentDictionary<string, SpecVersion> _versions = new(StringComparer.Ordinal);
+    private volatile bool _versionsUncertain;
 
     private readonly ConcurrentBag<SelfWiredSource> _sources = [];
     private readonly ConcurrentBag<ChannelStep> _steps = [];
@@ -86,6 +97,7 @@ internal sealed class RuleBARAZZO009UnknownChannel
             rule.CollectReferencedChannels(start.Compilation);
             start.RegisterSymbolAction(symbol => rule.CollectType((INamedTypeSymbol)symbol.Symbol), SymbolKind.NamedType);
             start.RegisterOperationAction(rule.Collect, OperationKind.Invocation);
+            start.RegisterOperationAction(rule.CollectVersion, OperationKind.SimpleAssignment);
             start.RegisterCompilationEndAction(rule.Report);
         });
 
@@ -105,7 +117,7 @@ internal sealed class RuleBARAZZO009UnknownChannel
         }
 
         var channels = asyncApi.ConstructorArguments.FirstOrDefault().Value is string documentName
-            ? _channelsByDocument.GetOrAdd(documentName.ToLowerInvariant(), _ => new ConcurrentDictionary<string, string>(StringComparer.Ordinal))
+            ? _channelsByDocument.GetOrAdd(documentName.ToLowerInvariant(), _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal))
             : _channelsOfEveryDocument;
 
         Add(channels, Attribute(type, _channelAttribute, inherit: true));
@@ -116,11 +128,11 @@ internal sealed class RuleBARAZZO009UnknownChannel
         }
     }
 
-    private static void Add(ConcurrentDictionary<string, string> channels, AttributeData? channel)
+    private static void Add(ConcurrentDictionary<string, byte> channels, AttributeData? channel)
     {
         if (channel?.ConstructorArguments.FirstOrDefault().Value is string name)
         {
-            channels.TryAdd(ChannelKey(name), name);
+            channels.TryAdd(name, 0);
         }
     }
 
@@ -210,6 +222,55 @@ internal sealed class RuleBARAZZO009UnknownChannel
         }
     }
 
+    /// <summary>
+    /// Records an <c>AsyncApiOptions.AsyncApiVersion</c> assignment for the document whose <c>AddAsyncApi</c> lambda
+    /// holds it. One the analyzer can't tie to a document makes every document's version uncertain, as it may be the
+    /// options of any of them.
+    /// </summary>
+    private void CollectVersion(OperationAnalysisContext context)
+    {
+        var assignment = (ISimpleAssignmentOperation)context.Operation;
+        if (assignment.Target is not IPropertyReferenceOperation { Property: { Name: "AsyncApiVersion" } property }
+            || property.ContainingType?.ToDisplayString() != AsyncApiOptionsType)
+        {
+            return;
+        }
+
+        if (AsyncApiDocumentName(assignment) is not { } documentName)
+        {
+            _versionsUncertain = true;
+            return;
+        }
+
+        var value = assignment.Value;
+        while (value is IConversionOperation conversion)
+        {
+            value = conversion.Operand;
+        }
+
+        var version = value.ConstantValue is { HasValue: true, Value: int number }
+            ? number == 0 ? SpecVersion.AsyncApi2 : SpecVersion.AsyncApi3
+            : SpecVersion.Unknown;
+        _versions.AddOrUpdate(documentName, version, (_, previous) => previous == version ? previous : SpecVersion.Unknown);
+    }
+
+    // The AsyncAPI document whose AddAsyncApi lambda holds the operation, or null when it's elsewhere or not a constant.
+    private static string? AsyncApiDocumentName(IOperation operation)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is IInvocationOperation { TargetMethod: { Name: "AddAsyncApi" } method } invocation
+                && method.ContainingNamespace?.ToDisplayString() == AsyncApiExtensionsNamespace)
+            {
+                return ArazzoSymbols.Argument(invocation, "documentName") is null
+                    ? DefaultAsyncApiDocumentName
+                    : ArazzoSymbols.ConstantString(invocation, "documentName")?.ToLowerInvariant();
+            }
+        }
+
+        return null;
+    }
+
     // The Arazzo document whose AddArazzo lambda holds the call, or null when it's elsewhere or not a constant.
     private static string? ArazzoDocumentName(IOperation operation)
     {
@@ -244,25 +305,58 @@ internal sealed class RuleBARAZZO009UnknownChannel
                 continue;
             }
 
-            var channels = new Dictionary<string, string>(_channelsOfEveryDocument, StringComparer.Ordinal);
-            if (_channelsByDocument.TryGetValue(documentName, out var documentChannels))
+            var declared = _channelsOfEveryDocument.Keys
+                .Concat(_channelsByDocument.TryGetValue(documentName, out var documentChannels) ? documentChannels.Keys : Enumerable.Empty<string>())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var version = _versionsUncertain
+                ? SpecVersion.Unknown
+                : _versions.TryGetValue(documentName, out var set) ? set : SpecVersion.AsyncApi3;
+            if (Hint(step.Channel, declared, version) is { } hint)
             {
-                foreach (var channel in documentChannels.Where(c => !channels.ContainsKey(c.Key)))
-                {
-                    channels.Add(channel.Key, channel.Value);
-                }
+                context.ReportDiagnostic(Diagnostic.Create(Descriptor, step.Location, documentName, step.Channel, step.Source, hint));
             }
-
-            if (channels.ContainsKey(step.Channel))
-            {
-                continue;
-            }
-
-            var hint = channels.TryGetValue(ChannelKey(step.Channel), out var declared)
-                ? $"; the document keys the channel declared as '{declared}' as '{ChannelKey(step.Channel)}', so use that"
-                : "; if a runtime mapping such as Wolverine routing or a document transformer creates it, pass dynamic: true";
-            context.ReportDiagnostic(Diagnostic.Create(Descriptor, step.Location, documentName, step.Channel, step.Source, hint));
         }
+    }
+
+    /// <summary>
+    /// The hint to report a step naming <paramref name="channel"/> with, or <see langword="null"/> when a channel of
+    /// <paramref name="declared"/> is keyed that way in a document of <paramref name="version"/>: by its sanitized key
+    /// in AsyncAPI 3, by its address (the declared name) in 2.x, and either when the version is unknown.
+    /// </summary>
+    private static string? Hint(string channel, List<string> declared, SpecVersion version)
+    {
+        var keyMatch = declared.FirstOrDefault(name => ChannelKey(name) == channel);
+        var nameMatch = declared.FirstOrDefault(name => name == channel);
+        switch (version)
+        {
+            case SpecVersion.AsyncApi3 when keyMatch is not null:
+            case SpecVersion.AsyncApi2 when nameMatch is not null:
+            case SpecVersion.Unknown when keyMatch is not null || nameMatch is not null:
+                return null;
+        }
+
+        var keyedOtherwise = version switch
+        {
+            SpecVersion.AsyncApi3 => declared.FirstOrDefault(name => ChannelKey(name) == ChannelKey(channel)),
+            SpecVersion.AsyncApi2 => keyMatch,
+            _ => null,
+        };
+        return keyedOtherwise switch
+        {
+            null => "; if a runtime mapping such as Wolverine routing or a document transformer creates it, pass dynamic: true",
+            _ when version == SpecVersion.AsyncApi2 =>
+                $"; an AsyncAPI 2.x document keys a channel by its address, so use '{keyedOtherwise}'",
+            _ => $"; the document keys the channel declared as '{keyedOtherwise}' as '{ChannelKey(channel)}', so use that",
+        };
+    }
+
+    /// <summary>The AsyncAPI version of a document, as far as the analyzer can tell.</summary>
+    private enum SpecVersion
+    {
+        AsyncApi3,
+        AsyncApi2,
+        Unknown,
     }
 
     /// <summary>
