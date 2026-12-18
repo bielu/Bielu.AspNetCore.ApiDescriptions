@@ -235,6 +235,35 @@ public class WolverineDocumentTransformerTests
     }
 
     [Fact]
+    public async Task TransformAsync_V2DocumentWithSeveralMessagesRoutedToOneTopic_SubscribeListsEveryMessage()
+    {
+        // Act: each route is an operation of its own, but 2.x has one subscribe operation per channel.
+        var document = await WolverineTestApp.GetDocumentAsync("messaging", options =>
+            {
+                options.AsyncApiVersion = ByteBard.AsyncAPI.AsyncApiVersion.AsyncApi2_0;
+                options.AddServer("kafka", "localhost:9092", "kafka");
+                options.AddWolverine(wolverine => wolverine.IncludeSchemes("kafka").IncludeActions(AsyncApiAction.Send));
+            },
+            configureWolverine: opts =>
+            {
+                opts.PublishMessage<TrackOrder>().ToKafkaTopic("orders");
+                opts.PublishMessage<GetQuote>().ToKafkaTopic("orders");
+            });
+
+        // Assert
+        var messages = document["channels"]!["orders"]!["subscribe"]!["message"]!["oneOf"]!.AsArray()
+            .Select(message => message!["$ref"]!.GetValue<string>())
+            .ToList();
+        messages.ShouldBe(
+            [
+                "#/components/messages/orders.order-placed",
+                "#/components/messages/orders.track-order",
+                "#/components/messages/quotes.get-quote",
+            ],
+            ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task TransformAsync_CustomSchemaReferenceId_PayloadReferencesRegisteredSchema()
     {
         // Act

@@ -1,4 +1,5 @@
-﻿using Bielu.AspNetCore.AsyncApi.Services;
+﻿using System.Text.Json.Nodes;
+using Bielu.AspNetCore.AsyncApi.Services;
 using ByteBard.AsyncAPI.Models;
 using Shouldly;
 using Xunit;
@@ -182,5 +183,167 @@ public class AsyncApiSerializationHelperTests
 
         // Assert
         result.ShouldContain("asyncapi");
+    }
+
+    /// <summary>
+    /// A channel carrying <paramref name="messageKeys"/>, each sent (or received) by an operation of its own, as
+    /// generators that document one operation per route (Wolverine's) build it.
+    /// </summary>
+    private static AsyncApiDocument CreateDocumentWithOperationPerMessage(
+        AsyncApiAction action, params (string MessageKey, string? Summary)[] messageKeys)
+    {
+        var document = CreateSimpleDocument();
+        var channel = new AsyncApiChannel { Address = "orders" };
+        document.Channels["orders"] = channel;
+        foreach (var (messageKey, summary) in messageKeys)
+        {
+            document.Components.Messages[messageKey] = new AsyncApiMessage { Name = messageKey };
+            channel.Messages[messageKey] = new AsyncApiMessageReference($"#/components/messages/{messageKey}");
+            document.Operations[$"{action}.{messageKey}"] = new AsyncApiOperation
+            {
+                Action = action,
+                Summary = summary,
+                Channel = new AsyncApiChannelReference("#/channels/orders"),
+                Messages = [new AsyncApiMessageReference($"#/channels/orders/messages/{messageKey}")],
+            };
+        }
+
+        return document;
+    }
+
+    private static JsonNode V2Operation(string json, string operation) =>
+        JsonNode.Parse(json)!["channels"]!["orders"]![operation]!;
+
+    private static List<string> OneOfReferences(JsonNode operation) =>
+        operation["message"]!["oneOf"]!.AsArray().Select(message => message!["$ref"]!.GetValue<string>()).ToList();
+
+    [Theory]
+    [InlineData(AsyncApiAction.Send, "subscribe")]
+    [InlineData(AsyncApiAction.Receive, "publish")]
+    public void SerializeV2ToJson_ChannelWithOperationPerMessage_WritesEveryMessageAsOneOf(AsyncApiAction action, string v2Operation)
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(action, ("placed", null), ("cancelled", null), ("shipped", null));
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        OneOfReferences(V2Operation(result, v2Operation)).ShouldBe(
+        [
+            "#/components/messages/placed",
+            "#/components/messages/cancelled",
+            "#/components/messages/shipped",
+        ]);
+    }
+
+    [Fact]
+    public void SerializeV2ToYaml_ChannelWithOperationPerMessage_WritesEveryMessageAsOneOf()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", null), ("cancelled", null));
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToYaml(document);
+
+        // Assert
+        result.ShouldContain("oneOf:");
+        result.ShouldContain("#/components/messages/placed");
+        result.ShouldContain("#/components/messages/cancelled");
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_ChannelWithOneOperation_WritesItsMessageAsAReference()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", "An order was placed."));
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        var subscribe = V2Operation(result, "subscribe");
+        subscribe["summary"]!.GetValue<string>().ShouldBe("An order was placed.");
+        subscribe["message"]!["$ref"]!.GetValue<string>().ShouldBe("#/components/messages/placed");
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_OperationsWithDifferentSummaries_LeavesTheSummaryOut()
+    {
+        // Arrange: the summary of one message's operation would describe all of them.
+        var document = CreateDocumentWithOperationPerMessage(
+            AsyncApiAction.Send, ("placed", "An order was placed."), ("cancelled", "An order was cancelled."));
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        V2Operation(result, "subscribe").AsObject().ContainsKey("summary").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_OperationsWithTheSameSummary_KeepsTheSummary()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(
+            AsyncApiAction.Send, ("placed", "Order events."), ("cancelled", "Order events."));
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        V2Operation(result, "subscribe")["summary"]!.GetValue<string>().ShouldBe("Order events.");
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_OperationWithoutMessages_WritesEveryChannelMessage()
+    {
+        // Arrange: an operation without messages carries all of its channel's.
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", null), ("cancelled", null));
+        document.Operations[$"{AsyncApiAction.Send}.cancelled"].Messages.Clear();
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        OneOfReferences(V2Operation(result, "subscribe")).ShouldBe(
+            ["#/components/messages/placed", "#/components/messages/cancelled"]);
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_OperationsSharingAMessage_WritesItOnce()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", null), ("cancelled", null));
+        document.Operations["again.placed"] = new AsyncApiOperation
+        {
+            Action = AsyncApiAction.Send,
+            Channel = new AsyncApiChannelReference("#/channels/orders"),
+            Messages = [new AsyncApiMessageReference("#/channels/orders/messages/placed")],
+        };
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        OneOfReferences(V2Operation(result, "subscribe")).ShouldBe(
+            ["#/components/messages/placed", "#/components/messages/cancelled"]);
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_ChannelWithOperationPerMessage_LeavesTheDocumentUnchanged()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", "Placed."), ("cancelled", "Cancelled."));
+        var operations = document.Operations.ToList();
+
+        // Act
+        AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        document.Operations.ToList().ShouldBe(operations);
+        var first = document.Operations[$"{AsyncApiAction.Send}.placed"];
+        first.Summary.ShouldBe("Placed.");
+        first.Messages.Count.ShouldBe(1);
     }
 }

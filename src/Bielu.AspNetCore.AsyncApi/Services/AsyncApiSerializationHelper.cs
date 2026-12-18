@@ -69,6 +69,8 @@ internal static partial class AsyncApiSerializationHelper
     /// <see cref="System.Text.Json"/>'s default options, which minified it and escaped every non-ASCII character
     /// (and <c>+</c>, <c>&lt;</c>, <c>&gt;</c>) for no gain. ByteBard leaves an empty <c>channels</c> map out, though
     /// 2.x requires the field (and allows it to be empty), so a document without channels gets an empty one.
+    /// ByteBard writes one send and one receive operation per channel, so a channel's operations with the same action
+    /// are written as one, with every message (<see cref="AsyncApiV2ChannelOperations"/>).
     /// </remarks>
     /// <param name="document">The AsyncAPI document to serialize.</param>
     /// <param name="declaredVersion">
@@ -79,7 +81,7 @@ internal static partial class AsyncApiSerializationHelper
     {
         using var stringWriter = new StringWriter();
         var jsonWriter = new AsyncApiJsonWriter(stringWriter);
-        document.SerializeV2(jsonWriter);
+        AsyncApiV2ChannelOperations.ForV2(document).SerializeV2(jsonWriter);
         var serialized = DeclareJson(stringWriter.ToString(), V2WriterSpecVersion, declaredVersion);
         return HasChannels(document) ? serialized : AddEmptyJsonChannels(serialized);
     }
@@ -87,6 +89,7 @@ internal static partial class AsyncApiSerializationHelper
     /// <summary>
     /// Serializes an AsyncAPI V2 document to YAML.
     /// </summary>
+    /// <remarks>Written like <see cref="SerializeV2ToJson"/>.</remarks>
     /// <param name="document">The AsyncAPI document to serialize.</param>
     /// <param name="declaredVersion">
     /// The version to declare, from <see cref="DeclaredSpecVersion"/>; <see langword="null"/> declares the writer's.
@@ -96,7 +99,7 @@ internal static partial class AsyncApiSerializationHelper
     {
         using var stringWriter = new StringWriter();
         var yamlWriter = new AsyncApiYamlWriter(stringWriter, null);
-        document.SerializeV2(yamlWriter);
+        AsyncApiV2ChannelOperations.ForV2(document).SerializeV2(yamlWriter);
         var serialized = DeclareYaml(stringWriter.ToString(), V2WriterSpecVersion, declaredVersion);
         return HasChannels(document) ? serialized : AddEmptyYamlChannels(serialized);
     }
