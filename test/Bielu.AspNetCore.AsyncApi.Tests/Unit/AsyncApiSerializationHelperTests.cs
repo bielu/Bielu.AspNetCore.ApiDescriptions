@@ -311,6 +311,87 @@ public class AsyncApiSerializationHelperTests
     }
 
     [Fact]
+    public void SerializeV2ToJson_OperationReferenceAheadOfTheOperations_WritesItsTargetsAndTheirMessages()
+    {
+        // Arrange: a reference on the same channel and action comes first, which the 2.x writer would pick
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", null), ("cancelled", null));
+        var channel = document.Channels["orders"];
+        document.Components.Messages["shipped"] = new AsyncApiMessage { Name = "shipped" };
+        channel.Messages["shipped"] = new AsyncApiMessageReference("#/components/messages/shipped");
+        document.Components.Operations["shipShipment"] = new AsyncApiOperation
+        {
+            Action = AsyncApiAction.Send,
+            Channel = new AsyncApiChannelReference("#/channels/orders"),
+            Messages = [new AsyncApiMessageReference("#/channels/orders/messages/shipped")],
+        };
+        var operations = document.Operations.ToList();
+        document.Operations.Clear();
+        document.Operations["shipped"] = new AsyncApiOperationReference("#/components/operations/shipShipment");
+        foreach (var (key, operation) in operations)
+        {
+            document.Operations[key] = operation;
+        }
+
+        // Act
+        var result = AsyncApiSerializationHelper.SerializeV2ToJson(document);
+
+        // Assert
+        OneOfReferences(V2Operation(result, "subscribe")).ShouldBe(
+        [
+            "#/components/messages/shipped",
+            "#/components/messages/placed",
+            "#/components/messages/cancelled",
+        ]);
+    }
+
+    /// <summary>Requires <paramref name="scheme"/> on the operation sending <paramref name="messageKey"/>.</summary>
+    private static void RequireSecurity(AsyncApiDocument document, string messageKey, string scheme)
+    {
+        document.Components.SecuritySchemes[scheme] = new AsyncApiSecurityScheme
+        {
+            Type = SecuritySchemeType.HttpApiKey,
+            Name = scheme,
+            In = ParameterLocation.Header,
+        };
+        document.Operations[$"{AsyncApiAction.Send}.{messageKey}"].Security =
+            [new AsyncApiSecuritySchemeReference($"#/components/securitySchemes/{scheme}")];
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_OperationsWithDifferentSecurity_DoesNotListAMessageUnderAnotherOperationsSecurity()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", null), ("cancelled", null), ("shipped", null));
+        RequireSecurity(document, "placed", "orderKey");
+        RequireSecurity(document, "cancelled", "adminKey");
+        RequireSecurity(document, "shipped", "orderKey");
+
+        // Act
+        var subscribe = V2Operation(AsyncApiSerializationHelper.SerializeV2ToJson(document), "subscribe");
+
+        // Assert: only the messages whose operations require what the first one does
+        OneOfReferences(subscribe).ShouldBe(["#/components/messages/placed", "#/components/messages/shipped"]);
+        subscribe["security"]!.ToJsonString().ShouldContain("orderKey");
+        subscribe["security"]!.ToJsonString().ShouldNotContain("adminKey");
+    }
+
+    [Fact]
+    public void SerializeV2ToJson_OperationsWithTheSameSecurity_WritesEveryMessageWithIt()
+    {
+        // Arrange
+        var document = CreateDocumentWithOperationPerMessage(AsyncApiAction.Send, ("placed", null), ("cancelled", null));
+        RequireSecurity(document, "placed", "orderKey");
+        RequireSecurity(document, "cancelled", "orderKey");
+
+        // Act
+        var subscribe = V2Operation(AsyncApiSerializationHelper.SerializeV2ToJson(document), "subscribe");
+
+        // Assert
+        OneOfReferences(subscribe).ShouldBe(["#/components/messages/placed", "#/components/messages/cancelled"]);
+        subscribe["security"]!.ToJsonString().ShouldContain("orderKey");
+    }
+
+    [Fact]
     public void SerializeV2ToJson_OperationsSharingAMessage_WritesItOnce()
     {
         // Arrange
