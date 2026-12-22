@@ -23,41 +23,62 @@ public static partial class YamlToJsonNodeConverter
     /// <summary>Reads a YAML document from <paramref name="reader"/> and converts it into a <see cref="JsonNode"/> tree.</summary>
     /// <param name="reader">The reader positioned at the start of a YAML document.</param>
     /// <returns>The converted tree, or <see langword="null"/> if the input contained no document.</returns>
+    /// <exception cref="YamlException">The input is not valid YAML, or an alias refers to a node that contains it.</exception>
     public static JsonNode? Convert(TextReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
         var yamlStream = new YamlStream();
         yamlStream.Load(reader);
-        return yamlStream.Documents.Count == 0 ? null : ConvertNode(yamlStream.Documents[0].RootNode);
+        return yamlStream.Documents.Count == 0 ? null : ConvertNode(yamlStream.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance));
     }
 
-    private static JsonNode? ConvertNode(YamlNode node) => node switch
+    /// <param name="node">The node to convert.</param>
+    /// <param name="ancestors">
+    /// The collections currently being converted. An alias may point back at one of them (<c>a: &amp;x [*x]</c>),
+    /// which JSON cannot represent and which would otherwise recurse until the stack overflows and the process
+    /// dies. Compared by reference, because hashing a cyclic node by value recurses as well.
+    /// </param>
+    private static JsonNode? ConvertNode(YamlNode node, HashSet<YamlNode> ancestors)
     {
-        YamlMappingNode mapping => ConvertMapping(mapping),
-        YamlSequenceNode sequence => ConvertSequence(sequence),
-        YamlScalarNode scalar => ConvertScalar(scalar),
-        _ => null,
-    };
+        if (node is YamlScalarNode scalar)
+        {
+            return ConvertScalar(scalar);
+        }
 
-    private static JsonObject ConvertMapping(YamlMappingNode mapping)
+        if (!ancestors.Add(node))
+        {
+            throw new YamlException(node.Start, node.End, "An alias refers to a node that contains it, which cannot be represented as JSON.");
+        }
+
+        JsonNode? converted = node switch
+        {
+            YamlMappingNode mapping => ConvertMapping(mapping, ancestors),
+            YamlSequenceNode sequence => ConvertSequence(sequence, ancestors),
+            _ => null,
+        };
+        ancestors.Remove(node);
+        return converted;
+    }
+
+    private static JsonObject ConvertMapping(YamlMappingNode mapping, HashSet<YamlNode> ancestors)
     {
         var obj = new JsonObject();
         foreach (var (keyNode, valueNode) in mapping.Children)
         {
             var key = keyNode is YamlScalarNode keyScalar ? keyScalar.Value ?? string.Empty : keyNode.ToString();
-            obj[key] = ConvertNode(valueNode);
+            obj[key] = ConvertNode(valueNode, ancestors);
         }
 
         return obj;
     }
 
-    private static JsonArray ConvertSequence(YamlSequenceNode sequence)
+    private static JsonArray ConvertSequence(YamlSequenceNode sequence, HashSet<YamlNode> ancestors)
     {
         var array = new JsonArray();
         foreach (var item in sequence.Children)
         {
-            array.Add(ConvertNode(item));
+            array.Add(ConvertNode(item, ancestors));
         }
 
         return array;

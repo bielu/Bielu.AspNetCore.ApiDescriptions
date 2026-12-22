@@ -11,6 +11,7 @@
     <ItemGroup>
         <PackageReference Include="Scalar.Aspire" />
         <PackageReference Include="MessagePack" />
+        <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
     <!-- Generates the ScalarPluginBundleVersion constant from the npm package's version, so

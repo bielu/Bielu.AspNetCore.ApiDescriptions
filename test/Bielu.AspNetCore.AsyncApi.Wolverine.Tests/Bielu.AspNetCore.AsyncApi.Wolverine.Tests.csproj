@@ -51,6 +51,7 @@
     <PackageReference Include="Aspire.Hosting.Testing" />
     <!-- Lifts the MessagePack Aspire.Hosting pulls in past GHSA-qhrr-8q5h-9q3h; see Directory.Packages.props. -->
     <PackageReference Include="MessagePack" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <ItemGroup>
