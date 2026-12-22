@@ -22,7 +22,11 @@
     <!-- Set by scripts/verify-packages.sh consume-wolverine: the Wolverine tests then use the packed integration. -->
     <PackageVersion Include="Bielu.AspNetCore.AsyncApi.Wolverine" Version="$(BieluWolverinePackageVersion)" Condition="'$(BieluWolverinePackageVersion)' != ''" />
     <!-- Arazzo spec library -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <!-- 18.1.2 is the first release patched for GHSA-r5w3-c3gf-w53h (a small document can crash the process).
+         ByteBard.AsyncAPI.NET.Readers 4.0.0 still depends on 13.0.1 and Aspire.Hosting 13.6.5 on 18.1.0, and
+         transitive pinning is disabled repo-wide, so the projects that pull those in reference YamlDotNet
+         directly. Drop those references once both ship a patched YamlDotNet. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="JsonPath.Net" Version="3.0.2" />
     <PackageVersion Include="JsonPointer.Net" Version="7.0.2" />
     <PackageVersion Include="JsonSchema.Net" Version="9.4.0" />

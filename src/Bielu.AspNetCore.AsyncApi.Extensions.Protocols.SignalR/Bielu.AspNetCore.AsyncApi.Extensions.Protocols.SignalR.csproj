@@ -11,6 +11,7 @@
       <PackageReference Include="ByteBard.AsyncAPI.NET" />
       <PackageReference Include="ByteBard.AsyncAPI.NET.Bindings" />
       <PackageReference Include="ByteBard.AsyncAPI.NET.Readers" />
+      <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
     <ItemGroup>

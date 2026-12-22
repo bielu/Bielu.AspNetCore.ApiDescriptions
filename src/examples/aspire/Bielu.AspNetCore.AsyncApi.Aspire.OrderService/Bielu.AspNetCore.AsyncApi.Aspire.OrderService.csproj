@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="ByteBard.AsyncAPI.NET.Bindings" />
+    <PackageReference Include="YamlDotNet" />
     <PackageReference Include="Aspire.Confluent.Kafka" />
     <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Aspire.StackExchange.Redis" />
