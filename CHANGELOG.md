@@ -19,6 +19,12 @@ This project is a fork/evolution of [Saunter](https://github.com/asyncapi/saunte
 
 _Nothing yet._
 
+## [3.6.3] - 2026-12-22
+
+### Patch Changes
+
+- [#438](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/438) [`be3fb59`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/be3fb597dcb05b83cc09f03381500ac4f716a82b) Thanks [@bielu](https://github.com/bielu)! - Update YamlDotNet to 18.1.2, which addresses GHSA-r5w3-c3gf-w53h (a small YAML document could crash the process), and reference it directly from the packages that otherwise bring in an older version through ByteBard.AsyncAPI.NET.Readers or Aspire.Hosting. A YAML document with an alias that refers to a node containing it is now rejected with an error instead of overflowing the stack.
+
 ## [3.6.2] - 2026-12-18
 
 ### Patch Changes
