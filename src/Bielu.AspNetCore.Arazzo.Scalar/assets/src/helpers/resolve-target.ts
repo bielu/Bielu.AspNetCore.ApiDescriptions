@@ -24,7 +24,10 @@ export type OperationTarget = {
   sourceName: string | undefined
   documentName: string | undefined
   method: string | undefined
+  /** The key under `paths`; `undefined` for a webhook. */
   path: string | undefined
+  /** For an operation under `webhooks` (OpenAPI 3.1+): the webhook's name, its key there. */
+  webhook?: string
   operation: AnyRecord | undefined
 }
 
@@ -93,7 +96,21 @@ export const parseJsonPointer = (pointer: string): string[] =>
  * through a referenced Path Item (`/paths/~1pets/get` where `/paths/~1pets` is a `$ref`).
  */
 const walk = (root: AnyRecord, segments: string[], depth = 0): unknown =>
-  segments.reduce<unknown>((node, segment) => deref(root, isRecord(node) ? node[segment] : undefined, depth), root)
+  segments.reduce<unknown>((node, segment) => withSiblings(root, isRecord(node) ? node[segment] : undefined, depth), root)
+
+/**
+ * Follows a `$ref` and keeps the fields declared beside it, which OpenAPI 3.1+ allows on a Path Item: a webhook
+ * with its own `post` next to a `$ref` to a Path Item with a `put` has both. Where both declare a field, the one
+ * beside the `$ref` wins, as the .NET resolver and Scalar's sidebar read it.
+ */
+const withSiblings = (root: AnyRecord, node: unknown, depth = 0): unknown => {
+  const target = deref(root, node, depth)
+  if (!isRecord(node) || typeof node.$ref !== 'string' || !isRecord(target)) {
+    return target
+  }
+  const { $ref: _ref, '$ref-value': _value, ...own } = node
+  return Object.keys(own).length === 0 ? target : { ...target, ...own }
+}
 
 /**
  * Follows a `$ref`. Scalar's workspace store exposes the resolved target as `$ref-value`; a plain
@@ -222,22 +239,26 @@ const findByOperationId = (
     }
 
     if (isOpenApi(loaded.document)) {
-      for (const [path, pathItemNode] of Object.entries<unknown>(loaded.document.paths ?? {})) {
-        const pathItem = deref(loaded.document, pathItemNode)
-        if (!isRecord(pathItem)) {
-          continue
-        }
-        for (const [method, operationNode] of pathItemOperations(pathItem)) {
-          const operation = deref(loaded.document, operationNode)
-          if (isRecord(operation) && operation.operationId === id) {
-            return {
-              kind: 'operation',
-              identifier: operationId,
-              sourceName: loaded.sourceName,
-              documentName: loaded.name,
-              method,
-              path,
-              operation,
+      // Operations under `paths`, then under `webhooks` (OpenAPI 3.1+), which are keyed by name rather than path.
+      for (const section of ['paths', 'webhooks'] as const) {
+        for (const [key, pathItemNode] of Object.entries<unknown>(loaded.document[section] ?? {})) {
+          const pathItem = withSiblings(loaded.document, pathItemNode)
+          if (!isRecord(pathItem)) {
+            continue
+          }
+          for (const [method, operationNode] of pathItemOperations(pathItem)) {
+            const operation = deref(loaded.document, operationNode)
+            if (isRecord(operation) && operation.operationId === id) {
+              return {
+                kind: 'operation',
+                identifier: operationId,
+                sourceName: loaded.sourceName,
+                documentName: loaded.name,
+                method,
+                path: section === 'paths' ? key : undefined,
+                ...(section === 'webhooks' ? { webhook: key } : {}),
+                operation,
+              }
             }
           }
         }
@@ -282,22 +303,23 @@ const findByPointer = (
     return undefined
   }
 
-  // /paths/<path>/<method>, or OpenAPI 3.2's /paths/<path>/additionalOperations/<METHOD>
-  const method =
-    segments[0] !== 'paths'
-      ? undefined
-      : segments.length === 3 && HTTP_METHODS.has(segments[2]!)
-        ? segments[2]
-        : segments.length === 4 && segments[2] === 'additionalOperations'
-          ? segments[3]
-          : undefined
+  // /paths/<path>/<method> or /webhooks/<name>/<method>, or OpenAPI 3.2's …/additionalOperations/<METHOD>
+  const section = segments[0] === 'paths' || segments[0] === 'webhooks' ? segments[0] : undefined
+  const method = !section
+    ? undefined
+    : segments.length === 3 && HTTP_METHODS.has(segments[2]!)
+      ? segments[2]
+      : segments.length === 4 && segments[2] === 'additionalOperations'
+        ? segments[3]
+        : undefined
   if (method) {
     return {
       kind: 'operation',
       identifier: value,
       sourceName: loaded.sourceName,
       documentName: loaded.name,
-      path: segments[1],
+      path: section === 'paths' ? segments[1] : undefined,
+      ...(section === 'webhooks' ? { webhook: segments[1] } : {}),
       method,
       operation: node,
     }
@@ -468,12 +490,16 @@ const parameterType = (schema: unknown): string => {
 }
 
 /**
- * The Parameter Objects an OpenAPI operation target accepts, references followed in `root`: the path
+ * The Parameter Objects an OpenAPI operation target accepts, references followed in `root`: the path (or webhook)
  * item's, overridden by the operation's own (matched on name and location, as OpenAPI and Swagger 2.0
  * specify), in declaration order.
  */
 export const operationParameters = (root: AnyRecord, target: OperationTarget): AnyRecord[] => {
-  const pathItem = target.path ? walk(root, ['paths', target.path]) : undefined
+  const pathItem = target.path
+    ? walk(root, ['paths', target.path])
+    : target.webhook !== undefined
+      ? walk(root, ['webhooks', target.webhook])
+      : undefined
   const declared = [
     ...(isRecord(pathItem) && Array.isArray(pathItem.parameters) ? pathItem.parameters : []),
     ...(Array.isArray(target.operation?.parameters) ? target.operation.parameters : []),

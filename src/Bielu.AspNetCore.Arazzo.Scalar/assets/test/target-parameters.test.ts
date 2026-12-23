@@ -79,3 +79,43 @@ describe('targetParameters', () => {
     expect(targetDescription(undefined)).toBe('')
   })
 })
+
+describe('targetParameters of a webhook', () => {
+  const api = {
+    openapi: '3.2.0',
+    'x-scalar-original-source-url': 'https://app.test/openapi.json',
+    webhooks: {
+      orderShipped: {
+        parameters: [{ name: 'X-Event-Id', in: 'header', required: true }],
+        post: { operationId: 'orderShipped', parameters: [{ name: 'X-Trace', in: 'header' }] },
+      },
+    },
+  }
+  const arazzo: ArazzoDocument = {
+    arazzo: '1.0.1',
+    sourceDescriptions: [{ name: 'api', url: 'https://app.test/openapi.json', type: 'openapi' }],
+  }
+  const documents = { api }
+
+  beforeEach(() => {
+    vi.stubGlobal('location', { href: 'https://app.test/scalar/' })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('inherits the parameters of the webhook’s Path Item, as an operation does from its path', () => {
+    // Arrange
+    const target = resolveStepTarget(arazzo, { stepId: 's', operationId: 'orderShipped' }, documents)
+
+    // Act
+    const parameters = targetParameters(target, documents)
+
+    // Assert
+    expect(parameters.map((parameter) => [parameter.name, parameter.required])).toEqual([
+      ['X-Event-Id', true],
+      ['X-Trace', false],
+    ])
+  })
+})
