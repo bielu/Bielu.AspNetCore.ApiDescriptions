@@ -63,7 +63,7 @@ Where the skills meet, `asyncapi` says what differs for documents generated here
 | `arazzo-channel-key` | addresses a channel by its generated key (`ordersid`), not its declared address |
 | `build-time-openapi-order` | calls `AddOpenApi()` before `AddAsyncApi()` when both documents are generated at build time |
 | `getdocument-minimal-api` | uses `Microsoft.Extensions.ApiDescription.Server`, not `dotnet asyncapi getdocument`, for a minimal API |
-| `overlay-arazzo-target` | targets an Arazzo workflow with a filter expression and applies the overlay in strict mode |
+| `overlay-arazzo-target` | removes an Arazzo workflow (`remove: true`, not an update) through a filter expression, and applies the overlay in strict mode |
 | `mock-sse-stream` | knows `@scalar/mock-server` does not stream a channel the application sends on |
 
 Each case also runs without the plugin, so the report shows what the skills add. A run costs money on your own Claude credentials, so it is not part of CI:
