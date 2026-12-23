@@ -10,6 +10,7 @@ The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descr
 | `overlay` | Writing, validating and applying Overlay documents with `Bielu.Overlay.NET`, the `dotnet overlay` CLI, and the pipeline packages that apply overlays to the AsyncAPI and Arazzo documents an app serves |
 | `api-discovery` | Publishing an app's API descriptions: the RFC 9727 API catalog, the read-only xRegistry of AsyncAPI messages and schemas, and the experimental MCP server for AI agents |
 | `likec4` | LikeC4 architecture models generated from AsyncAPI documents and Arazzo workflows, `dotnet asyncapi likec4 check` for hand-written models, and the LikeC4 view in Scalar |
+| `api-descriptions-migration` | Upgrading to the current major version, or migrating from Saunter: the Publish/Subscribe → Receive/Send inversion, changed operation ids, removed members, stricter Arazzo validation, and checking the result with `dotnet asyncapi diff` |
 
 ## Claude Code
 
@@ -37,7 +38,7 @@ Codex reads the marketplace from `.agents/plugins/marketplace.json` and the plug
 The [`skills`](https://www.npmjs.com/package/skills) CLI installs the skills on their own, for Cursor, GitHub Copilot, and other agents:
 
 ```bash
-npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi --skill arazzo --skill openrpc --skill overlay --skill api-discovery --skill likec4
+npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi --skill arazzo --skill openrpc --skill overlay --skill api-discovery --skill likec4 --skill api-descriptions-migration
 ```
 
 Add `--agent <name>` to install for specific agents, or `--global` to make the skills available in every project.
@@ -69,6 +70,7 @@ CI runs `scripts/check-skill-identifiers.mjs` on every pull request. It reads th
 | `getdocument-minimal-api` | uses `Microsoft.Extensions.ApiDescription.Server`, not `dotnet asyncapi getdocument`, for a minimal API |
 | `overlay-arazzo-target` | removes an Arazzo workflow (`remove: true`, not an update) through a filter expression, and applies the overlay in strict mode |
 | `mock-sse-stream` | knows `@scalar/mock-server` does not stream a channel the application sends on |
+| `migrate-publish-subscribe` | upgrades 1.x attributes to 3.x by the inversion (`[PublishOperation]` → `[ReceiveOperation]`), fixes the namespace, and warns that default operation ids change |
 
 Each case also runs without the plugin, so the report shows what the skills add. A run costs money on your own Claude credentials, so it is not part of CI:
 
