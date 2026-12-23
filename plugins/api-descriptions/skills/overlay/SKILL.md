@@ -30,14 +30,25 @@ info:
   title: Public distribution of the Orders events
   version: 1.0.0
 actions:
+  # Remove the channel together with everything that only it uses: the operations that point to it,
+  # and its message and payload schema, so no $ref dangles and no internal contract stays behind.
+  - target: $.operations[?@.channel['$ref'] == '#/channels/internalDebug']
+    description: Operations on the internal channel
+    remove: true
   - target: $.channels.internalDebug
     description: Internal diagnostics channel, not for partners
+    remove: true
+  - target: $.components.messages.debugSnapshot
+    remove: true
+  - target: $.components.schemas.DebugSnapshot
     remove: true
   - target: $.info
     update:
       description: Public event API for partners
       x-audience: partner
 ```
+
+When an overlay removes part of an API, remove everything that refers to it or exists only for it. `Strict` only checks that each target matched something. It does not notice an operation left pointing at a removed channel, or internal messages and schemas left in `components`. Validate the result with `dotnet asyncapi validate --file public.json --strict`, which fails on a dangling `$ref`. Then check `components` by eye, because unused components are still valid. For an application's own AsyncAPI document, excluding the internal members at generation time (`AddExcludedTag("internal")` with `[AsyncApiTags("internal")]`, see the `asyncapi` skill) drops the channel, its operations and its messages together, and is usually safer than redacting afterwards.
 
 Targeting depends on the collection's shape:
 

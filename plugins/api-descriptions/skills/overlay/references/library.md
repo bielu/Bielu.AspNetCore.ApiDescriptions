@@ -48,7 +48,14 @@ var result = OverlayApplier.Apply(document, overlay, new OverlayApplyOptions { S
 
 if (result.HasErrors)
 {
-    // an action failed; do not use the output
+    // An action failed or, with Strict, a target stopped matching. The output may still hold what the
+    // overlay was meant to remove, so stop instead of writing it.
+    foreach (var diagnostic in result.Diagnostics)
+    {
+        Console.Error.WriteLine($"{diagnostic.Path}: {diagnostic.Message}");
+    }
+
+    return 1;
 }
 
 File.WriteAllText("public.json", result.Document!.ToJsonString());
