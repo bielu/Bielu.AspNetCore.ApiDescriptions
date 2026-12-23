@@ -1,6 +1,6 @@
 {
   "name": "api-descriptions",
-  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages: AsyncAPI generation for ASP.NET Core (with the Scalar consoles and mocking), and Arazzo workflows (authoring, startup validation, CI checks, Scalar rendering).",
+  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages: AsyncAPI generation for ASP.NET Core (with the Scalar consoles and mocking), Arazzo workflows (authoring, startup validation, CI checks, Scalar rendering), and OpenRPC documents for JSON-RPC servers.",
   "author": {
     "name": "Arkadiusz Biel",
     "url": "https://github.com/bielu"
@@ -18,6 +18,8 @@
     "kafka",
     "event-driven",
     "arazzo",
-    "workflows"
+    "workflows",
+    "openrpc",
+    "json-rpc"
   ]
 }
