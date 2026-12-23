@@ -12,9 +12,9 @@ The packages are versioned together: every `Bielu.*` package in a project must b
 | `Saunter` package, `AddAsyncApiSchemaGeneration`, `MapAsyncApiDocuments` | [Saunter](references/from-saunter.md), then skip straight to the current version |
 | `Bielu.*` 1.x, `using Bielu.AspNetCore.AsyncApi.Attributes.Attributes;` | [1.x → 2.0](references/to-2.0.md), then [2.x → 3.0](references/to-3.0.md) |
 | `Bielu.*` 2.x | [2.x → 3.0](references/to-3.0.md) |
-| `Bielu.*` 3.x | No breaking changes within 3.x; update the versions and run the checks below |
+| `Bielu.*` 3.x | No API was removed within 3.x, but some releases changed behaviour. Read [Changes within 3.x](#changes-within-3x), then update the versions and run the checks below |
 
-Read only the reference files for the hops you need. 3.x is the current major; there is no 4.0 yet.
+Read only the reference files for the hops you need. 3.x is the current major; there is no 4.0 yet. On every hop, also read the [CHANGELOG](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/blob/main/CHANGELOG.md) entries between the installed version and the target, since patch and minor releases can change what the generated documents contain.
 
 ## The rule that breaks migrations
 
@@ -29,12 +29,22 @@ Operations are named from the **application's** point of view. Saunter and Bielu
 
 Never find-and-replace `Publish` with `Send`: that reverses every operation and still compiles. Map each attribute by the table, one at a time.
 
+## Changes within 3.x
+
+These 3.x releases change behaviour an app may depend on. Each one applies when upgrading from an earlier 3.x version, and also when arriving from 2.x or Saunter.
+
+| Release | Change | What to do |
+| --- | --- | --- |
+| 3.6.0 | Arazzo startup validation resolves a `channelPath` into an **AsyncAPI 2.x** source only by a key the served document has: the channel's **address**. The sanitized key that BARAZZO009 recommended before (`ordersidshipped` for `[Channel("orders/{id}/shipped")]`) now fails startup. AsyncAPI 3 sources still resolve by channel id. | Change such steps to the address: `step.Channel("events", "orders/{id}/shipped", ...)`. Then start the app, or run `dotnet arazzo validate`. |
+| 3.6.1 | Wolverine operation ids no longer change when a document's tag filters leave an operation out. The ids are now the ones the unfiltered document has. A message's routes are sorted by endpoint URI. | In a filtered document, re-check any Arazzo `operationId` or client that names a Wolverine operation. |
+| 3.6.2 | In an **AsyncAPI 2.x** document, a channel with several operations of one action is written as one `subscribe` (or `publish`) operation, with every message under `message.oneOf`. Before, only the first operation and its message were written. | Expect these channels to change in the diff, and update snapshots or code generated from 2.x documents. |
+
 ## Before changing anything
 
 Capture the current document, so the upgrade can be checked against it rather than eyeballed:
 
 1. Run the app and save each `/asyncapi/{name}.json` (or generate them at build time) to a file outside the project, such as `before/v1.json`.
-2. Note anything that refers to operations by id: Arazzo workflows (`operationId`), generated clients, test snapshots. Default operation ids change in 2.0 (see the 2.0 reference).
+2. Note anything that refers to operations or channels by id: Arazzo workflows (`operationId`, `channelPath`), generated clients, test snapshots. Default operation ids change in 2.0 (see the 2.0 reference), and some 3.x releases change ids and keys too (see [Changes within 3.x](#changes-within-3x)).
 
 ## After the upgrade
 
@@ -46,8 +56,8 @@ Capture the current document, so the upgrade can be checked against it rather th
    dotnet asyncapi diff --base before/v1.json --head after/v1.json --format markdown
    ```
 
-   Expected differences: the `asyncapi` version, operation `action`s that now match the table above, and operation ids whose suffix changed. Anything else, such as a missing channel, is a migration bug.
+   Expected differences: the `asyncapi` version, operation `action`s that now match the table above, operation ids whose suffix changed, and the 3.x changes listed above. Anything else, such as a missing channel, is a migration bug.
 3. Each operation's `action` describes the application: a SignalR hub method clients invoke is `receive`; a message the app pushes or produces is `send`.
-4. If the app uses Arazzo, run `dotnet arazzo validate` on its documents; 3.0 validates more strictly.
+4. If the app uses Arazzo, start it, so startup validation runs, and run `dotnet arazzo validate` on its documents. 3.0 validates more strictly, and 3.6.0 resolves 2.x channel paths by address.
 
 Report which hops were done, what the diff showed, and any references to operation ids that were updated or pinned.
