@@ -16,7 +16,7 @@ builder.Services.AddAsyncApi(options => options
     .AddAvroPayloads(avro => avro.WithNamespace("com.example.orders")));
 ```
 
-The Avro schemas are converted from the generated JSON Schemas (`schemaFormat: application/vnd.apache.avro`).
+The Avro schemas are converted from the generated JSON Schemas (`schemaFormat: application/vnd.apache.avro;version=1.9.0`; set `AvroVersion` on the options for another version).
 
 ## Protocol Buffers
 
