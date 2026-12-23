@@ -19,13 +19,19 @@ namespace Bielu.AspNetCore.Arazzo.SourceResolvers;
 /// <c>QUERY</c> operation is <c>/paths/{path}/query</c> and another method such as <c>COPY</c> is
 /// <c>/paths/{path}/additionalOperations/COPY</c>; earlier versions have no place for either. Operations under
 /// <c>webhooks</c> and in callbacks count.
+/// <para>
+/// A self-wired document is serialized once, when startup validation fetches it, and every step of that pass is
+/// resolved against the same snapshot. Any other document is serialized on each lookup. An operation found is
+/// returned as a copy, detached from the document it was found in.
+/// </para>
 /// </remarks>
 public sealed class OpenApiSourceResolver : ArazzoSourceResolver<OpenApiDocument>
 {
     private static readonly OpenApiJsonSourceResolver JsonResolver = new();
 
-    // The version AddOpenApi serves each self-wired document at, recorded by OpenApiSourceDocumentProvider.
-    private static readonly ConditionalWeakTable<OpenApiDocument, StrongBox<OpenApiSpecVersion>> ServedVersions = new();
+    // Each self-wired document as served, taken by OpenApiSourceDocumentProvider. Kept as long as the document is,
+    // which is one validation pass: the provider fetches a fresh document for each.
+    private static readonly ConditionalWeakTable<OpenApiDocument, JsonNode> ServedSnapshots = new();
 
     /// <inheritdoc />
     public override string SourceType => ArazzoSourceDescriptionType.OpenApi.Value;
@@ -36,7 +42,7 @@ public sealed class OpenApiSourceResolver : ArazzoSourceResolver<OpenApiDocument
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(operationId);
 
-        return JsonResolver.TryResolveOperation(Serialize(document), operationId, out operation);
+        return Detached(JsonResolver.TryResolveOperation(JsonOf(document), operationId, out var found), found, out operation);
     }
 
     /// <summary>
@@ -49,19 +55,31 @@ public sealed class OpenApiSourceResolver : ArazzoSourceResolver<OpenApiDocument
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(jsonPointer);
 
-        return JsonResolver.TryResolveOperationPath(Serialize(document), jsonPointer, out operation);
+        return Detached(JsonResolver.TryResolveOperationPath(JsonOf(document), jsonPointer, out var found), found, out operation);
     }
 
-    /// <summary>Records the OpenAPI version <paramref name="document"/> is served at, to resolve it at that version.</summary>
-    internal static void RecordServedVersion(OpenApiDocument document, OpenApiSpecVersion version) =>
-        ServedVersions.AddOrUpdate(document, new StrongBox<OpenApiSpecVersion>(version));
+    /// <summary>
+    /// Takes the snapshot of <paramref name="document"/> as it is served at <paramref name="version"/>, which every
+    /// later lookup in it resolves against.
+    /// </summary>
+    internal static void RecordServedDocument(OpenApiDocument document, OpenApiSpecVersion version) =>
+        ServedSnapshots.AddOrUpdate(document, Serialize(document, version));
 
-    // Serialized on every lookup, so a document changed between lookups is never resolved as it was before.
-    private static JsonNode Serialize(OpenApiDocument document)
+    private static JsonNode JsonOf(OpenApiDocument document) =>
+        ServedSnapshots.TryGetValue(document, out var snapshot) ? snapshot : Serialize(document, NewestVersion);
+
+    // A copy holds only the operation, where the node found would keep its whole document alive for as long as a
+    // caller, such as a validation report, keeps the target.
+    private static bool Detached(bool resolved, JsonNode? found, out JsonNode? operation)
+    {
+        operation = resolved ? found?.DeepClone() : null;
+        return resolved;
+    }
+
+    private static JsonNode Serialize(OpenApiDocument document, OpenApiSpecVersion version)
     {
         using var stringWriter = new StringWriter();
         var writer = new OpenApiJsonWriter(stringWriter);
-        var version = ServedVersions.TryGetValue(document, out var served) ? served.Value : NewestVersion;
         switch (version)
         {
             case OpenApiSpecVersion.OpenApi2_0:

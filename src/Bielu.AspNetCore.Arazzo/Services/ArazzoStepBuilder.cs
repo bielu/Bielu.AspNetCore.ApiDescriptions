@@ -77,7 +77,7 @@ public sealed class ArazzoStepBuilder
         ArgumentException.ThrowIfNullOrEmpty(httpMethod);
         EnsureNoTargetSet(nameof(OperationPath));
         OperationPathValue =
-            $"{{$sourceDescriptions.{sourceName}.url}}#/paths/{EscapePointerSegment(path)}/{OperationField(httpMethod)}";
+            $"{{$sourceDescriptions.{sourceName}.url}}#/paths/{FragmentToken(path)}/{OperationField(httpMethod)}";
         return this;
     }
 
@@ -491,9 +491,13 @@ public sealed class ArazzoStepBuilder
     private static string OperationField(string httpMethod) =>
         OperationFieldMethods.Contains(httpMethod)
             ? httpMethod.ToLowerInvariant()
-            : $"additionalOperations/{EscapePointerSegment(httpMethod)}";
+            : $"additionalOperations/{FragmentToken(httpMethod)}";
 
     private static string EscapePointerSegment(string segment) => segment.Replace("~", "~0").Replace("/", "~1");
+
+    // An operationPath's pointer sits in a URI fragment, which resolvers percent-decode before reading the pointer
+    // (RFC 6901 §6), so a literal % in a path or method (/files/a%20b) is written as %25 to survive that.
+    private static string FragmentToken(string segment) => EscapePointerSegment(segment).Replace("%", "%25");
 
     private ArazzoRequestBody? BuildRequestBody()
         => PayloadValue is null && PayloadContentType is null && _replacements.Count == 0 && _requestBodyExtensions.Count == 0

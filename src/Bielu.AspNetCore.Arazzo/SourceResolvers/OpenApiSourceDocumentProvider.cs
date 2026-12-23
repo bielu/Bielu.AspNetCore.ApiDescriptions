@@ -26,10 +26,11 @@ internal sealed class OpenApiSourceDocumentProvider(IServiceProvider serviceProv
 
         var document = await provider.GetOpenApiDocumentAsync(cancellationToken).ConfigureAwait(false);
 
-        // Resolved at the version MapOpenApi serves it at, so a step passes only if it resolves in what is served.
+        // Resolved as MapOpenApi serves it, at its version, so a step passes only if it resolves in what is served.
+        // The snapshot is taken once here, so a validation pass serializes each source once, not once per step.
         if (serviceProvider.GetService<IOptionsMonitor<OpenApiOptions>>() is { } options)
         {
-            OpenApiSourceResolver.RecordServedVersion(document, options.Get(documentName).OpenApiVersion);
+            OpenApiSourceResolver.RecordServedDocument(document, options.Get(documentName).OpenApiVersion);
         }
 
         return document;

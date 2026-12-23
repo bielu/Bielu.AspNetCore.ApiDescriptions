@@ -103,6 +103,51 @@ public class OpenApiSourceResolverTests
     }
 
     [Fact]
+    public void TryResolveOperation_ReturnsAnOperationDetachedFromTheDocument()
+    {
+        // Arrange - a node still in its parsed document would keep the whole document alive with it.
+        var resolver = new OpenApiSourceResolver();
+
+        // Act
+        resolver.TryResolveOperation(CreateDocument(), "createOrder", out var operation);
+
+        // Assert
+        operation!.Parent.ShouldBeNull();
+    }
+
+    [Fact]
+    public void RecordServedDocument_ResolvesEveryLookupAgainstTheSnapshot()
+    {
+        // Arrange - a self-wired document is serialized once per validation pass, as it is served.
+        var resolver = new OpenApiSourceResolver();
+        var document = CreateDocument();
+        OpenApiSourceResolver.RecordServedDocument(document, OpenApiSpecVersion.OpenApi3_1);
+        document.Paths.Remove("/orders");
+
+        // Act
+        var resolved = resolver.TryResolveOperationPath(document, "/paths/~1orders/post", out _);
+
+        // Assert
+        resolved.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TryResolveOperation_WithoutSnapshot_ResolvesTheDocumentAsItIsNow()
+    {
+        // Arrange
+        var resolver = new OpenApiSourceResolver();
+        var document = CreateDocument();
+        resolver.TryResolveOperation(document, "createOrder", out _).ShouldBeTrue();
+        document.Paths.Remove("/orders");
+
+        // Act
+        var resolved = resolver.TryResolveOperation(document, "createOrder", out _);
+
+        // Assert
+        resolved.ShouldBeFalse();
+    }
+
+    [Fact]
     public void TryResolveOperation_ThrowsForNullArguments()
     {
         // Arrange

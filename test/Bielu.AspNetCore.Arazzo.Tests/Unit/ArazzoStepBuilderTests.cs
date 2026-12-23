@@ -1,4 +1,6 @@
-﻿using Bielu.Arazzo.Models;
+﻿using System.Text.Json.Nodes;
+using Bielu.Arazzo.Models;
+using Bielu.Arazzo.SourceResolvers;
 using Bielu.AspNetCore.Arazzo;
 using Bielu.AspNetCore.Arazzo.Extensions;
 using Bielu.AspNetCore.Arazzo.Services;
@@ -89,6 +91,34 @@ public class ArazzoStepBuilderTests
 
         // Assert
         operationPath.ShouldBe($"{{$sourceDescriptions.api.url}}#/paths/~1orders/{expectedTail}");
+    }
+
+    [Theory]
+    [InlineData("/files/a%20b", "get", "#/paths/~1files~1a%2520b/get")]
+    [InlineData("/orders/a%2Fb", "get", "#/paths/~1orders~1a%252Fb/get")]
+    [InlineData("/orders", "EX%41", "#/paths/~1orders/additionalOperations/EX%2541")]
+    public void OperationPath_PercentInPathOrMethod_ResolvesToTheLiteralKey(string path, string httpMethod, string expectedFragment)
+    {
+        // Arrange - the pointer sits in a URI fragment, which resolvers percent-decode before reading it.
+        var options = BuildOptionsWithStep(s => s.OperationPath("api", path, httpMethod));
+        var methodKey = httpMethod == "get" ? "get" : null;
+        var pathItem = methodKey is null
+            ? new JsonObject { ["additionalOperations"] = new JsonObject { [httpMethod] = new JsonObject() } }
+            : new JsonObject { [methodKey] = new JsonObject() };
+        var document = new JsonObject
+        {
+            ["openapi"] = "3.2.0",
+            ["paths"] = new JsonObject { [path] = pathItem },
+        };
+
+        // Act
+        var operationPath = options.Workflows[0].Steps[0].OperationPath!;
+        var resolved = new OpenApiJsonSourceResolver()
+            .TryResolveOperationPath(document, operationPath[(operationPath.IndexOf('#') + 1)..], out _);
+
+        // Assert
+        operationPath.ShouldEndWith(expectedFragment);
+        resolved.ShouldBeTrue();
     }
 
     [Fact]
