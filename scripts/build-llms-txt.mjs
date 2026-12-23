@@ -10,7 +10,8 @@
 // the docs workflow would have to install.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, normalize, relative, sep } from 'node:path';
+import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const docsDir = process.argv[2] ?? 'docs';
 const siteDir = process.argv[3] ?? join(docsDir, '_site');
@@ -157,6 +158,7 @@ function main() {
   console.log(`llms.txt: ${count} guides in ${sections.length} sections, written to ${siteDir}`);
 }
 
-if (process.argv[1] && normalize(process.argv[1]) === normalize(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+// Runs only when invoked as a script, not when the tests import it.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main();
 }
