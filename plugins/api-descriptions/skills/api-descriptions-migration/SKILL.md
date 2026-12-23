@@ -1,0 +1,53 @@
+---
+name: api-descriptions-migration
+description: Upgrades an application to the current Bielu.AspNetCore.AsyncApi / Bielu.AspNetCore.Arazzo major version, or migrates it from Saunter. Use when a project references Saunter, a 1.x or 2.x Bielu.* package, [PublishOperation]/[SubscribeOperation], or the Bielu.AspNetCore.AsyncApi.Attributes.Attributes namespace, or when asked to upgrade these packages.
+---
+
+# Migrating to the current Bielu.AspNetCore.AsyncApi
+
+The packages are versioned together: every `Bielu.*` package in a project must be on the same version, so upgrade them all at once. Find the starting point first:
+
+| The project has | Start at |
+| --- | --- |
+| `Saunter` package, `AddAsyncApiSchemaGeneration`, `MapAsyncApiDocuments` | [Saunter](references/from-saunter.md), then skip straight to the current version |
+| `Bielu.*` 1.x, `using Bielu.AspNetCore.AsyncApi.Attributes.Attributes;` | [1.x → 2.0](references/to-2.0.md), then [2.x → 3.0](references/to-3.0.md) |
+| `Bielu.*` 2.x | [2.x → 3.0](references/to-3.0.md) |
+| `Bielu.*` 3.x | No breaking changes within 3.x; update the versions and run the checks below |
+
+Read only the reference files for the hops you need. 3.x is the current major; there is no 4.0 yet.
+
+## The rule that breaks migrations
+
+Operations are named from the **application's** point of view. Saunter and Bielu 1.x named them from the **client's** point of view, so the names invert:
+
+| Saunter, Bielu 1.x (obsolete in 2.x, removed in 3.0) | Current | Meaning |
+| --- | --- | --- |
+| `[PublishOperation]` | `[ReceiveOperation]` | Clients publish, the app receives |
+| `[SubscribeOperation]` | `[SendOperation]` | Clients subscribe, the app sends |
+| `OperationType.Publish` | `OperationType.Receive` | |
+| `OperationType.Subscribe` | `OperationType.Send` | |
+
+Never find-and-replace `Publish` with `Send`: that reverses every operation and still compiles. Map each attribute by the table, one at a time.
+
+## Before changing anything
+
+Capture the current document, so the upgrade can be checked against it rather than eyeballed:
+
+1. Run the app and save each `/asyncapi/{name}.json` (or generate them at build time) to a file outside the project, such as `before/v1.json`.
+2. Note anything that refers to operations by id: Arazzo workflows (`operationId`), generated clients, test snapshots. Default operation ids change in 2.0 (see the 2.0 reference).
+
+## After the upgrade
+
+1. `dotnet build` with no new warnings. `[PublishOperation]`/`[SubscribeOperation]` still compile on 2.x with an `[Obsolete]` warning and are removed in 3.0, so a warning-free 2.x build is the stepping stone.
+2. Save the new documents to `after/` and compare:
+
+   ```bash
+   dotnet tool install -g Bielu.AspNetCore.AsyncApi.Cli
+   dotnet asyncapi diff --base before/v1.json --head after/v1.json --format markdown
+   ```
+
+   Expected differences: the `asyncapi` version, operation `action`s that now match the table above, and operation ids whose suffix changed. Anything else, such as a missing channel, is a migration bug.
+3. Each operation's `action` describes the application: a SignalR hub method clients invoke is `receive`; a message the app pushes or produces is `send`.
+4. If the app uses Arazzo, run `dotnet arazzo validate` on its documents; 3.0 validates more strictly.
+
+Report which hops were done, what the diff showed, and any references to operation ids that were updated or pinned.
