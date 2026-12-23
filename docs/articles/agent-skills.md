@@ -52,3 +52,26 @@ npx skills add scalar/scalar --skill scalar-mock-server
 ```
 
 Where the skills meet, `asyncapi` says what differs for documents generated here. The main difference is direction. This library writes `action` from the application's point of view, while `@scalar/mock-server` treats `receive` as a message the client receives. A mock built from a generated document therefore sends messages in the opposite direction from the real application, and it does not stream channels that the application sends on.
+
+## Evaluating the skills
+
+`plugins/api-descriptions/evals` holds cases for `claude plugin eval`. Each one is a task an agent tends to get wrong without the skills, graded on the answer:
+
+| Case | Checks that the agent |
+| --- | --- |
+| `signalr-hub-directions` | marks a hub method clients call `[ReceiveOperation]` and a client callback `[SendOperation]` |
+| `arazzo-channel-key` | addresses a channel by its generated key (`ordersid`), not its declared address |
+| `build-time-openapi-order` | calls `AddOpenApi()` before `AddAsyncApi()` when both documents are generated at build time |
+| `getdocument-minimal-api` | uses `Microsoft.Extensions.ApiDescription.Server`, not `dotnet asyncapi getdocument`, for a minimal API |
+| `overlay-arazzo-target` | removes an Arazzo workflow (`remove: true`, not an update) through a filter expression, and applies the overlay in strict mode |
+| `mock-sse-stream` | knows `@scalar/mock-server` does not stream a channel the application sends on |
+
+Each case also runs without the plugin, so the report shows what the skills add. A run costs money on your own Claude credentials, so it is not part of CI:
+
+```bash
+cd plugins/api-descriptions
+claude plugin eval . --runs 3 --no-publish
+```
+
+Add a case when a skill gains guidance worth protecting: a folder with `prompt.md` and `graders/`. Prefer `regex` graders where the answer has a fixed form, and an `llm` grader only where it does not.
+
