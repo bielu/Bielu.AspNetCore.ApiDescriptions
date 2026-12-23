@@ -136,6 +136,35 @@ describe('targetNavigationId', () => {
     expect(linkOf({ operationPath: '{$sourceDescriptions.orders.url}#/paths/~1orders/post' })).toBe('orders/POST/orders')
   })
 
+  it("finds a webhook's sidebar entry by method and name, not an operation on a path of that name", () => {
+    // Arrange
+    const withWebhook = {
+      orders: {
+        ...ordersApi,
+        webhooks: { orderShipped: { post: { operationId: 'orderShipped' } } },
+        'x-scalar-navigation': {
+          id: 'orders',
+          type: 'document',
+          children: [
+            { id: 'orders/POST/orderShipped', type: 'operation', method: 'post', path: 'orderShipped' },
+            { id: 'orders/webhook/POST/orderShipped', type: 'webhook', method: 'post', name: 'orderShipped' },
+          ],
+        },
+      },
+    }
+
+    // Act / Assert
+    expect(targetNavigationId(targetOf({ operationId: 'orderShipped' }, withWebhook), withWebhook)).toBe(
+      'orders/webhook/POST/orderShipped',
+    )
+    expect(
+      targetNavigationId(
+        targetOf({ operationPath: '{$sourceDescriptions.orders.url}#/webhooks/orderShipped/post' }, withWebhook),
+        withWebhook,
+      ),
+    ).toBe('orders/webhook/POST/orderShipped')
+  })
+
   it('returns undefined for unresolved and workflow targets, or a document without a sidebar tree', () => {
     // Arrange
     const withoutNavigation = { orders: { ...ordersApi, 'x-scalar-navigation': undefined } }

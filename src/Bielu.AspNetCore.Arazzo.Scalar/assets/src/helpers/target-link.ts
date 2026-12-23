@@ -6,6 +6,8 @@ type NavigationEntry = {
   type?: unknown
   method?: unknown
   path?: unknown
+  /** A webhook entry's name: its key under `webhooks`. */
+  name?: unknown
   operationName?: unknown
   channelName?: unknown
   children?: unknown
@@ -54,14 +56,15 @@ export const targetNavigationId = (
     entry = workflowId ? findEntry(root, (candidate) => typeof candidate.id === 'string' && candidate.id.endsWith(`/workflow/${workflowId}`)) : undefined
   } else if (target.kind === 'operation') {
     const method = target.method
+    // An operation is listed by its path; a webhook (OpenAPI 3.1+) by its name.
     entry = method
       ? findEntry(
           root,
           (candidate) =>
-            candidate.type === 'operation' &&
+            candidate.type === (target.webhook === undefined ? 'operation' : 'webhook') &&
             typeof candidate.method === 'string' &&
             sameMethod(candidate.method, method) &&
-            candidate.path === target.path,
+            (target.webhook === undefined ? candidate.path === target.path : candidate.name === target.webhook),
         )
       : undefined
   } else {

@@ -339,3 +339,44 @@ describe('resolveStepTarget with OpenAPI 3.2 operations', () => {
     },
   )
 })
+
+describe('resolveStepTarget with OpenAPI webhooks', () => {
+  const shopApi = {
+    openapi: '3.2.0',
+    'x-scalar-original-source-url': 'https://app.test/openapi/shop.json',
+    paths: { '/banks': { query: { operationId: 'GetAllBanks' } } },
+    webhooks: { CreateBank: { post: { operationId: 'CreateBank', summary: 'A bank was created' } } },
+  }
+  const shopArazzo: ArazzoDocument = {
+    arazzo: '1.0.1',
+    sourceDescriptions: [{ name: 'shop', url: '/openapi/shop.json', type: 'openapi' }],
+    workflows: [{ workflowId: 'banks' }],
+  }
+  const shopDocuments = { shop: shopApi }
+
+  it.each([
+    ['operationId', { operationId: 'CreateBank' }],
+    ['operationPath', { operationPath: '{$sourceDescriptions.shop.url}#/webhooks/CreateBank/post' }],
+  ])('resolves a webhook operation by %s, named rather than at a path', (_, step) => {
+    // Arrange / Act
+    const target = resolveStepTarget(shopArazzo, { stepId: 's', ...step }, shopDocuments)
+
+    // Assert
+    expect(target).toMatchObject({
+      kind: 'operation',
+      method: 'post',
+      path: undefined,
+      webhook: 'CreateBank',
+      operation: { summary: 'A bank was created' },
+    })
+  })
+
+  it('still resolves a path operation of a document that has webhooks', () => {
+    // Arrange / Act
+    const target = resolveStepTarget(shopArazzo, { stepId: 's', operationId: 'GetAllBanks' }, shopDocuments)
+
+    // Assert
+    expect(target).toMatchObject({ kind: 'operation', method: 'query', path: '/banks' })
+    expect(target).not.toHaveProperty('webhook')
+  })
+})

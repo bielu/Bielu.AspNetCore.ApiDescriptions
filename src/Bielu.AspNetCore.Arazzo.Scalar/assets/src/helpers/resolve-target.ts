@@ -24,7 +24,10 @@ export type OperationTarget = {
   sourceName: string | undefined
   documentName: string | undefined
   method: string | undefined
+  /** The key under `paths`; `undefined` for a webhook. */
   path: string | undefined
+  /** For an operation under `webhooks` (OpenAPI 3.1+): the webhook's name, its key there. */
+  webhook?: string
   operation: AnyRecord | undefined
 }
 
@@ -222,22 +225,26 @@ const findByOperationId = (
     }
 
     if (isOpenApi(loaded.document)) {
-      for (const [path, pathItemNode] of Object.entries<unknown>(loaded.document.paths ?? {})) {
-        const pathItem = deref(loaded.document, pathItemNode)
-        if (!isRecord(pathItem)) {
-          continue
-        }
-        for (const [method, operationNode] of pathItemOperations(pathItem)) {
-          const operation = deref(loaded.document, operationNode)
-          if (isRecord(operation) && operation.operationId === id) {
-            return {
-              kind: 'operation',
-              identifier: operationId,
-              sourceName: loaded.sourceName,
-              documentName: loaded.name,
-              method,
-              path,
-              operation,
+      // Operations under `paths`, then under `webhooks` (OpenAPI 3.1+), which are keyed by name rather than path.
+      for (const section of ['paths', 'webhooks'] as const) {
+        for (const [key, pathItemNode] of Object.entries<unknown>(loaded.document[section] ?? {})) {
+          const pathItem = deref(loaded.document, pathItemNode)
+          if (!isRecord(pathItem)) {
+            continue
+          }
+          for (const [method, operationNode] of pathItemOperations(pathItem)) {
+            const operation = deref(loaded.document, operationNode)
+            if (isRecord(operation) && operation.operationId === id) {
+              return {
+                kind: 'operation',
+                identifier: operationId,
+                sourceName: loaded.sourceName,
+                documentName: loaded.name,
+                method,
+                path: section === 'paths' ? key : undefined,
+                ...(section === 'webhooks' ? { webhook: key } : {}),
+                operation,
+              }
             }
           }
         }
@@ -282,22 +289,23 @@ const findByPointer = (
     return undefined
   }
 
-  // /paths/<path>/<method>, or OpenAPI 3.2's /paths/<path>/additionalOperations/<METHOD>
-  const method =
-    segments[0] !== 'paths'
-      ? undefined
-      : segments.length === 3 && HTTP_METHODS.has(segments[2]!)
-        ? segments[2]
-        : segments.length === 4 && segments[2] === 'additionalOperations'
-          ? segments[3]
-          : undefined
+  // /paths/<path>/<method> or /webhooks/<name>/<method>, or OpenAPI 3.2's …/additionalOperations/<METHOD>
+  const section = segments[0] === 'paths' || segments[0] === 'webhooks' ? segments[0] : undefined
+  const method = !section
+    ? undefined
+    : segments.length === 3 && HTTP_METHODS.has(segments[2]!)
+      ? segments[2]
+      : segments.length === 4 && segments[2] === 'additionalOperations'
+        ? segments[3]
+        : undefined
   if (method) {
     return {
       kind: 'operation',
       identifier: value,
       sourceName: loaded.sourceName,
       documentName: loaded.name,
-      path: segments[1],
+      path: section === 'paths' ? segments[1] : undefined,
+      ...(section === 'webhooks' ? { webhook: segments[1] } : {}),
       method,
       operation: node,
     }
