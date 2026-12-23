@@ -27,6 +27,7 @@ dotnet asyncapi merge \
 In a gateway project, `AddAsyncApiMerge` fetches the downstream services' documents over HTTP and `MapMergedAsyncApi` serves the merged result:
 
 ```csharp
+using ByteBard.AsyncAPI.Models;
 using Bielu.AspNetCore.AsyncApi.Merger.Extensions;
 
 builder.Services.AddAsyncApiMerge(options =>
