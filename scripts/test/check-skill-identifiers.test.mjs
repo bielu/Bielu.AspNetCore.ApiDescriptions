@@ -8,6 +8,7 @@ import {
   packageQualifiedNames,
   readAllowList,
   receiverCalls,
+  stripTypeArguments,
 } from '../check-skill-identifiers.mjs';
 
 test('codeText keeps code spans and fenced blocks, not prose', () => {
@@ -86,4 +87,15 @@ test('packageQualifiedNames ties a table row\'s API names to the packages it nam
       'Prose naming `Bielu.AspNetCore.Arazzo` and `IAsyncApiSerializedDocumentTransformer`.',
   );
   assert.deepEqual(rows, [{ packages: ['Bielu.AspNetCore.Arazzo.Overlay'], names: ['AddOverlay'] }]);
+});
+
+test('stripTypeArguments removes nested type-argument lists', () => {
+  assert.equal(stripTypeArguments('Outer<List<int>>.Member'), 'Outer.Member');
+  assert.equal(stripTypeArguments('A<B<C<D>>, E>.F<G>'), 'A.F');
+  assert.equal(stripTypeArguments('Plain.Name'), 'Plain.Name');
+});
+
+test('indexPublicApi files a member of a nested-generic type under that type', () => {
+  const { members } = indexPublicApi('Bielu.Sample.Outer<System.Collections.Generic.List<int>>.Member.get -> int');
+  assert.ok(members.get('Outer').has('Member'));
 });

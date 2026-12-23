@@ -88,6 +88,21 @@ export function knownFromPublicApi(texts) {
   return known;
 }
 
+/**
+ * Drops every type-argument list, nested ones included: `Outer<List<int>>.Member` → `Outer.Member`. A single
+ * `/<[^>]*>/g` pass would leave `Outer>.Member` for a nested list.
+ */
+export function stripTypeArguments(name) {
+  let depth = 0;
+  let out = '';
+  for (const c of name) {
+    if (c === '<') depth++;
+    else if (c === '>') depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += c;
+  }
+  return out;
+}
+
 const simpleTypeName = (type) =>
   type
     .trim()
@@ -134,7 +149,7 @@ export function indexPublicApi(text) {
     if (!line || line.startsWith('#') || line.startsWith('~')) continue;
     const head = line.match(/^([\w.`<>,]+?)(\(|\s|$)/);
     if (!head) continue;
-    const path = head[1].replace(/<[^>]*>/g, '').split('.');
+    const path = stripTypeArguments(head[1]).split('.');
     while (['get', 'set', 'init', 'add', 'remove'].includes(path[path.length - 1])) path.pop();
     if (path.length < 2) continue;
     const member = path[path.length - 1];
