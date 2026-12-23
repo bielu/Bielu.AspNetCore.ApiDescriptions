@@ -47,6 +47,18 @@ for template in "${TEMPLATES[@]}"; do
       fi
     done < <(find "$out" -name '*.csproj')
 
+    if [ ! -f "$out/AGENTS.md" ]; then
+      echo "::error::$template did not generate AGENTS.md" >&2
+      exit 1
+    fi
+    if [ "$tfm" = "${FRAMEWORKS[0]}" ]; then
+      dotnet new "$template" -n Sample -o "$out-no-agents" --Framework "$tfm" --AgentsMd false --debug:custom-hive "$HIVE" >/dev/null
+      if [ -f "$out-no-agents/AGENTS.md" ]; then
+        echo "::error::$template generated AGENTS.md with --AgentsMd false" >&2
+        exit 1
+      fi
+    fi
+
     target="$out"
     solution="$(find "$out" -maxdepth 1 -name '*.sln' -o -maxdepth 1 -name '*.slnx' | head -n 1)"
     [ -n "$solution" ] && target="$solution"

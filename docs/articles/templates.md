@@ -80,3 +80,13 @@ The choice reaches every generated project. That includes all three projects of 
 `Microsoft.Extensions.Hosting` version of the console and worker projects, which has to match the framework
 (10.0.x for `net10.0`, 11.0.x for `net11.0`). Other values are rejected; see
 [Supported .NET versions](supported-dotnet-versions.md) for which frameworks the packages support.
+
+### Guidance for coding agents
+
+Every template adds an `AGENTS.md` at the root of what it generates. Coding agents such as Codex, Claude Code, GitHub Copilot and Cursor read it as project instructions. It describes the generated layout and the rule agents most often get wrong: `[SendOperation]` and `[ReceiveOperation]` are chosen from the application's point of view. It also points to the [`api-descriptions` agent plugin](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions).
+
+To leave it out, pass `--AgentsMd false`:
+
+```bash
+dotnet new asyncapi-webapi -n MyApp --AgentsMd false
+```
