@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "api-descriptions",
-  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages, starting with AsyncAPI: generating, customizing, validating, and publishing AsyncAPI documents from ASP.NET Core, the Scalar consoles, and mocking.",
+  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages: AsyncAPI generation for ASP.NET Core (with the Scalar consoles and mocking), and Arazzo workflows (authoring, startup validation, CI checks, Scalar rendering).",
   "author": {
     "name": "Arkadiusz Biel",
     "url": "https://github.com/bielu"
@@ -17,6 +17,8 @@
     "signalr",
     "grpc",
     "kafka",
-    "event-driven"
+    "event-driven",
+    "arazzo",
+    "workflows"
   ]
 }

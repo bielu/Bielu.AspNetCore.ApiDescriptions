@@ -1,10 +1,11 @@
 # Agent Skills
 
-The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It is meant to hold one skill per specification family, so an agent loads only the guidance for the packages an application uses; `asyncapi` is the first. Installing the plugin installs every skill it holds.
+The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It is meant to hold one skill per specification family, so an agent loads only the guidance for the packages an application uses; `asyncapi` and `arazzo` so far. Installing the plugin installs every skill it holds.
 
 | Skill | Covers |
 | --- | --- |
 | `asyncapi` | Generating AsyncAPI documents with `Bielu.AspNetCore.AsyncApi`: protocols and bindings, payload formats, CloudEvents, filtering, transformers, versioning, Wolverine, overlays, Native AOT, build-time generation, the `dotnet asyncapi` CLI, merging, templates, the Scalar consoles, and mocking with `@scalar/mock-server` |
+| `arazzo` | Arazzo workflows with `Bielu.AspNetCore.Arazzo` and `Bielu.Arazzo.NET`: the workflow builder, self-wired sources and startup validation, the `BARAZZO` analyzers, build-time generation, the `dotnet arazzo` CLI in CI, and the Scalar Arazzo plugin |
 
 ## Claude Code
 
@@ -32,7 +33,7 @@ Codex reads the marketplace from `.agents/plugins/marketplace.json` and the plug
 The [`skills`](https://www.npmjs.com/package/skills) CLI installs the skills on their own, for Cursor, GitHub Copilot, and other agents:
 
 ```bash
-npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi
+npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi --skill arazzo
 ```
 
 Add `--agent <name>` to install for specific agents, or `--global` to make the skills available in every project.
