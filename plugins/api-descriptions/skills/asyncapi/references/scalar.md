@@ -1,53 +1,6 @@
----
-name: bielu-asyncapi
-description: Generate AsyncAPI documents from ASP.NET Core with Bielu.AspNetCore.AsyncApi, show them in Scalar, and exercise them with the Bielu Scalar consoles (SignalR, gRPC, Kafka broker) or @scalar/mock-server. Use when an application references Bielu.AspNetCore.AsyncApi or Bielu.AspNetCore.AsyncApi.Scalar.*, uses @bielu/scalar-signalr, @bielu/scalar-grpc or @bielu/scalar-broker, or needs an AsyncAPI document for SignalR hubs, gRPC services, SSE, WebSocket, or message-broker channels in .NET. Use Scalar's own skills (scalar-api-reference, scalar-mock-server) for generic Scalar configuration.
----
+# Scalar: render, consoles, and mocking
 
-# Bielu AsyncAPI for ASP.NET Core
-
-`Bielu.AspNetCore.AsyncApi` generates AsyncAPI documents from ASP.NET Core code, the way `Microsoft.AspNetCore.OpenApi` does for OpenAPI. Scalar renders them; the Bielu console plugins and `@scalar/mock-server` exercise them.
-
-This skill covers what is specific to these packages and where they meet Scalar. For Scalar options that are not listed here, follow Scalar's `scalar-api-reference` and `scalar-mock-server` skills.
-
-Documentation: <https://apidescriptions.bielu.pl>. Source: <https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions>.
-
-## Generate the document
-
-Reuse an existing `AddAsyncApi` registration if the application has one. Otherwise:
-
-```bash
-dotnet add package Bielu.AspNetCore.AsyncApi
-```
-
-```csharp
-builder.Services.AddAsyncApi(options =>
-{
-    options.AddServer("websocket", "localhost:5000", "ws", pathName: null, server => { });
-});
-
-app.MapAsyncApi(); // GET /asyncapi/v1.json
-```
-
-Annotate the classes that send or receive messages:
-
-```csharp
-[AsyncApi]
-[Channel("orders/created")]
-public class OrderEvents
-{
-    [SendOperation(typeof(OrderCreated), "OrderCreated", Summary = "Emitted when an order is placed.")]
-    public Task Publish(OrderCreated message) => Task.CompletedTask; // your publishing code
-}
-```
-
-Rules:
-
-- `[SendOperation]` and `[ReceiveOperation]` are from the application's point of view: `send` means this application sends the message, `receive` means it receives it. For a SignalR hub, methods clients invoke are `[ReceiveOperation]`, and methods on the client interface (`IChatClient`) are `[SendOperation]`. Ask about direction the code does not show instead of guessing.
-- `AddAsyncApi("name", ...)` serves `/asyncapi/name.json`. Without a name the document is `v1`. Use the name the application registered in every URL you configure.
-- The document declares AsyncAPI `3.1.0` by default. `AsyncApiVersion.AsyncApi2_0` emits `2.6.0`; keep the default unless a consumer requires 2.x.
-- Add the protocol package for the transport the application uses: `Bielu.AspNetCore.AsyncApi.Extensions.Protocols.SignalR`, `.Grpc`, `.Sse` or `.WebRtc`. Broker bindings (Kafka, MQTT, AMQP and others) need `ByteBard.AsyncAPI.NET.Bindings`, which the core package does not reference.
-- Payloads default to JSON Schema. `Bielu.AspNetCore.AsyncApi.Avro`, `.Protobuf` and `.OpenApiSchema` change the payload `schemaFormat`; add them only when a consumer expects that format.
-- When the application also calls `AddOpenApi()`, call it before `AddAsyncApi()`. The `BASYNC010` analyzer warns otherwise.
+Scalar renders AsyncAPI documents. The Bielu consoles add live interaction for SignalR, gRPC and Kafka, and `@scalar/mock-server` serves some channels without the application. For Scalar options not covered here, follow Scalar's `scalar-api-reference` and `scalar-mock-server` skills.
 
 ## Show it in Scalar
 
@@ -105,17 +58,12 @@ Pick the tool by protocol:
 | `kafka` | Broker console with the Kafka driver, against a real or containerized broker |
 | `mqtt`, `amqp` | No console driver yet; a custom `MockTransport` for `@scalar/mock-server`, or a real broker |
 
-## Verify
+## Verify in Scalar
 
-1. Request the document URL and check that it returns AsyncAPI JSON, not an error or a login page.
-2. Validate it: `dotnet asyncapi validate <file>` (tool `Bielu.AspNetCore.AsyncApi.Cli`) or `npx @scalar/cli document validate <file>`.
-3. In Scalar, check that channels, operations, and messages appear and that search finds a known message.
-4. With a console, check that it lists the expected hub, service, or connection before invoking anything.
+- Channels, operations, and messages appear, and search finds a known message.
+- With a console, it lists the expected hub, service, or connection before you invoke anything.
 
 ## Troubleshooting
 
-- `No AsyncApi document with the name 'v1' was found.`: the application registered a named document (`AddAsyncApi("events", ...)`). Use `/asyncapi/events.json`, and the same name in `AddAsyncApiDocument`.
-- A channel or operation is missing: check that the class has `[AsyncApi]` and a `[Channel]`. A class in a separate library is found only when that library references `Bielu.AspNetCore.AsyncApi.Attributes` and the application references the library.
-- Build-time generation writes only the OpenAPI document: `AddOpenApi()` is called after `AddAsyncApi()`; move it before.
 - A console does not appear: check that the matching `MapScalar*Assets()` call runs, and that a Content Security Policy does not block the plugin script.
 - The mock returns `404` for a channel: check the server protocol against the table above. On `http`, a channel with only `send` operations is not served either.

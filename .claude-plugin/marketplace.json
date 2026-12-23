@@ -1,0 +1,16 @@
+{
+  "name": "bielu",
+  "owner": {
+    "name": "Arkadiusz Biel",
+    "url": "https://github.com/bielu"
+  },
+  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages (AsyncAPI, Arazzo, OpenRPC, Overlay for ASP.NET Core).",
+  "plugins": [
+    {
+      "name": "api-descriptions",
+      "source": "./plugins/api-descriptions",
+      "description": "Skills for the Bielu.AspNetCore.ApiDescriptions packages: AsyncAPI generation for ASP.NET Core, Scalar consoles, and mocking.",
+      "category": "development"
+    }
+  ]
+}

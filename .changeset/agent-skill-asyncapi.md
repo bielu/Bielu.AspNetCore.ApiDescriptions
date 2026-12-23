@@ -1,4 +1,4 @@
 ---
 ---
 
-Docs only: adds the `bielu-asyncapi` agent skill and its docs page. No shipped package changes.
+Docs and tooling only: adds the `api-descriptions` agent plugin for Claude Code and Codex, with its first skill, `asyncapi`. No shipped package changes.

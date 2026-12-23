@@ -1,28 +1,53 @@
 # Agent Skills
 
-The repository ships a skill for coding agents, `bielu-asyncapi`, in [`.agents/skills/bielu-asyncapi`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/.agents/skills/bielu-asyncapi). Install it with the [`skills`](https://www.npmjs.com/package/skills) CLI:
+The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It holds one skill per specification family, so an agent loads only the guidance for the packages an application uses. Installing the plugin installs every skill.
 
-```bash
-npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill bielu-asyncapi
+| Skill | Covers |
+| --- | --- |
+| `asyncapi` | Generating AsyncAPI documents with `Bielu.AspNetCore.AsyncApi`: protocols and bindings, payload formats, CloudEvents, filtering, transformers, versioning, Wolverine, overlays, Native AOT, build-time generation, the `dotnet asyncapi` CLI, merging, templates, the Scalar consoles, and mocking with `@scalar/mock-server` |
+
+## Claude Code
+
+```text
+/plugin install api-descriptions --marketplace bielu/Bielu.AspNetCore.ApiDescriptions
 ```
 
-Add `--agent <name>` to install it for specific agents, or `--global` to make it available in every project.
+Or add the marketplace first, then install from it:
 
-## What the skill covers
+```text
+/plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
+/plugin install api-descriptions@bielu
+```
 
-- Generating AsyncAPI documents with `AddAsyncApi`, `MapAsyncApi` and the operation attributes, including which direction `[SendOperation]` and `[ReceiveOperation]` describe
-- Registering the generated document with Scalar
-- Installing the SignalR, gRPC and Kafka broker consoles, and what to tell the user before installing a community plugin
-- Mocking the generated document with `@scalar/mock-server`, and which channels it cannot serve
-- Verifying and troubleshooting the setup
+The plugin has no version number, so Claude Code updates it to the latest commit when the marketplace is updated.
+
+## Codex
+
+Add the marketplace, then install `api-descriptions` from the plugin directory:
+
+```bash
+codex plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
+```
+
+Codex reads the marketplace from `.agents/plugins/marketplace.json` and the plugin's portable `plugin.json`.
+
+## Other agents
+
+The [`skills`](https://www.npmjs.com/package/skills) CLI installs the skills on their own, for Cursor, GitHub Copilot, and other agents:
+
+```bash
+npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi
+```
+
+Add `--agent <name>` to install for specific agents, or `--global` to make the skills available in every project.
 
 ## Use with Scalar's skills
 
-Scalar publishes its own skills, `scalar-api-reference` and `scalar-mock-server`. They cover Scalar configuration that does not depend on these packages, and this skill points to them for it. Install them as well:
+Scalar publishes its own skills, `scalar-api-reference` and `scalar-mock-server`. They cover Scalar configuration that does not depend on these packages, and the `asyncapi` skill points to them for it:
 
 ```bash
 npx skills add scalar/scalar --skill scalar-api-reference
 npx skills add scalar/scalar --skill scalar-mock-server
 ```
 
-Where the skills meet, this one says what differs for documents generated here. The main difference is direction: this library writes `action` from the application's point of view, while `@scalar/mock-server` treats `receive` as a message the client receives. A mock built from a generated document therefore sends messages in the opposite direction from the real application.
+Where the skills meet, `asyncapi` says what differs for documents generated here. The main difference is direction. This library writes `action` from the application's point of view, while `@scalar/mock-server` treats `receive` as a message the client receives. A mock built from a generated document therefore sends messages in the opposite direction from the real application, and it does not stream channels that the application sends on.

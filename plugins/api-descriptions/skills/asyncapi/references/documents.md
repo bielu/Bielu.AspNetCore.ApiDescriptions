@@ -1,0 +1,120 @@
+# Shaping documents
+
+## Several documents
+
+```csharp
+builder.Services.AddAsyncApi("public", options => options.WithInfo("Public API", "1.0.0"));
+builder.Services.AddAsyncApi("internal", options => options.WithInfo("Internal API", "1.0.0"));
+
+app.MapAsyncApi(); // /asyncapi/public.json and /asyncapi/internal.json
+```
+
+```csharp
+[AsyncApi("public")]
+public class PublicMessageBus { /* ... */ }
+```
+
+A class without a document name in `[AsyncApi]` goes into every document.
+
+## Filtering
+
+A channel is in a document only when every filter keeps it:
+
+| Option | Keeps |
+| --- | --- |
+| `[AsyncApi("name")]` | Classes declared for this document |
+| `AddIncludedChannel("orders")` | Only the listed channels, when any are listed |
+| `AddIncludedTag("billing")` / `AddExcludedTag("internal")` | Members with, or without, a tag (`[AsyncApiTags("billing")]` on the class, a `[Channel]` method, or a Wolverine message class) |
+| `AddIncludedProtocol("kafka")` | Servers of the listed protocols and their channels |
+| `AddMemberFilter((type, member) => ...)` | Members your predicate accepts |
+
+```csharp
+builder.Services.AddAsyncApi("public", options => options
+    .AddExcludedTag("internal")
+    .AddMemberFilter((type, member) => type.Type.Namespace?.EndsWith(".Internal") != true));
+```
+
+## Transformers
+
+Change the generated document through transformers, not by editing the output:
+
+| Interface | Register with | Runs on |
+| --- | --- | --- |
+| `IAsyncApiDocumentTransformer` | `options.AddDocumentTransformer<T>()` | the whole document, after generation |
+| `IAsyncApiOperationTransformer` | `options.AddOperationTransformer<T>()` | each operation |
+| `IAsyncApiSchemaTransformer` | `options.AddSchemaTransformer<T>()` | each generated JSON Schema |
+
+```csharp
+public class AddContactTransformer : IAsyncApiDocumentTransformer
+{
+    public Task TransformAsync(AsyncApiDocument document, AsyncApiDocumentTransformerContext context, CancellationToken cancellationToken)
+    {
+        document.Info.Contact = new AsyncApiContact { Name = "Orders team" };
+        return Task.CompletedTask;
+    }
+}
+```
+
+Transformers are resolved from DI, so they can take dependencies. Document transformers run in the order they are added.
+
+## API versioning
+
+With `Asp.Versioning`, `Bielu.AspNetCore.AsyncApi.Versioning` registers one document per API version, named after the API explorer's group names:
+
+```csharp
+builder.Services.AddApiVersioning().AddApiExplorer(options => options.GroupNameFormat = "'v'V");
+builder.Services.AddAsyncApiForApiVersions();
+
+app.MapAsyncApi(); // /asyncapi/v1.json, /asyncapi/v2.json, ...
+```
+
+Each document holds only the declarations of its version.
+
+## Wolverine
+
+`Bielu.AspNetCore.AsyncApi.Wolverine` builds channels and operations from the running Wolverine routing (`ToKafkaTopic`, `ToSignalR`, `ListenToKafkaTopic`, ...) instead of attributes, so the document cannot drift from the routing. It needs WolverineFx 6.41.0 or later, and works with WolverineFx 6 and 7.
+
+```csharp
+builder.Services.AddAsyncApi("realtime", options =>
+{
+    options.AddServer("signalr", "localhost", "signalr");
+    options.AddWolverine(wolverine => wolverine
+        .IncludeAssemblyContaining<OrderShipped>()
+        .IncludeSchemes("signalr"));
+});
+```
+
+Keep attributes for messages Wolverine does not route.
+
+## Overlays
+
+`Bielu.AspNetCore.AsyncApi.Overlay` applies OpenAPI Overlay documents when the document is served, and to build-time output too. Use it for changes that belong outside the code: removing internal channels from a public copy, or rebranding.
+
+```csharp
+using Bielu.AspNetCore.AsyncApi.Overlay;
+
+builder.Services.AddAsyncApi("public", options =>
+{
+    options.AddOverlay("overlays/strip-internal.yaml") // applied first
+           .AddOverlay("overlays/rebrand.yaml");       // then this one
+});
+```
+
+Writing and validating overlay documents is covered by the `overlay` skill of this plugin.
+
+## Native AOT
+
+Native AOT disables the reflection scan. The source generator, shipped in the core package, records `[AsyncApi]`, `[Channel]`, and `[Message]` metadata at compile time:
+
+```csharp
+builder.Services.AddAsyncApi();
+builder.Services.AddAsyncApiGeneratedMetadata(); // after AddAsyncApi
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
+
+[JsonSerializable(typeof(OrderCreated))]
+internal partial class AppJsonContext : JsonSerializerContext { }
+```
+
+Every message type must be in a `JsonSerializerContext`. Compare the AOT build's document with the normal build's to catch missing metadata.

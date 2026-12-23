@@ -1,0 +1,12 @@
+{
+  "name": "api-descriptions",
+  "description": "Skills for the Bielu.AspNetCore.ApiDescriptions packages: generating, customizing, validating, and publishing AsyncAPI documents from ASP.NET Core, with the Scalar consoles and mock-server guidance.",
+  "author": {
+    "name": "Arkadiusz Biel",
+    "url": "https://github.com/bielu"
+  },
+  "homepage": "https://apidescriptions.bielu.pl",
+  "repository": "https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions",
+  "license": "MIT",
+  "keywords": ["asyncapi", "aspnetcore", "dotnet", "scalar", "signalr", "grpc", "kafka", "event-driven"]
+}
