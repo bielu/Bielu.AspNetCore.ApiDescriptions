@@ -1,6 +1,6 @@
 # Agent Skills
 
-The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It is meant to hold one skill per specification family, so an agent loads only the guidance for the packages an application uses; `asyncapi`, `arazzo`, `openrpc` and `overlay` so far. Installing the plugin installs every skill it holds.
+The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It is meant to hold one skill per specification family, so an agent loads only the guidance for the packages an application uses; `asyncapi`, `arazzo`, `openrpc`, `overlay` and `api-discovery` so far. Installing the plugin installs every skill it holds.
 
 | Skill | Covers |
 | --- | --- |
@@ -8,6 +8,7 @@ The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descr
 | `arazzo` | Arazzo workflows with `Bielu.AspNetCore.Arazzo` and `Bielu.Arazzo.NET`: the workflow builder, self-wired sources and startup validation, the `BARAZZO` analyzers, build-time generation, the `dotnet arazzo` CLI in CI, and the Scalar Arazzo plugin |
 | `openrpc` | OpenRPC documents for JSON-RPC servers with `Bielu.AspNetCore.OpenRpc`: describing a target class, StreamJsonRpc, `rpc.discover`, build-time generation, the `dotnet openrpc` CLI, and the Scalar OpenRPC plugin with its Try it console |
 | `overlay` | Writing, validating and applying Overlay documents with `Bielu.Overlay.NET`, the `dotnet overlay` CLI, and the pipeline packages that apply overlays to the AsyncAPI and Arazzo documents an app serves |
+| `api-discovery` | Publishing an app's API descriptions: the RFC 9727 API catalog, the read-only xRegistry of AsyncAPI messages and schemas, and the experimental MCP server for AI agents |
 
 ## Claude Code
 
@@ -35,7 +36,7 @@ Codex reads the marketplace from `.agents/plugins/marketplace.json` and the plug
 The [`skills`](https://www.npmjs.com/package/skills) CLI installs the skills on their own, for Cursor, GitHub Copilot, and other agents:
 
 ```bash
-npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi --skill arazzo --skill openrpc --skill overlay
+npx skills add bielu/Bielu.AspNetCore.ApiDescriptions --skill asyncapi --skill arazzo --skill openrpc --skill overlay --skill api-discovery
 ```
 
 Add `--agent <name>` to install for specific agents, or `--global` to make the skills available in every project.
