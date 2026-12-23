@@ -380,3 +380,54 @@ describe('resolveStepTarget with OpenAPI webhooks', () => {
     expect(target).not.toHaveProperty('webhook')
   })
 })
+
+describe('resolveStepTarget with operations beside a Path Item $ref', () => {
+  const api = {
+    openapi: '3.2.0',
+    'x-scalar-original-source-url': 'https://app.test/openapi/refs.json',
+    paths: { '/orders': { $ref: '#/components/pathItems/orders', post: { operationId: 'createOrder' } } },
+    webhooks: { orderShipped: { $ref: '#/components/pathItems/shipped', post: { operationId: 'shippedPost' } } },
+    components: {
+      pathItems: {
+        orders: { get: { operationId: 'listOrders' } },
+        shipped: { put: { operationId: 'shippedPut' } },
+      },
+    },
+  }
+  const refsArazzo: ArazzoDocument = {
+    arazzo: '1.0.1',
+    sourceDescriptions: [{ name: 'refs', url: '/openapi/refs.json', type: 'openapi' }],
+    workflows: [{ workflowId: 'refs' }],
+  }
+  const refsDocuments = { refs: api }
+
+  it.each([
+    ['createOrder', { path: '/orders', method: 'post' }],
+    ['listOrders', { path: '/orders', method: 'get' }],
+    ['shippedPost', { webhook: 'orderShipped', method: 'post' }],
+    ['shippedPut', { webhook: 'orderShipped', method: 'put' }],
+  ])('finds %s, declared beside the $ref or in its target', (operationId, expected) => {
+    // Arrange / Act
+    const target = resolveStepTarget(refsArazzo, { stepId: 's', operationId }, refsDocuments)
+
+    // Assert
+    expect(target).toMatchObject({ kind: 'operation', ...expected, operation: { operationId } })
+  })
+
+  it.each([
+    ['/paths/~1orders/post', 'createOrder'],
+    ['/paths/~1orders/get', 'listOrders'],
+    ['/webhooks/orderShipped/post', 'shippedPost'],
+    ['/webhooks/orderShipped/put', 'shippedPut'],
+  ])('resolves the operationPath %s', (pointer, operationId) => {
+    // Arrange / Act
+    const target = resolveStepTarget(
+      refsArazzo,
+      { stepId: 's', operationPath: `{$sourceDescriptions.refs.url}#${pointer}` },
+      refsDocuments,
+    )
+
+    // Assert
+    expect(target).toMatchObject({ kind: 'operation', operation: { operationId } })
+  })
+})

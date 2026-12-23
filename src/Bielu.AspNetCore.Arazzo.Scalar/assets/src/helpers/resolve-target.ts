@@ -96,7 +96,21 @@ export const parseJsonPointer = (pointer: string): string[] =>
  * through a referenced Path Item (`/paths/~1pets/get` where `/paths/~1pets` is a `$ref`).
  */
 const walk = (root: AnyRecord, segments: string[], depth = 0): unknown =>
-  segments.reduce<unknown>((node, segment) => deref(root, isRecord(node) ? node[segment] : undefined, depth), root)
+  segments.reduce<unknown>((node, segment) => withSiblings(root, isRecord(node) ? node[segment] : undefined, depth), root)
+
+/**
+ * Follows a `$ref` and keeps the fields declared beside it, which OpenAPI 3.1+ allows on a Path Item: a webhook
+ * with its own `post` next to a `$ref` to a Path Item with a `put` has both. Where both declare a field, the one
+ * beside the `$ref` wins, as the .NET resolver and Scalar's sidebar read it.
+ */
+const withSiblings = (root: AnyRecord, node: unknown, depth = 0): unknown => {
+  const target = deref(root, node, depth)
+  if (!isRecord(node) || typeof node.$ref !== 'string' || !isRecord(target)) {
+    return target
+  }
+  const { $ref: _ref, '$ref-value': _value, ...own } = node
+  return Object.keys(own).length === 0 ? target : { ...target, ...own }
+}
 
 /**
  * Follows a `$ref`. Scalar's workspace store exposes the resolved target as `$ref-value`; a plain
@@ -228,7 +242,7 @@ const findByOperationId = (
       // Operations under `paths`, then under `webhooks` (OpenAPI 3.1+), which are keyed by name rather than path.
       for (const section of ['paths', 'webhooks'] as const) {
         for (const [key, pathItemNode] of Object.entries<unknown>(loaded.document[section] ?? {})) {
-          const pathItem = deref(loaded.document, pathItemNode)
+          const pathItem = withSiblings(loaded.document, pathItemNode)
           if (!isRecord(pathItem)) {
             continue
           }
@@ -476,12 +490,16 @@ const parameterType = (schema: unknown): string => {
 }
 
 /**
- * The Parameter Objects an OpenAPI operation target accepts, references followed in `root`: the path
+ * The Parameter Objects an OpenAPI operation target accepts, references followed in `root`: the path (or webhook)
  * item's, overridden by the operation's own (matched on name and location, as OpenAPI and Swagger 2.0
  * specify), in declaration order.
  */
 export const operationParameters = (root: AnyRecord, target: OperationTarget): AnyRecord[] => {
-  const pathItem = target.path ? walk(root, ['paths', target.path]) : undefined
+  const pathItem = target.path
+    ? walk(root, ['paths', target.path])
+    : target.webhook !== undefined
+      ? walk(root, ['webhooks', target.webhook])
+      : undefined
   const declared = [
     ...(isRecord(pathItem) && Array.isArray(pathItem.parameters) ? pathItem.parameters : []),
     ...(Array.isArray(target.operation?.parameters) ? target.operation.parameters : []),
