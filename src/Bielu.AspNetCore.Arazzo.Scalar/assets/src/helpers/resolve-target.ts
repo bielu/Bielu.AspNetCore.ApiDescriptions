@@ -51,7 +51,25 @@ export type StepTarget = WorkflowTarget | OperationTarget | ChannelTarget
 /** The only Runtime Expression form `operationPath`/`channelPath` use: `{$sourceDescriptions.NAME.url}#/POINTER`. */
 export const SOURCE_DESCRIPTION_POINTER = /^\{\$sourceDescriptions\.([^.}]+)\.url\}#(\/.*)?$/
 
-const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'])
+/** The methods a Path Item has a field for. OpenAPI 3.2 added `query`; any other method is an `additionalOperations` entry. */
+const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace', 'query'])
+
+/**
+ * Whether two spellings name the same operation method. A method field matches whatever its case (Scalar lists
+ * `post`, a step may say `POST`); an `additionalOperations` method is case-sensitive, so `COPY` and `copy` on one
+ * path are two operations.
+ */
+export const sameMethod = (a: string, b: string): boolean =>
+  a === b || (HTTP_METHODS.has(a.toLowerCase()) && a.toLowerCase() === b.toLowerCase())
+
+/**
+ * A Path Item's operations as `[method, operation]` pairs: its method fields, then OpenAPI 3.2's
+ * `additionalOperations`, keyed by the method as written (`COPY`).
+ */
+const pathItemOperations = (pathItem: AnyRecord): [string, unknown][] => [
+  ...Object.entries<unknown>(pathItem).filter(([method]) => HTTP_METHODS.has(method)),
+  ...(isRecord(pathItem.additionalOperations) ? Object.entries<unknown>(pathItem.additionalOperations) : []),
+]
 
 const isRecord = (value: unknown): value is AnyRecord => !!value && typeof value === 'object'
 
@@ -209,8 +227,8 @@ const findByOperationId = (
         if (!isRecord(pathItem)) {
           continue
         }
-        for (const [method, operationNode] of Object.entries<unknown>(pathItem)) {
-          const operation = HTTP_METHODS.has(method) ? deref(loaded.document, operationNode) : undefined
+        for (const [method, operationNode] of pathItemOperations(pathItem)) {
+          const operation = deref(loaded.document, operationNode)
           if (isRecord(operation) && operation.operationId === id) {
             return {
               kind: 'operation',
@@ -264,15 +282,23 @@ const findByPointer = (
     return undefined
   }
 
-  // /paths/<path>/<method>
-  if (segments[0] === 'paths' && segments.length === 3) {
+  // /paths/<path>/<method>, or OpenAPI 3.2's /paths/<path>/additionalOperations/<METHOD>
+  const method =
+    segments[0] !== 'paths'
+      ? undefined
+      : segments.length === 3 && HTTP_METHODS.has(segments[2]!)
+        ? segments[2]
+        : segments.length === 4 && segments[2] === 'additionalOperations'
+          ? segments[3]
+          : undefined
+  if (method) {
     return {
       kind: 'operation',
       identifier: value,
       sourceName: loaded.sourceName,
       documentName: loaded.name,
       path: segments[1],
-      method: segments[2],
+      method,
       operation: node,
     }
   }
