@@ -7,6 +7,8 @@ on:
       - "docs/**"
       - "src/**"
       - ".github/workflows/deployDocs.yml"
+      - "scripts/build-llms-txt.mjs"
+      - "scripts/test/build-llms-txt.test.mjs"
   workflow_dispatch:
 
 permissions:
@@ -41,6 +43,16 @@ jobs:
         run: |
           dotnet restore src/Bielu.AspNetCore.AsyncApi.slnx
           docfx docs/docfx.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Write llms.txt
+        run: |
+          node --test scripts/test/build-llms-txt.test.mjs
+          node scripts/build-llms-txt.mjs docs docs/_site https://apidescriptions.bielu.pl
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
