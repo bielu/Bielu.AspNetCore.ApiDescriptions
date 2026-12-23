@@ -266,6 +266,54 @@ public class BuildTimeDocumentProviderTests
         sourceWriter.ToString().ShouldBe("Fake:v1");
     }
 
+#if NET11_0_OR_GREATER
+    [Fact]
+    public async Task GenerateAsync_OpenApiConfiguredAs32_WritesOpenApi32()
+    {
+        // Arrange - an app that serves OpenAPI 3.2 and builds its documents with `dotnet getdocument`, which then
+        // finds this provider: it has to leave the version AddOpenApi was configured with alone.
+        await using var app = await CreateOpenApi32AppAsync();
+
+        // Act
+        var document = JsonNode.Parse(await GenerateAsync(app, "v1"))!;
+
+        // Assert
+        document["openapi"]!.GetValue<string>().ShouldBe("3.2.0");
+    }
+
+    [Fact]
+    public async Task OpenApiDocumentProvider_RegisteredFirst_IsForwardedWithSpecVersion32()
+    {
+        // Arrange - `dotnet getdocument --openapi-version OpenApi3_2`, when it finds OpenAPI's IDocumentProvider first.
+        await using var app = await CreateOpenApi32AppAsync();
+        var serviceType = Type.GetType(OpenApiDocumentProviderInterface, throwOnError: true)!;
+        var service = app.Services.GetRequiredService(serviceType);
+        var generateWithVersion = serviceType.GetMethod(
+            "GenerateAsync", [typeof(string), typeof(TextWriter), typeof(OpenApiSpecVersion)])!;
+        using var writer = new StringWriter();
+
+        // Act
+        await (Task)generateWithVersion.Invoke(service, ["v1", writer, OpenApiSpecVersion.OpenApi3_2])!;
+
+        // Assert
+        JsonNode.Parse(writer.ToString())!["openapi"]!.GetValue<string>().ShouldBe("3.2.0");
+    }
+
+    private static async Task<WebApplication> CreateOpenApi32AppAsync()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddOpenApi(options => options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_2);
+        builder.Services.AddSingleton<IBuildTimeDocumentSource>(new FakeSource("Fake", "fake-", 0, new BuildTimeDocument("v1")));
+        builder.Services.AddBuildTimeDocumentProvider();
+
+        var app = builder.Build();
+        app.MapMethods("/orders", ["QUERY"], () => "ok");
+        await app.StartAsync();
+        return app;
+    }
+#endif
+
     [Fact]
     public void OpenApiDocumentProviderProxy_Create_ThrowsForNullArguments()
     {
