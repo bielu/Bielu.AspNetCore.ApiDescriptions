@@ -8,7 +8,7 @@ dotnet tool install -g Bielu.AspNetCore.AsyncApi.Cli   # or as a local tool in a
 
 | Command | Use |
 | --- | --- |
-| `getdocument --assembly MyApp --assembly-path bin/Debug/net10.0/MyApp.dll --output ./docs --project MyApp` | Write the documents of a built application without running it. `--document <name>` writes one, `--file-name` overrides its name. It runs on the runtime the application targets. |
+| `getdocument --assembly MyApp --assembly-path bin/Debug/net10.0/MyApp.dll --output ./docs --project MyApp` | Write the documents of a built application without running it. Only for applications that expose `CreateHostBuilder(string[])`, `CreateWebHostBuilder(string[])` or `BuildWebHost(string[])`; minimal `WebApplication` apps use `Microsoft.Extensions.ApiDescription.Server` instead. `--document <name>` writes one document, `--file-name` overrides its name. |
 | `validate --file "./docs/*.json" --strict` | Validate against the AsyncAPI specification. `--format json` for machine-readable output. |
 | `diff --base old.json --head new.json --fail-on-breaking` | Report breaking and non-breaking changes; exits with `1` on a breaking change. `--format markdown` for a pull request comment. |
 | `merge --source a.json --source https://example.com/b.json --output merged.json --title "Unified API"` | Merge documents; `--prefix` per source avoids key collisions. |

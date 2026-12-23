@@ -90,7 +90,7 @@ dotnet add package Microsoft.Extensions.ApiDescription.Server
 
 - `dotnet getdocument` writes the `v1` document to `<Project>.json` and the others to `<Project>_<name>.json`. When the application also has an OpenAPI `v1`, the AsyncAPI one is written as `<Project>_asyncapi-v1.json`; set `options.BuildTimeDocumentName` to choose the name.
 - With `Microsoft.AspNetCore.OpenApi`, call `AddOpenApi()` before `AddAsyncApi()`, in the same method. Otherwise the Microsoft tool can write only the OpenAPI document; `BASYNC010` warns about it.
-- `dotnet asyncapi getdocument` does the same without MSBuild; see [tooling](references/tooling.md).
+- `dotnet asyncapi getdocument` does the same without MSBuild, but only for applications with a `CreateHostBuilder`-style entry point, not minimal `WebApplication` apps; see [tooling](references/tooling.md).
 
 ## Verify
 
