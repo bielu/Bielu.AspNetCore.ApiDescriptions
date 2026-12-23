@@ -15,7 +15,15 @@ Three packages publish what an app's API descriptions contain, each for a differ
 
 Documentation: <https://apidescriptions.bielu.pl/articles/api-catalog/overview.html>, `xregistry.html`, `mcp.html`. Source and issues: <https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions>.
 
-All three expose what the documents expose. If a document is internal, protect these endpoints the same way (`RequireAuthorization(...)` on each convention builder), or publish them only from a public copy.
+All three expose what the documents contain, but they choose documents differently. That matters when an app registers both a public and an internal document, and an overlay only redacts the public one:
+
+| Package | Which documents |
+| --- | --- |
+| API catalog | The documents the app serves at mapped routes (`MapAsyncApi`, `MapOpenApi`, `MapArazzo`, ...) |
+| xRegistry | Every AsyncAPI document, unless narrowed: `options.IncludeDocuments("public")` |
+| MCP server | Every registered document (all OpenAPI documents and every AsyncAPI, Arazzo and OpenRPC document), whatever routes the app maps. It has no per-document filter. |
+
+So redacting the public document does not hide the internal one from the MCP server, or from an xRegistry without `IncludeDocuments`. When an app has an internal document, protect these endpoints (`RequireAuthorization(...)` on each convention builder). Alternatively, run the discovery endpoints from an app or environment that registers only the public documents.
 
 ## API catalog
 
