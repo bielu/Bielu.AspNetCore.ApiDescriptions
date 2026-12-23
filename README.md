@@ -286,7 +286,9 @@ dotnet run
 
 ## Documentation
 
-The full documentation lives at **[apidescriptions.bielu.pl](https://apidescriptions.bielu.pl/)**. Good places to start:
+The full documentation lives at **[apidescriptions.bielu.pl](https://apidescriptions.bielu.pl/)**. For coding agents and other tools that read Markdown, the site also serves [`llms.txt`](https://apidescriptions.bielu.pl/llms.txt), an index of the guides, and [`llms-full.txt`](https://apidescriptions.bielu.pl/llms-full.txt), all of them in one file; each guide's Markdown sits next to its page, at the same path ending in `.md`.
+
+Good places to start:
 
 | Topic | Articles |
 | --- | --- |
