@@ -1,6 +1,6 @@
 {
   "name": "api-descriptions",
-  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages: AsyncAPI generation for ASP.NET Core (with the Scalar consoles and mocking), Arazzo workflows, OpenRPC documents for JSON-RPC servers, Overlays, and API discovery (API catalog, xRegistry, MCP server).",
+  "description": "Agent skills for the Bielu.AspNetCore.ApiDescriptions packages: AsyncAPI generation for ASP.NET Core (with the Scalar consoles and mocking), Arazzo workflows, OpenRPC documents for JSON-RPC servers, Overlays, API discovery (API catalog, xRegistry, MCP server), and LikeC4 architecture models.",
   "author": {
     "name": "Arkadiusz Biel",
     "url": "https://github.com/bielu"
@@ -24,6 +24,8 @@
     "overlay",
     "api-catalog",
     "xregistry",
-    "mcp"
+    "mcp",
+    "likec4",
+    "architecture"
   ]
 }

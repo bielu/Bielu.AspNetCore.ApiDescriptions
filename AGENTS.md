@@ -74,7 +74,7 @@ The solution is `src/Bielu.AspNetCore.AsyncApi.slnx`. Source lives under `src/`,
 | `src/examples/ArazzoScalar` | Arazzo workflows rendered in the Scalar API Reference next to the OpenAPI and AsyncAPI documents their steps call (`Bielu.AspNetCore.Arazzo.Scalar`) |
 | `src/examples/AotStreetlights` | `PublishAot` example using the source-generated metadata provider; `scripts/verify-aot.sh` publishes it and compares its document against the reflection-based build |
 | `src/examples/BuildTimeDocuments` | One `dotnet getdocument` run writing the OpenAPI, AsyncAPI and Arazzo documents of one app; `scripts/verify-build-time-documents.sh` builds it and proves a stale Arazzo reference fails the build |
-| `plugins/api-descriptions` | Agent plugin for Claude Code and Codex: one skill per spec family under `skills/` (`asyncapi`, `arazzo`, `openrpc`, `overlay`, `api-discovery`), with `.claude-plugin/plugin.json` and the portable `plugin.json`. The marketplaces are `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` at the repository root. When a package's public behaviour changes, update the skill that describes it |
+| `plugins/api-descriptions` | Agent plugin for Claude Code and Codex: one skill per spec family under `skills/` (`asyncapi`, `arazzo`, `openrpc`, `overlay`, `api-discovery`, `likec4`), with `.claude-plugin/plugin.json` and the portable `plugin.json`. The marketplaces are `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` at the repository root. When a package's public behaviour changes, update the skill that describes it |
 
 ## Feature slices & layering
 
