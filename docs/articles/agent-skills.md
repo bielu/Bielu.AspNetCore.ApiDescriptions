@@ -53,6 +53,10 @@ npx skills add scalar/scalar --skill scalar-mock-server
 
 Where the skills meet, `asyncapi` says what differs for documents generated here. The main difference is direction. This library writes `action` from the application's point of view, while `@scalar/mock-server` treats `receive` as a message the client receives. A mock built from a generated document therefore sends messages in the opposite direction from the real application, and it does not stream channels that the application sends on.
 
+## Keeping the skills in sync with the code
+
+CI runs `scripts/check-skill-identifiers.mjs` on every pull request. It reads the code spans and code blocks in the skills and checks that every name that looks like this repository's API is still in a `PublicAPI.*.txt` file. Those names are the ones containing a family name such as `AsyncApi`, `Arazzo`, `OpenRpc` or `Overlay`, plus `Add…`/`Map…`/`With…` calls and attributes. It also checks that every analyzer rule id still exists. A rename in `src/` that a skill still uses fails the build. Names from other libraries, such as Scalar and ASP.NET Core, are listed in `scripts/skill-identifiers.allow.txt`.
+
 ## Evaluating the skills
 
 `plugins/api-descriptions/evals` holds cases for `claude plugin eval`. Each one is a task an agent tends to get wrong without the skills, graded on the answer:

@@ -68,9 +68,11 @@ jobs:
           CHANGESETS=$(git diff --diff-filter=A --name-only "$BASE...$HEAD" -- .changeset \
             | { grep -E '\.changeset/.+\.md$' || true; } \
             | { grep -vE '/(README|config)\.' || true; })
-          CODE=$(printf '%s\n' "$FILES" \
-            | { grep -vE '\.md$|^docs/|^LICENSE|^\.github/ISSUE_TEMPLATE/' || true; } \
-            | { grep -v '^$' || true; })
+          # The agent plugin's skills are Markdown, but they are checked against the code
+          # (skill-identifiers below), so a change to them is not documentation-only.
+          CODE=$( { printf '%s\n' "$FILES" | { grep -vE '\.md$|^docs/|^LICENSE|^\.github/ISSUE_TEMPLATE/' || true; }; \
+                    printf '%s\n' "$FILES" | { grep -E '^plugins/' || true; }; } \
+            | { grep -v '^$' || true; } | sort -u)
           if [ -z "$CODE" ] && [ -z "$CHANGESETS" ]; then
             echo "Documentation-only PR without a changeset; skipping CI."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -152,6 +154,22 @@ jobs:
       - run: npm run format:vue:check
       # Prettier may move a space between two elements onto its own line, where Vue drops it.
       - run: npm run check:vue-whitespace -- "${{ github.event.pull_request.base.sha }}"
+
+  # Pull request: the agent plugin's skills name exact API. A rename in src/ or a typo in a skill
+  # would send agents to code that does not compile, so every name they use must still exist.
+  skill-identifiers:
+    needs: pr-changes
+    if: github.event_name == 'pull_request' && needs.pr-changes.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: node --test scripts/test/check-skill-identifiers.test.mjs
+      - run: node scripts/check-skill-identifiers.mjs .
 
   changeset-check:
     needs: pr-changes
