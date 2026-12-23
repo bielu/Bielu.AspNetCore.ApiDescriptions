@@ -12,7 +12,7 @@ dotnet tool install -g Bielu.AspNetCore.AsyncApi.Cli   # or as a local tool in a
 | `validate --file "./docs/*.json" --strict` | Validate against the AsyncAPI specification. `--format json` for machine-readable output. |
 | `diff --base old.json --head new.json --fail-on-breaking` | Report breaking and non-breaking changes; exits with `1` on a breaking change. `--format markdown` for a pull request comment. |
 | `merge --source a.json --source https://example.com/b.json --output merged.json --title "Unified API"` | Merge documents; `--prefix` per source avoids key collisions. |
-| `likec4 --source orders=obj/orders.json --output architecture/asyncapi.c4` | Generate a LikeC4 architecture model from several services' documents. |
+| `likec4 --source orders=obj/orders.json --output architecture/asyncapi.c4` | Generate a LikeC4 architecture model from several services' documents; `likec4 check` checks a hand-written one. See the `likec4` skill. |
 
 In CI, a common sequence is: build, `getdocument`, `validate --strict`, then `diff --fail-on-breaking` against the main branch's document.
 
