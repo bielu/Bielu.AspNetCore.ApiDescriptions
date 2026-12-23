@@ -24,31 +24,33 @@ dotnet asyncapi merge \
 
 ## ASP.NET Core Gateway Integration
 
-In a Gateway project, you can use the merger to dynamically combine documents from downstream services.
+In a gateway project, `AddAsyncApiMerge` fetches the downstream services' documents over HTTP and `MapMergedAsyncApi` serves the merged result:
 
 ```csharp
-builder.Services.AddAsyncApi("gateway", options =>
+using Bielu.AspNetCore.AsyncApi.Merger.Extensions;
+
+builder.Services.AddAsyncApiMerge(options =>
 {
-    // The Gateway document is populated via a merger
+    options.AddSource("https://orders.internal/asyncapi/v1.json", keyPrefix: "orders");
+    options.AddSource("https://inventory.internal/asyncapi/v1.json", keyPrefix: "inventory");
+
+    options.Info = new AsyncApiInfo { Title = "Mini Shop", Version = "1.0.0" };
 });
 
-// Example of a custom document transformer that merges downstream docs
-public class DownstreamMergerTransformer : IAsyncApiDocumentTransformer
-{
-    private readonly IAsyncApiDocumentMerger _merger;
-    
-    public DownstreamMergerTransformer(IAsyncApiDocumentMerger merger)
-    {
-        _merger = merger;
-    }
-
-    public async Task TransformAsync(AsyncApiDocument document, AsyncApiDocumentTransformerContext context, CancellationToken cancellationToken)
-    {
-        var downstreamDocs = await FetchDownstreamDocs();
-        await _merger.MergeAsync(document, downstreamDocs);
-    }
-}
+var app = builder.Build();
+app.MapMergedAsyncApi(); // GET /asyncapi/merged.json; pass a pattern to serve it elsewhere
 ```
+
+| Option | Effect |
+| --- | --- |
+| `AddSource(uri, keyPrefix)` | A document to merge. The prefix keeps channels, operations and components with the same key in two services apart. |
+| `Info` | The merged document's `info`. Without it, the first source's `info` is used. |
+| `AsyncApiSpecVersion` | The specification version of the merged document. |
+| `DefaultContentType` | The merged document's `defaultContentType`. |
+| `CacheDuration` | How long the merged document is cached (default 5 minutes). |
+| `HttpTimeout` | The timeout for fetching each source (default 30 seconds). |
+
+To merge documents you already hold, without fetching them, call `AsyncApiDocumentMerger.MergeDocuments(...)` with each document and its key prefix.
 
 ## .NET Aspire Example
 

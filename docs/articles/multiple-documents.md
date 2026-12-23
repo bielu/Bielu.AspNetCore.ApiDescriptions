@@ -24,7 +24,7 @@ builder.Services.AddAsyncApi("internal", options =>
 
 ## 2. Associate Classes with Documents
 
-Use the `[AsyncApi]` attribute on your classes to specify which document they belong to. If no name is specified, the class is included in the default document (usually "v1").
+Use the `[AsyncApi]` attribute on your classes to specify which document they belong to. If no name is specified, the class is included in every document.
 
 ```csharp
 [AsyncApi("public")]
