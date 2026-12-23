@@ -28,4 +28,7 @@ app.MapScalarApiReference(options =>
 
 app.MapHub<ChatHub>("/chat");
 
+// Serve the SignalR console's script, which WithSignalRClient() adds to the Scalar page
+app.MapScalarSignalRAssets();
+
 app.Run();
