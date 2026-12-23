@@ -13,9 +13,13 @@ EndpointDescription
 ExcludeFromDescription
 ApiDescription          # Microsoft.Extensions.ApiDescription.Server, the build-time generation package
 
+# ASP.NET Core SignalR (Microsoft.AspNetCore.SignalR.Protocols.MessagePack)
+AddMessagePackProtocol
+
 # Asp.Versioning
 AddApiVersioning
 AddApiExplorer
+ApiVersionNeutral
 
 # Grpc.AspNetCore.Web
 UseGrpcWeb
