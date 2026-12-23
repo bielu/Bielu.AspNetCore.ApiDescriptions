@@ -277,3 +277,65 @@ describe('resolveStepTarget', () => {
     expect(resolveStepTarget(arazzo, { stepId: 's' }, documents)).toBeUndefined()
   })
 })
+
+describe('resolveStepTarget with OpenAPI 3.2 operations', () => {
+  const ordersApi = {
+    openapi: '3.2.0',
+    info: { title: 'Orders' },
+    'x-scalar-original-source-url': 'https://app.test/openapi/orders.json',
+    paths: {
+      '/orders': {
+        query: { operationId: 'searchOrders', summary: 'Search orders' },
+        additionalOperations: { COPY: { operationId: 'copyOrder', summary: 'Copy an order' } },
+        servers: [{ url: 'https://orders.test' }],
+      },
+    },
+  }
+  const ordersArazzo: ArazzoDocument = {
+    arazzo: '1.0.1',
+    sourceDescriptions: [{ name: 'ordersApi', url: '/openapi/orders.json', type: 'openapi' }],
+    workflows: [{ workflowId: 'orders' }],
+  }
+  const ordersDocuments = { orders: ordersApi }
+
+  it.each([
+    ['searchOrders', 'query', 'Search orders'],
+    ['copyOrder', 'COPY', 'Copy an order'],
+  ])('resolves the operationId %s of a query or additionalOperations entry', (operationId, method, summary) => {
+    // Arrange / Act
+    const target = resolveStepTarget(ordersArazzo, { stepId: 's', operationId }, ordersDocuments)
+
+    // Assert
+    expect(target).toMatchObject({ kind: 'operation', method, path: '/orders', operation: { summary } })
+  })
+
+  it.each([
+    ['/paths/~1orders/query', 'query', 'Search orders'],
+    ['/paths/~1orders/additionalOperations/COPY', 'COPY', 'Copy an order'],
+  ])('resolves the operationPath %s', (pointer, method, summary) => {
+    // Arrange / Act
+    const target = resolveStepTarget(
+      ordersArazzo,
+      { stepId: 's', operationPath: `{$sourceDescriptions.ordersApi.url}#${pointer}` },
+      ordersDocuments,
+    )
+
+    // Assert
+    expect(target).toMatchObject({ kind: 'operation', method, path: '/orders', operation: { summary } })
+  })
+
+  it.each(['/paths/~1orders/servers', '/paths/~1orders/additionalOperations'])(
+    'does not take %s, which is no operation, for one',
+    (pointer) => {
+      // Arrange / Act
+      const target = resolveStepTarget(
+        ordersArazzo,
+        { stepId: 's', operationPath: `{$sourceDescriptions.ordersApi.url}#${pointer}` },
+        ordersDocuments,
+      )
+
+      // Assert
+      expect(target?.kind === 'operation' && target.operation !== undefined && target.method !== undefined).toBe(false)
+    },
+  )
+})
