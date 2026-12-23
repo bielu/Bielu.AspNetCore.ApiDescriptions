@@ -102,6 +102,40 @@ describe('targetNavigationId', () => {
     ).toBe('events/channel/ordershipped')
   })
 
+  it('links case-distinct additionalOperations methods to their own entries, and method fields whatever the case', () => {
+    // Arrange - OpenAPI 3.2 method names in additionalOperations are case-sensitive: COPY and copy are two operations.
+    const withCustomMethods = {
+      orders: {
+        ...ordersApi,
+        openapi: '3.2.0',
+        paths: {
+          '/orders': {
+            post: { operationId: 'createOrder' },
+            additionalOperations: { COPY: { operationId: 'copyUpper' }, copy: { operationId: 'copyLower' } },
+          },
+        },
+        'x-scalar-navigation': {
+          id: 'orders',
+          type: 'document',
+          children: [
+            { id: 'orders/POST/orders', type: 'operation', method: 'post', path: '/orders' },
+            { id: 'orders/COPY/orders', type: 'operation', method: 'COPY', path: '/orders' },
+            { id: 'orders/copy/orders', type: 'operation', method: 'copy', path: '/orders' },
+          ],
+        },
+      },
+    }
+    const linkOf = (step: Omit<ArazzoStep, 'stepId'>) => targetNavigationId(targetOf(step, withCustomMethods), withCustomMethods)
+
+    // Act / Assert
+    expect(linkOf({ operationId: 'copyUpper' })).toBe('orders/COPY/orders')
+    expect(linkOf({ operationId: 'copyLower' })).toBe('orders/copy/orders')
+    expect(linkOf({ operationPath: '{$sourceDescriptions.orders.url}#/paths/~1orders/additionalOperations/copy' })).toBe(
+      'orders/copy/orders',
+    )
+    expect(linkOf({ operationPath: '{$sourceDescriptions.orders.url}#/paths/~1orders/post' })).toBe('orders/POST/orders')
+  })
+
   it('returns undefined for unresolved and workflow targets, or a document without a sidebar tree', () => {
     // Arrange
     const withoutNavigation = { orders: { ...ordersApi, 'x-scalar-navigation': undefined } }

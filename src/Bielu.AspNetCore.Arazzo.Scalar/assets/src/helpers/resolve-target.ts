@@ -55,6 +55,14 @@ export const SOURCE_DESCRIPTION_POINTER = /^\{\$sourceDescriptions\.([^.}]+)\.ur
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace', 'query'])
 
 /**
+ * Whether two spellings name the same operation method. A method field matches whatever its case (Scalar lists
+ * `post`, a step may say `POST`); an `additionalOperations` method is case-sensitive, so `COPY` and `copy` on one
+ * path are two operations.
+ */
+export const sameMethod = (a: string, b: string): boolean =>
+  a === b || (HTTP_METHODS.has(a.toLowerCase()) && a.toLowerCase() === b.toLowerCase())
+
+/**
  * A Path Item's operations as `[method, operation]` pairs: its method fields, then OpenAPI 3.2's
  * `additionalOperations`, keyed by the method as written (`COPY`).
  */

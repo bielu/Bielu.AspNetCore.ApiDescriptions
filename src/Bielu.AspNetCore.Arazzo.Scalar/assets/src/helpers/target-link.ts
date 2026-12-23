@@ -1,4 +1,4 @@
-import type { StepTarget } from './resolve-target'
+import { sameMethod, type StepTarget } from './resolve-target'
 
 /** The part of a Scalar sidebar entry (`TraversedEntry` in `@scalar/workspace-store`) a step target is matched on. */
 type NavigationEntry = {
@@ -53,15 +53,17 @@ export const targetNavigationId = (
     const workflowId = target.workflow?.workflowId
     entry = workflowId ? findEntry(root, (candidate) => typeof candidate.id === 'string' && candidate.id.endsWith(`/workflow/${workflowId}`)) : undefined
   } else if (target.kind === 'operation') {
-    const method = target.method?.toLowerCase()
-    entry = findEntry(
-      root,
-      (candidate) =>
-        candidate.type === 'operation' &&
-        typeof candidate.method === 'string' &&
-        candidate.method.toLowerCase() === method &&
-        candidate.path === target.path,
-    )
+    const method = target.method
+    entry = method
+      ? findEntry(
+          root,
+          (candidate) =>
+            candidate.type === 'operation' &&
+            typeof candidate.method === 'string' &&
+            sameMethod(candidate.method, method) &&
+            candidate.path === target.path,
+        )
+      : undefined
   } else {
     // An operation target opens the operation itself; a channel target, the channel.
     entry = target.operationName
