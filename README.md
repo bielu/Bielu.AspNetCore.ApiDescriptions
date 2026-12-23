@@ -284,6 +284,25 @@ dotnet run
 # Scalar UI:     http://localhost:5000/scalar
 ```
 
+## Skills for coding agents
+
+The `api-descriptions` plugin teaches coding agents to use these packages. It works in Claude Code and Codex, and installs every skill at once:
+
+Claude Code:
+
+```text
+/plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
+/plugin install api-descriptions@bielu
+```
+
+Codex (then install `api-descriptions` from the plugin directory):
+
+```bash
+codex plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
+```
+
+See [Agent skills](https://apidescriptions.bielu.pl/articles/agent-skills.html) for other agents and what each skill covers.
+
 ## Documentation
 
 The full documentation lives at **[apidescriptions.bielu.pl](https://apidescriptions.bielu.pl/)**. Good places to start:

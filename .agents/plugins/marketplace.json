@@ -1,0 +1,20 @@
+{
+  "name": "bielu",
+  "interface": {
+    "displayName": "Bielu API Descriptions"
+  },
+  "plugins": [
+    {
+      "name": "api-descriptions",
+      "source": {
+        "source": "local",
+        "path": "./plugins/api-descriptions"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
