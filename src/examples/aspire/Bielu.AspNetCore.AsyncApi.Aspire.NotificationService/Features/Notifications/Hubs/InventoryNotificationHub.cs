@@ -18,9 +18,9 @@ public class InventoryNotificationHub(ILogger<InventoryNotificationHub> logger) 
     /// <summary>
     /// Sends an inventory alert notification to all connected clients.
     /// </summary>
-    [ReceiveOperation(typeof(InventoryAlertNotification), "InventoryAlertNotification",
+    [SendOperation(typeof(InventoryAlertNotification), "InventoryAlertNotification",
         BindingsRef = "wsNotificationChannel",
-        Summary = "Receive real-time inventory level alerts via WebSocket")]
+        Summary = "Broadcasts real-time inventory level alerts to connected clients")]
     public async Task SendInventoryAlert(InventoryAlertNotification notification)
     {
         logger.LogInformation("Broadcasting inventory alert for product {ProductId}: {Severity}",
@@ -32,9 +32,9 @@ public class InventoryNotificationHub(ILogger<InventoryNotificationHub> logger) 
     /// <summary>
     /// Subscribe to notifications for a specific product.
     /// </summary>
-    [SendOperation(typeof(string), "SubscribeToProduct",
+    [ReceiveOperation(typeof(string), "SubscribeToProduct",
         BindingsRef = "wsNotificationChannel",
-        Summary = "Subscribe to inventory alerts for a specific product by ID")]
+        Summary = "A client subscribes to inventory alerts for a product by ID")]
     public async Task SubscribeToProduct(string productId)
     {
         await Groups.AddToGroupAsync(Context.ConnectionId, $"product-{productId}");

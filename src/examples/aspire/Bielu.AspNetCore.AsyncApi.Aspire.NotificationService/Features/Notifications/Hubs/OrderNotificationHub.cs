@@ -18,9 +18,9 @@ public class OrderNotificationHub(ILogger<OrderNotificationHub> logger) : Hub
     /// <summary>
     /// Sends an order status notification to all connected clients.
     /// </summary>
-    [ReceiveOperation(typeof(OrderStatusNotification), "OrderStatusNotification",
+    [SendOperation(typeof(OrderStatusNotification), "OrderStatusNotification",
         BindingsRef = "wsNotificationChannel",
-        Summary = "Receive real-time order status updates via WebSocket")]
+        Summary = "Broadcasts real-time order status updates to connected clients")]
     public async Task SendOrderStatusUpdate(OrderStatusNotification notification)
     {
         logger.LogInformation("Broadcasting order status notification for order {OrderId}: {Status}",
@@ -32,9 +32,9 @@ public class OrderNotificationHub(ILogger<OrderNotificationHub> logger) : Hub
     /// <summary>
     /// Subscribe to notifications for a specific order.
     /// </summary>
-    [SendOperation(typeof(string), "SubscribeToOrder",
+    [ReceiveOperation(typeof(string), "SubscribeToOrder",
         BindingsRef = "wsNotificationChannel",
-        Summary = "Subscribe to updates for a specific order by ID")]
+        Summary = "A client subscribes to updates for an order by ID")]
     public async Task SubscribeToOrder(string orderId)
     {
         await Groups.AddToGroupAsync(Context.ConnectionId, $"order-{orderId}");
