@@ -1,10 +1,9 @@
 ﻿namespace Bielu.AspNetCore.Arazzo.SourceResolvers;
 
 /// <summary>
-/// Strictly unescapes a single RFC 6901 JSON Pointer reference-token. Shared by <see cref="AsyncApiSourceResolver"/>
-/// and <see cref="OpenApiSourceResolver"/>, whose pointer shapes (<c>/channels/{name}</c>,
-/// <c>/operations/{id}</c>, <c>/paths/{path}/{method}</c>) are each a fixed prefix followed by exactly one
-/// escaped segment — never a raw, unescaped <c>/</c>, which per the spec always means "one level deeper" and
+/// Strictly unescapes a single RFC 6901 JSON Pointer reference-token for <see cref="AsyncApiSourceResolver"/>,
+/// whose pointer shapes (<c>/channels/{name}</c>, <c>/operations/{id}</c>) are each a fixed prefix followed by
+/// exactly one escaped segment — never a raw, unescaped <c>/</c>, which per the spec always means "one level deeper" and
 /// so can't validly appear inside a single segment.
 /// </summary>
 internal static class JsonPointerSegment

@@ -2,6 +2,7 @@
 using Bielu.AspNetCore.Arazzo.Validation;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Bielu.AspNetCore.Arazzo.SourceResolvers;
 
@@ -18,6 +19,19 @@ internal sealed class OpenApiSourceDocumentProvider(IServiceProvider serviceProv
         var provider = OpenApiDocumentRegistrations.IsRegistered(serviceProvider, documentName)
             ? serviceProvider.GetKeyedService<IOpenApiDocumentProvider>(documentName)
             : null;
-        return provider is null ? null : await provider.GetOpenApiDocumentAsync(cancellationToken).ConfigureAwait(false);
+        if (provider is null)
+        {
+            return null;
+        }
+
+        var document = await provider.GetOpenApiDocumentAsync(cancellationToken).ConfigureAwait(false);
+
+        // Resolved at the version MapOpenApi serves it at, so a step passes only if it resolves in what is served.
+        if (serviceProvider.GetService<IOptionsMonitor<OpenApiOptions>>() is { } options)
+        {
+            OpenApiSourceResolver.RecordServedVersion(document, options.Get(documentName).OpenApiVersion);
+        }
+
+        return document;
     }
 }

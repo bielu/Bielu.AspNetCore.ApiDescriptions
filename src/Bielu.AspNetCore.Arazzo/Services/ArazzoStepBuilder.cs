@@ -64,6 +64,12 @@ public sealed class ArazzoStepBuilder
     /// description named <paramref name="sourceName"/>. Mutually exclusive with <see cref="Operation"/>,
     /// <see cref="Channel(string, string, ArazzoStepAction)"/>, and <see cref="Workflow(string)"/>.
     /// </summary>
+    /// <remarks>
+    /// A method OpenAPI has a field for, <c>QUERY</c> (OpenAPI 3.2) included, points at that field:
+    /// <c>#/paths/~1orders/query</c>. Any other method points at OpenAPI 3.2's <c>additionalOperations</c>,
+    /// keyed by <paramref name="httpMethod"/> as written, since HTTP methods are case-sensitive:
+    /// <c>#/paths/~1orders/additionalOperations/COPY</c>. OpenAPI 3.1 and earlier have no place for such a method.
+    /// </remarks>
     public ArazzoStepBuilder OperationPath(string sourceName, string path, string httpMethod)
     {
         ArazzoIdentifier.Validate(sourceName, nameof(sourceName));
@@ -71,7 +77,7 @@ public sealed class ArazzoStepBuilder
         ArgumentException.ThrowIfNullOrEmpty(httpMethod);
         EnsureNoTargetSet(nameof(OperationPath));
         OperationPathValue =
-            $"{{$sourceDescriptions.{sourceName}.url}}#/paths/{EscapePointerSegment(path)}/{httpMethod.ToLowerInvariant()}";
+            $"{{$sourceDescriptions.{sourceName}.url}}#/paths/{EscapePointerSegment(path)}/{OperationField(httpMethod)}";
         return this;
     }
 
@@ -474,6 +480,18 @@ public sealed class ArazzoStepBuilder
         TimeoutValue = milliseconds;
         return this;
     }
+
+    // The methods a Path Item has a field for. QUERY joined them in OpenAPI 3.2; any other method is an
+    // additionalOperations entry.
+    private static readonly HashSet<string> OperationFieldMethods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
+    };
+
+    private static string OperationField(string httpMethod) =>
+        OperationFieldMethods.Contains(httpMethod)
+            ? httpMethod.ToLowerInvariant()
+            : $"additionalOperations/{EscapePointerSegment(httpMethod)}";
 
     private static string EscapePointerSegment(string segment) => segment.Replace("~", "~0").Replace("/", "~1");
 

@@ -72,6 +72,25 @@ public class ArazzoStepBuilderTests
         step.OperationPath.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("post", "post")]
+    [InlineData("POST", "post")]
+    [InlineData("QUERY", "query")]
+    [InlineData("Query", "query")]
+    [InlineData("COPY", "additionalOperations/COPY")]
+    [InlineData("copy", "additionalOperations/copy")]
+    public void OperationPath_PointsAtTheFieldOrAdditionalOperationsEntryOfTheMethod(string httpMethod, string expectedTail)
+    {
+        // Arrange
+        var options = BuildOptionsWithStep(s => s.OperationPath("api", "/orders", httpMethod));
+
+        // Act
+        var operationPath = options.Workflows[0].Steps[0].OperationPath;
+
+        // Assert
+        operationPath.ShouldBe($"{{$sourceDescriptions.api.url}}#/paths/~1orders/{expectedTail}");
+    }
+
     [Fact]
     public void Workflow_ThenOperation_ThrowsAndKeepsOriginalTarget()
     {

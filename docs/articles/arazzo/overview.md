@@ -177,6 +177,14 @@ only the id resolves. Validation reads the document as the generator writes it, 
 (`AddSerializedDocumentTransformer`) or overlay (`AddOverlay`) rewrites the output: a channel key renamed there isn't
 seen, so point `channelPath` at the key the generator writes, or keep that key when rewriting.
 
+An OpenAPI source is checked the same way, as the JSON `MapOpenApi()` serves at the document's `OpenApiVersion`
+(3.2 by default on .NET 11, 3.1 on .NET 10), with the rules `dotnet arazzo validate --source` uses. Operations
+under `webhooks` and in callbacks count for `operationId`. In OpenAPI 3.2 a `QUERY` endpoint is
+`#/paths/~1orders/query`, and any other method a Path Item has no field for is an `additionalOperations` entry
+keyed by the method as mapped: `OperationPath("orders", "/orders", "COPY")` writes
+`#/paths/~1orders/additionalOperations/COPY`. OpenAPI 3.1 and earlier have no place for either, so a step
+targeting one fails startup when the document is served at 3.1.
+
 Only steps whose source is self-wired (`AddOpenApiSource`/`AddAsyncApiSource`/`AddSelfWiredSource`) are
 checked. A source added by URL alone with `AddSourceDescription`, such as another service's OpenAPI document,
 isn't fetched at startup, so steps that target it are not checked; a step naming a source the document doesn't
