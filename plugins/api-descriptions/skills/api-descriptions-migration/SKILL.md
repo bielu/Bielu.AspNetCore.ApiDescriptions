@@ -31,12 +31,13 @@ Never find-and-replace `Publish` with `Send`: that reverses every operation and 
 
 ## Changes within 3.x
 
-These 3.x releases change behaviour an app may depend on. Each one applies when upgrading from an earlier 3.x version, and also when arriving from 2.x or Saunter.
+No public API was removed within 3.x, but these releases change behaviour an app may depend on. Each change applies when upgrading from an earlier 3.x version, and also when arriving from 2.x or Saunter. The table lists the notable ones; the CHANGELOG is the full record.
 
 | Release | Change | What to do |
 | --- | --- | --- |
 | 3.6.0 | Arazzo startup validation resolves a `channelPath` into an **AsyncAPI 2.x** source only by a key the served document has: the channel's **address**. The sanitized key that BARAZZO009 recommended before (`ordersidshipped` for `[Channel("orders/{id}/shipped")]`) now fails startup. AsyncAPI 3 sources still resolve by channel id. | Change such steps to the address: `step.Channel("events", "orders/{id}/shipped", ...)`. Then start the app, or run `dotnet arazzo validate`. |
-| 3.6.1 | Wolverine operation ids no longer change when a document's tag filters leave an operation out. The ids are now the ones the unfiltered document has. A message's routes are sorted by endpoint URI. | In a filtered document, re-check any Arazzo `operationId` or client that names a Wolverine operation. |
+| 3.6.0 | The Wolverine integration reads `[AsyncApiTags]` on message classes, and a document's `AddIncludedTag`/`AddExcludedTag` now decide which Wolverine messages it documents. Before, they applied only to `[AsyncApi]` members. | In a document with tag filters, check that the Wolverine channels you expect are still there. Tag the message classes, or remove the filter. |
+| 3.6.1 | Wolverine operation ids no longer change when a document's tag filters leave an operation out: they are the ids the unfiltered document has. A message's routes are now sorted by endpoint URI, and that order decides which route gets the short id. So a message with several routes can get different ids even without a filter. | Re-check any Arazzo `operationId`, client or snapshot that names a Wolverine operation of a message with more than one route, or in a filtered document. |
 | 3.6.2 | In an **AsyncAPI 2.x** document, a channel with several operations of one action is written as one `subscribe` (or `publish`) operation, with every message under `message.oneOf`. Before, only the first operation and its message were written. | Expect these channels to change in the diff, and update snapshots or code generated from 2.x documents. |
 
 ## Before changing anything
