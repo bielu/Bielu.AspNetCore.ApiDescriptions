@@ -291,7 +291,8 @@ The `api-descriptions` plugin teaches coding agents to use these packages. It wo
 Claude Code:
 
 ```text
-/plugin install api-descriptions --marketplace bielu/Bielu.AspNetCore.ApiDescriptions
+/plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
+/plugin install api-descriptions@bielu
 ```
 
 Codex (then install `api-descriptions` from the plugin directory):

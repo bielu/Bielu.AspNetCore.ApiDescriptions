@@ -8,16 +8,14 @@ The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descr
 
 ## Claude Code
 
-```text
-/plugin install api-descriptions --marketplace bielu/Bielu.AspNetCore.ApiDescriptions
-```
-
-Or add the marketplace first, then install from it:
+Add the marketplace, then install the plugin from it:
 
 ```text
 /plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
 /plugin install api-descriptions@bielu
 ```
+
+`bielu` is the marketplace's name, from `.claude-plugin/marketplace.json`.
 
 ## Codex
 
