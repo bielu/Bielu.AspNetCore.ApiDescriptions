@@ -1,6 +1,6 @@
 # Payload formats and message envelopes
 
-Payloads are described with JSON Schema by default, generated from the message types. The packages below change the payload `schemaFormat` or add an envelope. Add one only when a consumer expects that format, such as a schema registry or an event gateway. Tools that only read JSON Schema, such as most mock servers and code generators, may not understand the others.
+Payloads are described with JSON Schema by default, generated from the message types. The packages below change the payload `schemaFormat` or add an envelope. Each one adds a document transformer, and document transformers run in the order they are added: register them after anything else that adds messages, such as `AddWolverine()`, or those messages keep plain JSON Schema. Add one only when a consumer expects that format, such as a schema registry or an event gateway. Tools that only read JSON Schema, such as most mock servers and code generators, may not understand the others.
 
 ## Avro
 
@@ -32,7 +32,7 @@ builder.Services.AddAsyncApi(options => options
     .AddProtobufPayloads());
 ```
 
-The payload becomes the message's `.proto` source, rendered from its descriptor (`schemaFormat: application/vnd.google.protobuf;version=3`, or `version=2`), so field numbers are kept. Payloads of other types keep their JSON Schema.
+The payload becomes the message's `.proto` source, rendered from its descriptor (`schemaFormat: application/vnd.google.protobuf;version=3`, or `version=2`), so field numbers are kept. Payloads of other types keep their JSON Schema, and so do two kinds of Protocol Buffers message that one `.proto` string cannot describe faithfully: a message from an editions file, and a message that uses a type from a file of another syntax (a proto3 message with a proto2 field type).
 
 ## OpenAPI Schema Objects
 
@@ -67,7 +67,7 @@ builder.Services.AddAsyncApi(options => options
 ```
 
 - Binary mode (the default) adds the context attributes (`id`, `source`, `specversion`, `type`, and the optional ones) to each message's headers, named for the server's protocol binding: `ce-id` for HTTP and WebSocket, `ce_id` for Kafka, `cloudEvents:id` for AMQP, and `id` (a user property) for MQTT 5.
-- Structured mode (`cloudEvents.UseMode(CloudEventsMode.Structured)`) wraps the payload in the `application/cloudevents+json` envelope.
+- Structured mode (`cloudEvents.UseMode(CloudEventsMode.Structured)`) wraps the payload in the `application/cloudevents+json` envelope. A payload in another schema format, such as Avro or Protobuf, cannot be the `data` of a JSON Schema envelope, so that message is left unchanged.
 - `AddCloudEvents()` adds a document transformer, and document transformers run in the order they are added: add it after anything else that adds messages.
 
 ## Union and polymorphic types

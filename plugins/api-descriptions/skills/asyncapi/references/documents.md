@@ -18,7 +18,7 @@ A class without a document name in `[AsyncApi]` goes into every document.
 
 ## Filtering
 
-A channel is in a document only when every filter keeps it:
+A declared member (an `[AsyncApi]` class or `[Channel]` method) is in a document only when every filter keeps it:
 
 | Option | Keeps |
 | --- | --- |
@@ -33,6 +33,8 @@ builder.Services.AddAsyncApi("public", options => options
     .AddExcludedTag("internal")
     .AddMemberFilter((type, member) => type.Type.Namespace?.EndsWith(".Internal") != true));
 ```
+
+Channels that document transformers add, such as Wolverine's, are not members. `AddIncludedChannel` and `AddMemberFilter` do not apply to them. Wolverine applies the tag filters to its message classes, and `AddIncludedProtocol` runs after the transformers, so those two do. To narrow Wolverine's channels, use its `IncludeAssembly`/`IncludeSchemes` options or `[AsyncApiTags]` on the message class. To remove one named channel, use an overlay or a document transformer.
 
 ## Transformers
 
@@ -68,7 +70,7 @@ builder.Services.AddAsyncApiForApiVersions();
 app.MapAsyncApi(); // /asyncapi/v1.json, /asyncapi/v2.json, ...
 ```
 
-Each document holds only the declarations of its version.
+Each document holds only the declarations of its version. Version-neutral (`[ApiVersionNeutral]`) and unversioned declarations are in every version's document. Channels that document transformers add, Wolverine's included, are not filtered by version.
 
 ## Wolverine
 
@@ -84,7 +86,7 @@ builder.Services.AddAsyncApi("realtime", options =>
 });
 ```
 
-Keep attributes for messages Wolverine does not route.
+Keep attributes for messages Wolverine does not route. Wolverine's channels are added after generation, so only tag and protocol filters apply to them (see Filtering above).
 
 ## Overlays
 
@@ -117,4 +119,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 internal partial class AppJsonContext : JsonSerializerContext { }
 ```
 
-Every message type must be in a `JsonSerializerContext`. Compare the AOT build's document with the normal build's to catch missing metadata.
+Every message type must be in a `JsonSerializerContext`.
+
+The generator sees only the compilation it runs in, unlike the reflection scan:
+
+- `[AsyncApi]` classes in a referenced library are not in the application's generated metadata. A library that references only the Attributes package generates nothing.
+- A library that references the core package generates its own `AddAsyncApiGeneratedMetadata`. The application's call replaces it rather than adding to it, so the library's channels drop out when the application declares any of its own.
+
+For AOT, keep the declarations in the project that calls `AddAsyncApiGeneratedMetadata()`. Then compare the AOT build's document with the reflection-based build's before relying on it.

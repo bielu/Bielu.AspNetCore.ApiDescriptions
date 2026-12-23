@@ -56,7 +56,7 @@ Declare channels and operations with attributes:
 [AsyncApi]
 public class OrderEvents
 {
-    [Channel("orders/created")]
+    [Channel("orders.created")] // a Kafka topic: letters, digits, '.', '_' and '-' only
     [SendOperation(typeof(OrderCreated), "OrderCreated", Summary = "Emitted when an order is placed.")]
     public Task Publish(OrderCreated message) => Task.CompletedTask; // your publishing code
 }
@@ -68,7 +68,7 @@ Rules:
 - **Document names make routes.** `AddAsyncApi("events", ...)` serves `/asyncapi/events.json`; without a name the document is `v1`. `[AsyncApi("events")]` assigns a class to that document. Use the same name in every URL you configure.
 - **Version.** Output declares AsyncAPI `3.1.0` (`AsyncApiVersion.AsyncApi3_0`, the default). `AsyncApiVersion.AsyncApi2_0` emits `2.6.0`; keep the default unless a consumer requires 2.x. Some features, such as operation `reply`, exist only in 3.x.
 - **Descriptions** come from attribute `Summary` and `Description`, or from XML comments with `options.IncludeXmlComments(...)`.
-- **Classes in other assemblies** are found when that assembly references `Bielu.AspNetCore.AsyncApi.Attributes` and the application references the assembly.
+- **Classes in other assemblies** are found by the default reflection scan when that assembly references `Bielu.AspNetCore.AsyncApi.Attributes` and the application references the assembly. The Native AOT source generator sees only the application's own compilation; see [documents](references/documents.md#native-aot).
 - **Customize** through transformers rather than by editing the JSON afterwards; see [documents](references/documents.md).
 - **Analyzers** report `BASYNC*` diagnostics at build time. Fix the cause rather than suppressing them.
 
@@ -95,7 +95,7 @@ dotnet add package Microsoft.Extensions.ApiDescription.Server
 ## Verify
 
 1. Request the document URL and check that it returns AsyncAPI JSON, not an error page or a login redirect.
-2. Validate it: `dotnet asyncapi validate --file <path> --strict`, or `npx @scalar/cli document validate <path>`.
+2. Validate it: `dotnet asyncapi validate --file <path> --strict`, or `npx @scalar/cli@<version> document validate <path>` with the version from `npm view @scalar/cli version`.
 3. Check that each expected channel, operation, and message is present, with the direction the code implies.
 4. For a change to an existing API, compare with `dotnet asyncapi diff --base old.json --head new.json --fail-on-breaking`.
 

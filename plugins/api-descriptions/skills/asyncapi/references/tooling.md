@@ -48,3 +48,5 @@ dotnet new install Bielu.AspNetCore.AsyncApi.Templates
 | `asyncapi-sln` | Solution with a Contracts library, a Web API, and a Worker |
 
 Use a template for a new application. For an existing one, add packages instead.
+
+The `asyncapi-signalr` and `asyncapi-grpc` templates call `WithSignalRClient()`/`WithGrpcClient()` but do not map the console's script, so the console does not load until you add `app.MapScalarSignalRAssets()` or `app.MapScalarGrpcAssets()`. The gRPC one also needs the `Grpc.AspNetCore.Web` package and `app.UseGrpcWeb(new GrpcWebOptions { DefaultEnabled = true })` before `MapGrpcService`. A fix to the templates is pending.

@@ -17,7 +17,8 @@ builder.Services.AddAsyncApi(options =>
     {
         Hub = "/chatHub",
         Transports = { SignalRProtocol.Transports.WebSockets, SignalRProtocol.Transports.LongPolling },
-        Protocols = { SignalRProtocol.HubProtocols.Json, SignalRProtocol.HubProtocols.MessagePack },
+        // List only the hub protocols the app enables: add MessagePack here only with AddMessagePackProtocol().
+        Protocols = { SignalRProtocol.HubProtocols.Json },
     });
 
     options.AddOperationBinding("sendMessage", new SignalROperationBinding
@@ -31,7 +32,7 @@ builder.Services.AddAsyncApi(options =>
 
 ```csharp
 [AsyncApi]
-[Channel("chatHub", BindingsRef = "chatHub")]
+[Channel("chatHub", BindingsRef = "chatHub", Servers = ["signalr"])]
 public class ChatHub : Hub
 {
     // Clients invoke this method, so the application receives the message.
@@ -39,6 +40,8 @@ public class ChatHub : Hub
     public Task SendMessage(ChatMessage message) => Clients.All.SendAsync("ReceiveMessage", message);
 }
 ```
+
+A channel without `Servers` is available on every server in the document. When a document has servers of several protocols, such as a Kafka broker and a SignalR hub, give each channel the servers it is really on.
 
 Hub methods that clients invoke are `[ReceiveOperation]`. Methods the server calls on clients (a strongly typed `IChatClient` interface) are `[SendOperation]`. Declare the server with the `signalr` protocol even though SignalR usually runs over WebSockets: tools that speak raw WebSocket cannot complete the SignalR handshake.
 

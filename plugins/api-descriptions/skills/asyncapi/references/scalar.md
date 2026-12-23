@@ -34,7 +34,7 @@ Before installing a console, tell the user:
 - The npm packages declare no `@scalar/api-reference` peer range. Say that compatibility with the installed Scalar version is not declared, and check the console in the rendered reference.
 - Look up the current version with `npm view @bielu/scalar-<name> version` instead of using a remembered one. When a plugin is loaded by URL (`PluginUrls`, or the Aspire `pluginUrl` parameter), pin that exact version and point at `dist/scalar-plugin.mjs`.
 - The broker console mounts a server-side bridge that can publish to the broker. Protect it: `MapScalarBrokerAssets()` returns a convention builder, so add `.RequireAuthorization(...)`. Do not expose it in production without the user's decision.
-- The gRPC console needs gRPC-Web enabled on the services it calls, and serves protobuf descriptors from the application.
+- The gRPC console needs gRPC-Web enabled on the services it calls, and serves protobuf descriptors from the application. When the Scalar page and the service are on different origins, the service needs a CORS policy that allows the page's origin and exposes `Grpc-Status`, `Grpc-Message`, `Grpc-Encoding` and `Grpc-Accept-Encoding`; `MapScalarGrpcAssets()` adds none.
 
 ## Mock with @scalar/mock-server
 
