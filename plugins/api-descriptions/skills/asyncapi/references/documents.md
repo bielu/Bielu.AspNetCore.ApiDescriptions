@@ -102,7 +102,7 @@ builder.Services.AddAsyncApi("public", options =>
 });
 ```
 
-Writing and validating overlay documents: <https://apidescriptions.bielu.pl/articles/overlay/overview.html>.
+Writing and validating overlay documents is covered by the `overlay` skill of this plugin.
 
 ## Native AOT
 
