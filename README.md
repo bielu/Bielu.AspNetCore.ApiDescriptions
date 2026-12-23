@@ -288,11 +288,15 @@ dotnet run
 
 The `api-descriptions` plugin teaches coding agents to use these packages. It works in Claude Code and Codex, and installs every skill at once:
 
-```bash
-# Claude Code
-/plugin install api-descriptions --marketplace bielu/Bielu.AspNetCore.ApiDescriptions
+Claude Code:
 
-# Codex
+```text
+/plugin install api-descriptions --marketplace bielu/Bielu.AspNetCore.ApiDescriptions
+```
+
+Codex (then install `api-descriptions` from the plugin directory):
+
+```bash
 codex plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
 ```
 

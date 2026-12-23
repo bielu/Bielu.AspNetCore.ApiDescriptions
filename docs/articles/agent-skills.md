@@ -1,6 +1,6 @@
 # Agent Skills
 
-The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It holds one skill per specification family, so an agent loads only the guidance for the packages an application uses. Installing the plugin installs every skill.
+The repository ships an agent plugin, `api-descriptions`, in [`plugins/api-descriptions`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/plugins/api-descriptions). It is meant to hold one skill per specification family, so an agent loads only the guidance for the packages an application uses; `asyncapi` is the first. Installing the plugin installs every skill it holds.
 
 | Skill | Covers |
 | --- | --- |
@@ -19,8 +19,6 @@ Or add the marketplace first, then install from it:
 /plugin install api-descriptions@bielu
 ```
 
-The plugin has no version number, so Claude Code updates it to the latest commit when the marketplace is updated.
-
 ## Codex
 
 Add the marketplace, then install `api-descriptions` from the plugin directory:
@@ -29,7 +27,7 @@ Add the marketplace, then install `api-descriptions` from the plugin directory:
 codex plugin marketplace add bielu/Bielu.AspNetCore.ApiDescriptions
 ```
 
-Codex reads the marketplace from `.agents/plugins/marketplace.json` and the plugin's portable `plugin.json`.
+Codex reads the marketplace from `.agents/plugins/marketplace.json` and the plugin's portable `plugin.json`. Both follow the format OpenAI documents for Codex plugins, but the Codex installation has not been tested yet.
 
 ## Other agents
 

@@ -100,7 +100,7 @@ builder.Services.AddAsyncApi("public", options =>
 });
 ```
 
-Writing and validating overlay documents is covered by the `overlay` skill of this plugin.
+Writing and validating overlay documents: <https://apidescriptions.bielu.pl/articles/overlay/overview.html>.
 
 ## Native AOT
 
@@ -108,7 +108,7 @@ Native AOT disables the reflection scan. The source generator, shipped in the co
 
 ```csharp
 builder.Services.AddAsyncApi();
-builder.Services.AddAsyncApiGeneratedMetadata(); // after AddAsyncApi
+builder.Services.AddAsyncApiGeneratedMetadata(); // after AddAsyncApi; pass the name for a named document
 
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
