@@ -9,7 +9,7 @@ The [Arazzo Specification](https://spec.openapis.org/arazzo/latest.html) describ
 
 Documentation: <https://apidescriptions.bielu.pl/articles/arazzo/overview.html>. Source and issues: <https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions>.
 
-These packages are versioned separately from the AsyncAPI packages, and the Arazzo libraries may still introduce breaking changes. Check the installed version's API before copying an example.
+Every `Bielu.*` package in this repository shares one version, the AsyncAPI packages included, so keep them all on the same version. Check the installed version's API before copying an example.
 
 ## Choose packages
 
