@@ -52,6 +52,8 @@
   href: likec4-scalar.md
 - name: xRegistry
   href: xregistry.md
+- name: Agent Skills
+  href: agent-skills.md
 - name: MCP Server (experimental)
   href: mcp.md
 - name: Merger & Gateway
