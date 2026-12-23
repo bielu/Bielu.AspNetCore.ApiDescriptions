@@ -22,6 +22,8 @@ dotnet new install Bielu.AspNetCore.AsyncApi.Templates
 dotnet new asyncapi-webapi -o MyApi
 ```
 
+Every template also adds an `AGENTS.md` with guidance for coding agents; pass `--AgentsMd false` to leave it out.
+
 ## Documentation
 
 - [Templates](https://apidescriptions.bielu.pl/articles/templates.html)

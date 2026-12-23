@@ -8,6 +8,12 @@
   "sourceName": "AsyncApiGrpc",
   "preferNameDirectory": true,
   "symbols": {
+    "AgentsMd": {
+      "type": "parameter",
+      "description": "Add an AGENTS.md with guidance for coding agents.",
+      "datatype": "bool",
+      "defaultValue": "true"
+    },
     "Framework": {
       "type": "parameter",
       "description": "The target framework for the project.",
@@ -25,5 +31,15 @@
       "replaces": "net10.0",
       "defaultValue": "net10.0"
     }
-  }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!AgentsMd)",
+          "exclude": [ "AGENTS.md" ]
+        }
+      ]
+    }
+  ]
 }
