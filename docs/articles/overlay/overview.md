@@ -10,9 +10,6 @@ JSONPath `target`, then merges (`update`), copies (`copy`), or deletes (`remove`
 Instead of writing imperative C# to reshape a generated document, you write the transformation down as a
 reviewable artifact that lives next to the description it changes.
 
-> ⚠️ **Note:** Before version 1.0.0, this library is regarded as unstable and **breaking changes may be
-> introduced**.
-
 > [!TIP]
 > Working with a coding agent? The `overlay` skill teaches Claude Code, Codex and other agents to write and apply overlays with these packages. See [Agent skills](../agent-skills.md) to install it.
 
