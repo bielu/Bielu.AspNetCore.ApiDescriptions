@@ -28,7 +28,7 @@ export type ValueKind = {
 }
 
 /** How the flow details name a protocol an AsyncAPI server gives in lower case. */
-const PROTOCOL_NAMES: Record<string, string> = {
+const PROTOCOL_NAMES = new Map<string, string>(Object.entries({
   amqp: 'AMQP',
   amqps: 'AMQP',
   http: 'HTTP',
@@ -50,11 +50,11 @@ const PROTOCOL_NAMES: Record<string, string> = {
   ws: 'WebSocket',
   wss: 'WebSocket',
   googlepubsub: 'Google Pub/Sub',
-}
+}))
 
 /** The tag a protocol gives a message header: secure variants are tagged as the protocol (`kafka-secure` → `kafka`). */
-const PROTOCOL_TAGS: Record<string, string> = { amqps: 'amqp', https: 'http', 'kafka-secure': 'kafka', 'secure-mqtt': 'mqtt', wss: 'ws' }
-const protocolTag = (protocol: string): string => PROTOCOL_TAGS[protocol] ?? protocol
+const PROTOCOL_TAGS = new Map<string, string>(Object.entries({ amqps: 'amqp', https: 'http', 'kafka-secure': 'kafka', 'secure-mqtt': 'mqtt', wss: 'ws' }))
+const protocolTag = (protocol: string): string => PROTOCOL_TAGS.get(protocol) ?? protocol
 
 /**
  * The protocol a message on the step's channel travels over: that of the servers the channel lists (AsyncAPI 3
@@ -88,12 +88,25 @@ const outputBase = (value: unknown): string | undefined => {
   return asSelector(value)?.context.trim().split('#')[0]
 }
 
-/** The HTTP exchange values a step's output can be set from. */
-const HTTP_VALUES: Record<string, { description: string; schema: AnyRecord }> = {
-  $statusCode: { description: "HTTP call value: the response's status code", schema: { type: 'integer' } },
-  $url: { description: 'HTTP call value: the URL of the request', schema: { type: 'string', format: 'uri' } },
-  $method: { description: 'HTTP call value: the method of the request', schema: { type: 'string' } },
+/**
+ * Whether an output selects part of what its expression reads: a JSON Pointer after it (`$statusCode#/x`), or a
+ * Selector Object's selector other than the whole value (`''`, `$`).
+ */
+const narrows = (value: unknown): boolean => {
+  if (typeof value === 'string') {
+    const hash = value.indexOf('#')
+    return hash >= 0 && value.slice(hash + 1).trim() !== ''
+  }
+  const selector = asSelector(value)
+  return !!selector && (narrows(selector.context) || !['', '$'].includes(selector.selector.trim()))
 }
+
+/** The HTTP exchange values a step's output can be set from. */
+const HTTP_VALUES = new Map<string, { description: string; schema: AnyRecord }>([
+  ['$statusCode', { description: "HTTP call value: the response's status code", schema: { type: 'integer' } }],
+  ['$url', { description: 'HTTP call value: the URL of the request', schema: { type: 'string', format: 'uri' } }],
+  ['$method', { description: 'HTTP call value: the method of the request', schema: { type: 'string' } }],
+])
 
 /** The kind of what an expression reads, following an output passed on from another step or an input. */
 const expressionKind = (
@@ -102,7 +115,7 @@ const expressionKind = (
   step: ArazzoStep | undefined,
   base: string,
   documents: Record<string, unknown>,
-  depth: number,
+  seen: ReadonlySet<string>,
 ): ValueKind | undefined => {
   if (base === '$response.body') {
     return { kind: 'body', tag: 'body', description: 'HTTP response body' }
@@ -110,7 +123,7 @@ const expressionKind = (
   if (base.startsWith('$response.header.')) {
     return { kind: 'header', tag: 'header', description: `HTTP response header ${base.slice('$response.header.'.length)}` }
   }
-  const http = HTTP_VALUES[base]
+  const http = HTTP_VALUES.get(base)
   if (http) {
     return { kind: 'http', tag: 'HTTP', ...http }
   }
@@ -127,7 +140,7 @@ const expressionKind = (
       ? {
           kind: 'message-header',
           tag: `${protocolTag(protocol)} header`,
-          description: `${PROTOCOL_NAMES[protocol] ?? protocol} message header ${name}`,
+          description: `${PROTOCOL_NAMES.get(protocol) ?? protocol} message header ${name}`,
         }
       : { kind: 'message-header', tag: 'message header', description: `message header ${name}` }
   }
@@ -135,8 +148,8 @@ const expressionKind = (
     return { kind: 'input', tag: 'input', description: "the workflow's input" }
   }
   const forwarded = /^\$steps\.([^.]+)\.outputs\.(.+)$/.exec(base)
-  if (forwarded && depth < 4) {
-    return valueKind(document, workflow, forwarded[1]!, forwarded[2]!, documents, depth + 1)
+  if (forwarded) {
+    return valueKind(document, workflow, forwarded[1]!, forwarded[2]!, documents, seen)
   }
   return undefined
 }
@@ -144,6 +157,8 @@ const expressionKind = (
 /**
  * The kind of a value a Data flow node produces: an input of the workflow, or a step's output, by the expression
  * the step sets it from. `undefined` for another workflow's output, a literal or anything else this cannot tell.
+ * An output passed on from another step is followed back to where it is made, `seen` stopping a cycle; one that
+ * selects part of its value keeps the kind but not the kind's schema.
  */
 export const valueKind = (
   document: ArazzoDocument,
@@ -151,12 +166,22 @@ export const valueKind = (
   producer: string,
   name: string,
   documents: Record<string, unknown>,
-  depth = 0,
+  seen: ReadonlySet<string> = new Set(),
 ): ValueKind | undefined => {
   if (producer === INPUTS_NODE_ID) {
     return { kind: 'input', tag: 'input', description: "the workflow's input" }
   }
+  const key = `${producer}\u0000${name}`
+  if (seen.has(key)) {
+    return undefined
+  }
   const step = workflow.steps?.find((candidate) => candidate.stepId === producer)
-  const base = step ? outputBase(step.outputs?.[name]) : undefined
-  return base ? expressionKind(document, workflow, step, base, documents, depth) : undefined
+  const output = step?.outputs && Object.prototype.hasOwnProperty.call(step.outputs, name) ? step.outputs[name] : undefined
+  const base = outputBase(output)
+  const kind = base ? expressionKind(document, workflow, step, base, documents, new Set([...seen, key])) : undefined
+  if (!kind || !kind.schema || !narrows(output)) {
+    return kind
+  }
+  const { schema: _schema, ...rest } = kind
+  return rest
 }

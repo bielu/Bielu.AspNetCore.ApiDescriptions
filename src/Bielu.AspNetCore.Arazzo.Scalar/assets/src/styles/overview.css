@@ -240,7 +240,8 @@
   font-size: 10.5px;
 }
 
-/* Data flow: where a value comes from, as the tag after it on its arrow and as a legend swatch. */
+/* Data flow: where a value comes from, as the tag after it on its arrow and as a legend swatch.
+   The tag text is mixed with the text colour, so it reaches 4.5:1 on the background in light and dark mode. */
 .bielu-arazzo {
   --ba-kind-input: var(--scalar-color-green, #2e9d4d);
   --ba-kind-body: var(--scalar-color-blue, #2f6fdb);
@@ -259,9 +260,9 @@
   @apply font-sans;
   font-size: 9.5px;
 }
-.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-input { fill: var(--ba-kind-input); }
-.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-body { fill: var(--ba-kind-body); }
-.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-header { fill: var(--ba-kind-header); }
-.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-http { fill: var(--ba-kind-http); }
-.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-payload { fill: var(--ba-kind-payload); }
-.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-message-header { fill: var(--ba-kind-message-header); }
+.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-input { fill: color-mix(in srgb, var(--ba-kind-input) 70%, var(--scalar-color-1)); }
+.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-body { fill: color-mix(in srgb, var(--ba-kind-body) 70%, var(--scalar-color-1)); }
+.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-header { fill: color-mix(in srgb, var(--ba-kind-header) 70%, var(--scalar-color-1)); }
+.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-http { fill: color-mix(in srgb, var(--ba-kind-http) 70%, var(--scalar-color-1)); }
+.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-payload { fill: color-mix(in srgb, var(--ba-kind-payload) 70%, var(--scalar-color-1)); }
+.bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-message-header { fill: color-mix(in srgb, var(--ba-kind-message-header) 70%, var(--scalar-color-1)); }

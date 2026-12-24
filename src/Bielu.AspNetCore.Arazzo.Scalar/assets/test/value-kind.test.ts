@@ -122,6 +122,78 @@ describe('valueKind', () => {
     expect(valueKind(document, bank, 'after', 'other', documents)).toBeUndefined()
     expect(valueKind(document, bank, 'missing', 'x', documents)).toBeUndefined()
   })
+
+  it('follows a forwarded output however long the chain, and stops at a cycle', () => {
+    // Arrange: s5.x forwards s4.x, … back to s0.x, which reads the body; a.x and b.x forward each other.
+    const steps = [
+      { stepId: 's0', operationId: 'x', outputs: { x: '$response.body' } },
+      ...[1, 2, 3, 4, 5].map((n) => ({ stepId: `s${n}`, operationId: 'x', outputs: { x: `$steps.s${n - 1}.outputs.x` } })),
+      { stepId: 'a', operationId: 'x', outputs: { x: '$steps.b.outputs.x' } },
+      { stepId: 'b', operationId: 'x', outputs: { x: '$steps.a.outputs.x' } },
+    ]
+    const chain: Workflow = { workflowId: 'chain', steps }
+
+    // Act
+    const far = valueKind(document, chain, 's5', 'x', documents)
+    const cycle = valueKind(document, chain, 'a', 'x', documents)
+
+    // Assert
+    expect(far!.tag).toBe('body')
+    expect(cycle).toBeUndefined()
+  })
+
+  it('keeps the kind of a value that selects part of an HTTP call value, but not its schema', () => {
+    // Arrange
+    const narrowed: Workflow = {
+      workflowId: 'narrowed',
+      steps: [
+        {
+          stepId: 'a',
+          operationId: 'x',
+          outputs: {
+            whole: '$statusCode',
+            root: { context: '$statusCode', selector: '$', type: 'jsonpath' },
+            part: { context: '$statusCode', selector: '$.x', type: 'jsonpath' },
+            pointer: '$statusCode#/x',
+          },
+        },
+        { stepId: 'b', operationId: 'x', outputs: { whole: '$steps.a.outputs.whole', part: '$steps.a.outputs.part' } },
+      ],
+    }
+    const kindOf = (producer: string, name: string) => valueKind(document, narrowed, producer, name, documents)
+
+    // Act
+    const schemas = [['a', 'whole'], ['a', 'root'], ['a', 'part'], ['a', 'pointer'], ['b', 'whole'], ['b', 'part']].map(([producer, name]) =>
+      kindOf(producer!, name!),
+    )
+
+    // Assert
+    expect(schemas.map((kind) => kind?.tag)).toEqual(['HTTP', 'HTTP', 'HTTP', 'HTTP', 'HTTP', 'HTTP'])
+    expect(schemas.map((kind) => kind?.schema?.type)).toEqual(['integer', 'integer', undefined, undefined, 'integer', undefined])
+  })
+
+  it("reads only a step's own outputs and the protocols it knows, not inherited object keys", () => {
+    // Arrange
+    const inherited: Workflow = {
+      workflowId: 'inherited',
+      steps: [
+        { stepId: 'a', operationId: 'x', outputs: { x: 'constructor' } },
+        { stepId: 'b', operationId: 'x', outputs: { y: '$steps.a.outputs.x' } },
+        { stepId: 'c', channelPath: '{$sourceDescriptions.events.url}#/channels/anywhere', action: 'receive', outputs: { key: '$message.header.key' } },
+      ],
+    }
+    const odd = { ...events, servers: { broker: { protocol: 'constructor' } } }
+
+    // Act
+    const literal = valueKind(document, inherited, 'b', 'y', documents)
+    const missing = valueKind(document, inherited, 'a', 'toString', documents)
+    const header = valueKind(document, inherited, 'c', 'key', { events: odd })
+
+    // Assert
+    expect(literal).toBeUndefined()
+    expect(missing).toBeUndefined()
+    expect(header).toEqual({ kind: 'message-header', tag: 'constructor header', description: 'constructor message header key' })
+  })
 })
 
 describe('the Data flow tags', () => {
