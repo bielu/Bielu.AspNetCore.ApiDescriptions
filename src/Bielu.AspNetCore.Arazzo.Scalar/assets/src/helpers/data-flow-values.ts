@@ -10,7 +10,7 @@ import type {
 import { INPUTS_NODE_ID, OUTPUTS_NODE_ID } from './data-flow'
 import { expressionsIn, inputsAnchor, parseExpression } from './expressions'
 import { asSelector, schemaPropertyRows, type SchemaPropertyRow } from './format'
-import { operationResponses, statusCodesIn } from './openapi-exchange'
+import { operationResponses, responseFor, responseHeaderSchema, statusCodesIn } from './openapi-exchange'
 import { deref, parseJsonPointer, resolveStepTarget, targetMessages, type StepTarget } from './resolve-target'
 import { schemaNavigationId, targetNavigationId } from './target-link'
 import { resolveReusables } from './reusable'
@@ -142,11 +142,15 @@ const targetLink = (target: StepTarget | undefined, refs: string[], documents: R
   return { label, navId }
 }
 
-/** The response a step's outputs are read from: the status its success criteria check for, else the first 2XX. */
+/**
+ * The response a step's outputs are read from: the one the status its success criteria check for is answered
+ * with, as OpenAPI resolves it (`201`, else `2XX`, else `default`), else the first 2XX.
+ */
 const successResponse = (step: ArazzoStep, responses: ReturnType<typeof operationResponses>) => {
   const [expected] = statusCodesIn(step.successCriteria)
+  const status = expected ? responseFor(responses.map((response) => response.status), expected) : undefined
   return (
-    responses.find((response) => response.status === expected) ??
+    responses.find((response) => response.status === status) ??
     responses.find((response) => /^2/.test(response.status)) ??
     responses[0]
   )
@@ -183,8 +187,14 @@ const stepOutputSchema = (
       : { origin: 'the response body' }
   }
   if (base.startsWith('$response.header.')) {
-    const link = targetLink(target, [], documents)
-    return { origin: `response header ${base.slice('$response.header.'.length)}`, ...(link ? { link } : {}) }
+    const header = base.slice('$response.header.'.length)
+    const response = successResponse(step, operationResponses(target, documents))
+    const schema = responseHeaderSchema(response, header)
+    const refs: string[] = []
+    // A selector this cannot follow selects some part of the header, whose schema is not known.
+    const found = schema && segments ? schemaAt(response!.root, schema, segments, refs) : undefined
+    const link = targetLink(target, refs, documents)
+    return { ...(found ? { schema: found, root: response!.root } : {}), origin: `response header ${header}`, ...(link ? { link } : {}) }
   }
   if (base === '$message.payload') {
     const message = targetMessages(target, documents)[0]
@@ -322,7 +332,7 @@ const placesIn = (
  * The values a Data flow arrow carries from `producer` to `consumer`, each with where it is made (the
  * producer's output expression and the response or message it reads, or the workflow's inputs), its schema
  * as far as the loaded documents describe it, and where the consumer uses it. A value whose schema cannot be
- * found (its document isn't loaded, a header, another workflow's output) still says where it comes from.
+ * found (its document isn't loaded, a message header, another workflow's output) still says where it comes from.
  * Each value links to where it is defined: its named schema's page in Scalar, else the operation or channel
  * that makes it, or (with `workflowNavId`, the workflow's section id) its row in the workflow's inputs.
  * A value the consumer reads both whole and through a JSON Pointer (`$steps.a.outputs.order` as the request
