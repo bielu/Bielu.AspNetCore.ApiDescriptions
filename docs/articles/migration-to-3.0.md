@@ -2,6 +2,9 @@
 
 3.0 removes API that 2.x marked obsolete, and changes what some documents contain and which documents count as valid, so some changes show up as compile errors and others only at runtime. The [changelog](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/blob/main/CHANGELOG.md) lists every change.
 
+> [!TIP]
+> Working with a coding agent? The `api-descriptions-migration` skill teaches Claude Code, Codex and other agents to carry out this upgrade. See [Agent skills](agent-skills.md) to install it.
+
 ## Checklist
 
 1. Update every `Bielu.*` package to 3.0. They are versioned together, so mixing 2.x and 3.0 packages isn't supported.

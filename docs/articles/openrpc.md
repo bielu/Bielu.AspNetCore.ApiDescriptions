@@ -31,6 +31,9 @@ The packages underneath can also be used on their own, with no ASP.NET Core:
 | `Bielu.OpenRpc.NET` | Object model, JSON and YAML writers, `OpenRpcValidator` |
 | `Bielu.OpenRpc.NET.Readers` | Reads OpenRPC documents from JSON or YAML, with diagnostics |
 
+> [!TIP]
+> Working with a coding agent? The `openrpc` skill teaches Claude Code, Codex and other agents to describe JSON-RPC servers with these packages. See [Agent skills](agent-skills.md) to install it.
+
 ## Describing a target class
 
 `AddMethods<T>()` describes every public instance method of `T`, which is how JSON-RPC libraries such as StreamJsonRpc

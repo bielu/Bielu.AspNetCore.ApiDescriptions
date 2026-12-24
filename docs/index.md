@@ -71,3 +71,8 @@ Apply repeatable changes to OpenAPI, AsyncAPI, and Arazzo documents.
 
 - **Scalar plugins** show OpenRPC, Arazzo, and LikeC4 documents and add interactive messaging consoles. [Find a Scalar plugin →](articles/npm/overview.md)
 - **API Catalog** lists the API descriptions an ASP.NET Core app serves. [Set up an API catalog →](articles/api-catalog/overview.md)
+
+## Work with coding agents
+
+- **Agent skills** teach Claude Code, Codex, Cursor, GitHub Copilot and other agents to use these packages, one skill per package family. [Install the agent skills →](articles/agent-skills.md)
+- **MCP server** (experimental) gives AI agents read-only access to the API descriptions an app serves. [Set up the MCP server →](articles/mcp.md)

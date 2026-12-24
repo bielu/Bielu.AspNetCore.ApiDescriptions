@@ -2,6 +2,9 @@
 
 2.0 upgrades the AsyncAPI object model to ByteBard.AsyncAPI.NET 4.0 and uses the major version to clean up API that came over from `Microsoft.AspNetCore.OpenApi` but never applied to AsyncAPI. Most apps only need the namespace change and the operation attribute renames. The [changelog](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/blob/main/CHANGELOG.md) lists every change.
 
+> [!TIP]
+> Working with a coding agent? The `api-descriptions-migration` skill teaches Claude Code, Codex and other agents to carry out this upgrade. See [Agent skills](agent-skills.md) to install it.
+
 ## Checklist
 
 1. Update every `Bielu.*` package to 2.0. They are versioned together, so mixing 1.x and 2.0 packages isn't supported.

@@ -4,6 +4,9 @@ Generate an AsyncAPI document from a minimal ASP.NET Core app. In this example, 
 channel and the event it sends. The app serves the description at `/asyncapi/v1.json`. You can run the
 example without running the MQTT broker listed in the document.
 
+> [!TIP]
+> Working with a coding agent? The `asyncapi` skill teaches Claude Code, Codex and other agents to generate AsyncAPI documents with these packages. See [Agent skills](agent-skills.md) to install it.
+
 ## Installation
 
 Use the .NET 10 or .NET 11 SDK. The example uses `net10.0`. Pass `--framework net11.0` to `dotnet new`
