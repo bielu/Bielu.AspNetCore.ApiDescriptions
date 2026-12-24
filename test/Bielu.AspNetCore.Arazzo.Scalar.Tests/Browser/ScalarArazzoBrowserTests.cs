@@ -53,6 +53,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
     {
         // Arrange
         var page = await fixture.OpenArazzoDocumentAsync();
+        await ExpandStepsAsync(page);
 
         // Act
         var text = Normalize(await page.Locator(".bielu-arazzo").InnerTextAsync());
@@ -76,6 +77,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
     {
         // Arrange
         var page = await fixture.OpenArazzoDocumentAsync();
+        await ExpandStepsAsync(page);
         var link = page.Locator(".bielu-arazzo a.ba-target-link", new() { HasText = "POST /orders" }).First;
 
         // Act
@@ -127,23 +129,27 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
     }
 
     [BrowserFact]
-    public async Task Steps_CollapseTogetherOrOneByOne_AndKeepASummary()
+    public async Task Steps_StartCollapsed_ExpandTogetherOrOneByOne_AndKeepASummary()
     {
         // Arrange
         var page = await fixture.OpenArazzoDocumentAsync();
         var workflow = page.Locator(".bielu-arazzo .ba-workflow").First;
         var toggles = workflow.Locator(".ba-step-toggle");
+        const string states = "buttons => buttons.map(button => button.getAttribute('aria-expanded'))";
 
         // Act
-        await workflow.GetByRole(AriaRole.Button, new() { Name = "Collapse steps" }).ClickAsync();
-        var collapsed = await toggles.EvaluateAllAsync<string[]>("buttons => buttons.map(button => button.getAttribute('aria-expanded'))");
+        var initial = await toggles.EvaluateAllAsync<string[]>(states);
         var summary = Normalize(await workflow.Locator(".ba-step-collapsed-summary").First.InnerTextAsync());
+        await workflow.GetByRole(AriaRole.Button, new() { Name = "Expand steps" }).ClickAsync();
+        var expanded = await toggles.EvaluateAllAsync<string[]>(states);
+        await workflow.GetByRole(AriaRole.Button, new() { Name = "Collapse steps" }).ClickAsync();
         await toggles.First.ClickAsync();
-        var afterOne = await toggles.EvaluateAllAsync<string[]>("buttons => buttons.map(button => button.getAttribute('aria-expanded'))");
+        var afterOne = await toggles.EvaluateAllAsync<string[]>(states);
 
         // Assert
-        collapsed.ShouldAllBe(state => state == "false");
+        initial.ShouldAllBe(state => state == "false");
         summary.ShouldBe("OpenAPI Calls operation createOrder POST /orders");
+        expanded.ShouldAllBe(state => state == "true");
         afterOne.ShouldBe(["true", "false", "false"]);
         (await workflow.Locator(".ba-step-body").First.IsVisibleAsync()).ShouldBeTrue();
     }
@@ -154,6 +160,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
         // Arrange
         var errors = new List<string>();
         var page = await fixture.OpenArazzoDocumentAsync(errors, ScalarArazzoBrowserFixture.GeneratedDocumentSlug);
+        await ExpandStepsAsync(page);
 
         // Act
         var text = Normalize(await page.Locator(".bielu-arazzo").InnerTextAsync());
@@ -416,6 +423,7 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
     {
         // Arrange
         var page = await fixture.OpenArazzoDocumentAsync(documentSlug: ScalarArazzoBrowserFixture.AccountDocumentSlug);
+        await ExpandStepsAsync(page);
         var step = page.Locator(".bielu-arazzo .ba-workflow", new() { HasText = "Workflow · browseOrders" }).Locator(".ba-step").First;
 
         // Act
@@ -441,6 +449,25 @@ public class ScalarArazzoBrowserTests(ScalarArazzoBrowserFixture fixture) : ICla
               .filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity)
               .map(animation => animation.finished))
             """);
+    }
+
+    /// <summary>
+    /// Opens the steps of every workflow on the page, which start collapsed: each workflow's "Expand steps" button,
+    /// clicked once and waited on until it reads "Collapse steps", so no workflow is toggled twice.
+    /// </summary>
+    private static async Task ExpandStepsAsync(IPage page)
+    {
+        foreach (var workflow in await page.Locator(".bielu-arazzo .ba-workflow").AllAsync())
+        {
+            var expand = workflow.GetByRole(AriaRole.Button, new() { Name = "Expand steps", Exact = true });
+            if (await expand.CountAsync() == 0)
+            {
+                continue;
+            }
+
+            await expand.First.ClickAsync();
+            await workflow.GetByRole(AriaRole.Button, new() { Name = "Collapse steps", Exact = true }).First.WaitForAsync();
+        }
     }
 
     private static string Normalize(string? text) => string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
