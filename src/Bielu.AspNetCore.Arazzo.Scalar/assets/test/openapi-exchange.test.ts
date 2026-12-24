@@ -4,7 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ArazzoDocument from '../src/components/ArazzoDocument.vue'
 import { traverseArazzoDocument } from '../src/helpers/navigation'
-import { operationRequestBody, operationResponses, responseHandling, statusCodesIn } from '../src/helpers/openapi-exchange'
+import { operationRequestBody, operationResponses, responseHandling, responseHeaderSchema, statusCodesIn } from '../src/helpers/openapi-exchange'
 import { resolveStepTarget } from '../src/helpers/resolve-target'
 import type { ArazzoDocument as Document, ArazzoStep } from '../src/types'
 
@@ -132,6 +132,55 @@ describe('operationRequestBody', () => {
     expect(operationRequestBody(targetOf({ operationId: '$sourceDescriptions.pets.deletePet' }), documents)).toBeUndefined()
     expect(operationRequestBody(targetOf({ operationId: 'missing' }), documents)).toBeUndefined()
     expect(operationRequestBody(undefined, documents)).toBeUndefined()
+  })
+})
+
+describe('responseHeaderSchema', () => {
+  const response = (headerObjects: Record<string, unknown> | undefined, root: Record<string, unknown> = {}) => ({
+    status: '200',
+    description: '',
+    contents: [],
+    headers: Object.keys(headerObjects ?? {}),
+    ...(headerObjects ? { headerObjects } : {}),
+    root,
+  })
+
+  it('finds a header by name without regard to case, through a $ref, keeping its description', () => {
+    // Arrange
+    const root = { components: { headers: { ETag: { description: 'Entity tag.', schema: { type: 'string' } } } } }
+
+    // Act
+    const schema = responseHeaderSchema(response({ ETag: { $ref: '#/components/headers/ETag' } }, root), 'etag')
+
+    // Assert
+    expect(schema).toEqual({ type: 'string', description: 'Entity tag.' })
+  })
+
+  it("keeps the schema's own description, and reads a header given by content", () => {
+    // Act
+    const described = responseHeaderSchema(response({ Limit: { description: 'Header.', schema: { type: 'integer', description: 'Schema.' } } }), 'Limit')
+    const byContent = responseHeaderSchema(response({ Limit: { content: { 'text/plain': { schema: { type: 'integer' } } } } }), 'limit')
+
+    // Assert
+    expect(described).toEqual({ type: 'integer', description: 'Schema.' })
+    expect(byContent).toEqual({ type: 'integer' })
+  })
+
+  it('reads a Swagger 2.0 header, which carries its type itself', () => {
+    // Act
+    const schema = responseHeaderSchema(response({ 'X-Rate-Limit': { type: 'integer', format: 'int32', description: 'Calls left.' } }), 'x-rate-limit')
+
+    // Assert
+    expect(schema).toEqual({ type: 'integer', format: 'int32', description: 'Calls left.' })
+  })
+
+  it('is undefined for an undeclared header, one without a schema, or no response', () => {
+    // Act / Assert
+    expect(responseHeaderSchema(response({ ETag: { schema: { type: 'string' } } }), 'Location')).toBeUndefined()
+    expect(responseHeaderSchema(response({ ETag: { description: 'No schema.' } }), 'ETag')).toBeUndefined()
+    expect(responseHeaderSchema(response({ ETag: { $ref: '#/components/headers/missing' } }), 'ETag')).toBeUndefined()
+    expect(responseHeaderSchema(response(undefined), 'ETag')).toBeUndefined()
+    expect(responseHeaderSchema(undefined, 'ETag')).toBeUndefined()
   })
 })
 

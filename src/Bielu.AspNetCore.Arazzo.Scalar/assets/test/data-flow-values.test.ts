@@ -189,7 +189,7 @@ describe('describeFlow', () => {
     expect(total!.schema).toBeUndefined()
   })
 
-  it('describes an input by the inputs schema, a message payload by the message, and a header by name only', () => {
+  it('describes an input by the inputs schema, a message payload by the message, and an undeclared header by name only', () => {
     // Act
     const [sku] = describeFlow(document, placeOrder, INPUTS_NODE_ID, 'create', ['sku'], documents)
     const [paymentId] = describeFlow(document, placeOrder, 'paid', OUTPUTS_NODE_ID, ['paymentId'], documents)
@@ -200,6 +200,49 @@ describe('describeFlow', () => {
     expect(paymentId).toMatchObject({ source: '$message.payload#/paymentId', origin: 'payload of message Payment completed', schema: { type: 'string', details: ['uuid'] } })
     expect(location).toMatchObject({ source: '$response.header.Location', origin: 'response header Location', uses: ['workflow output where'] })
     expect(location!.schema).toBeUndefined()
+  })
+
+  it('describes a response header by its Header Object, matched without regard to case and through a $ref', () => {
+    // Arrange: the 201 response declares `ETag` through `#/components/headers`; the step reads `etag`.
+    const created = ordersApi.paths['/orders'].post.responses['201']
+    const withHeaders = {
+      ...ordersApi,
+      paths: {
+        '/orders': {
+          post: {
+            ...ordersApi.paths['/orders'].post,
+            responses: {
+              ...ordersApi.paths['/orders'].post.responses,
+              '201': {
+                ...created,
+                headers: { ETag: { $ref: '#/components/headers/ETag' }, 'X-Rate-Limit': { content: { 'text/plain': { schema: { type: 'integer', minimum: 0 } } } } },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        ...ordersApi.components,
+        headers: { ETag: { description: 'Current entity tag.', schema: { type: 'string', maxLength: 64 } } },
+      },
+    }
+    const reader: Workflow = {
+      ...placeOrder,
+      steps: [{ ...placeOrder.steps[0]!, outputs: { etag: '$response.header.etag', limit: '$response.header.x-rate-limit', missing: '$response.header.Retry-After' } }],
+      outputs: { etag: '$steps.create.outputs.etag', limit: '$steps.create.outputs.limit', missing: '$steps.create.outputs.missing' },
+    }
+
+    // Act
+    const [etag, limit, missing] = describeFlow({ ...document, workflows: [reader] }, reader, 'create', OUTPUTS_NODE_ID, ['etag', 'limit', 'missing'], {
+      ...documents,
+      orders: withHeaders,
+    })
+
+    // Assert
+    expect(etag).toMatchObject({ source: '$response.header.etag', origin: 'response header etag', schema: { type: 'string', details: ['max length: 64'], description: 'Current entity tag.' } })
+    expect(limit).toMatchObject({ origin: 'response header x-rate-limit', schema: { type: 'integer' } })
+    expect(missing).toMatchObject({ origin: 'response header Retry-After' })
+    expect(missing!.schema).toBeUndefined()
   })
 
   it('links a value to its named schema in Scalar, else to the operation that makes it, or to the input row', () => {

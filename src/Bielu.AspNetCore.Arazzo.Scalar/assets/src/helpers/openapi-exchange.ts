@@ -33,7 +33,35 @@ export type OperationResponse = {
   contents: ExchangeContent[]
   /** Response header names. */
   headers: string[]
+  /** The Header Objects by name, as the response declares them (each may be a `$ref`). */
+  headerObjects?: AnyRecord
   root: AnyRecord
+}
+
+/**
+ * The schema of a response header, found by name without regard to case as HTTP headers are
+ * (`etag` finds `ETag`), through a `$ref` to `#/components/headers/…`: the Header Object's `schema`,
+ * else that of its first `content` entry, else (Swagger 2.0) the Header Object itself, which carries
+ * `type` and `format` directly. The header's description is kept when its schema has none.
+ */
+export const responseHeaderSchema = (response: OperationResponse | undefined, name: string): AnyRecord | undefined => {
+  const headers = response?.headerObjects
+  if (!response || !isRecord(headers)) {
+    return undefined
+  }
+  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase())
+  const header = key === undefined ? undefined : deref(response.root, headers[key])
+  if (!isRecord(header)) {
+    return undefined
+  }
+  const content = isRecord(header.content) ? Object.values(header.content).find(isRecord) : undefined
+  const schema = header.schema ?? content?.schema ?? (typeof header.type === 'string' ? header : undefined)
+  if (!isRecord(schema)) {
+    return undefined
+  }
+  const description = typeof header.description === 'string' && header.description ? header.description : undefined
+  const resolved = deref(response.root, schema)
+  return description && schema !== header && !(isRecord(resolved) && resolved.description) ? { ...schema, description } : schema
 }
 
 /** The first example of a Media Type Object: `example`, the first of `examples`, or the schema's own. */
@@ -157,7 +185,7 @@ export const operationResponses = (target: StepTarget | undefined, documents: Re
               example: isRecord(response.examples) ? response.examples[contentType] : swaggerSchema.example,
             }))
           : []
-      return [{ status, description: text(response.description), contents, headers: isRecord(response.headers) ? Object.keys(response.headers) : [], root }]
+      return [{ status, description: text(response.description), contents, headers: isRecord(response.headers) ? Object.keys(response.headers) : [], ...(isRecord(response.headers) ? { headerObjects: response.headers } : {}), root }]
     })
     .sort((left, right) => statusOrder(left.status) - statusOrder(right.status))
 }
