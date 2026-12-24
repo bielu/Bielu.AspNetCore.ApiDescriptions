@@ -132,7 +132,37 @@ describe('describeFlow', () => {
 
     // Assert
     expect(firstSku!.schema).toMatchObject({ type: 'string', details: ['max length: 12'] })
-    expect(total).toMatchObject({ source: '$response.body#/total', uses: ['workflow output amount'], schema: { name: 'total', type: 'number' } })
+    expect(total).toMatchObject({ name: 'total#/amount', source: '$response.body#/total/amount', uses: ['workflow output amount'], schema: { name: 'amount', type: 'number' } })
+  })
+
+  it('lists a value read whole and through a pointer once per way it is read, each with its own schema and uses', () => {
+    // Arrange
+    const update: Workflow = {
+      ...placeOrder,
+      steps: [
+        placeOrder.steps[0]!,
+        {
+          stepId: 'update',
+          operationId: 'x',
+          parameters: [{ name: 'id', in: 'path', value: '$steps.create.outputs.order#/id' }],
+          requestBody: { payload: '$steps.create.outputs.order' },
+        },
+      ],
+    }
+    update.steps[0] = { ...placeOrder.steps[0]!, outputs: { order: '$response.body' } }
+
+    // Act
+    const values = describeFlow({ ...document, workflows: [update] }, update, 'create', 'update', ['order'], documents)
+
+    // Assert
+    expect(values).toHaveLength(2)
+    expect(values[0]).toMatchObject({ name: 'order', source: '$response.body', uses: ['request body'], schema: { name: 'order', type: 'object' } })
+    expect(values[1]).toMatchObject({
+      name: 'order#/id',
+      source: '$response.body#/id',
+      uses: ['path parameter id'],
+      schema: { name: 'id', type: 'string', description: 'The order id.' },
+    })
   })
 
   it('describes an input by the inputs schema, a message payload by the message, and a header by name only', () => {
