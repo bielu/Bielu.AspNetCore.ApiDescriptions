@@ -289,9 +289,10 @@ placeOrder workflow it invokes; the `cancelled` action's `goto` to placeOrder is
 - Specification Extensions (`x-*` fields) on the document, `info`, source descriptions, workflows,
   steps, request bodies, actions and components, in a collapsed "Extensions" list. Scalar's own
   `x-scalar-*` fields are left out.
-- Each step can be collapsed with the chevron beside its heading, and a workflow's "Collapse steps"
-  button folds all of its steps at once. A collapsed step still shows a one-line summary of what it
-  targets (spec, action and target), and clicking a step in the overview opens it.
+- Steps start collapsed, each showing a one-line summary of what it targets (spec, action and target),
+  so a long workflow reads as a list. The chevron beside a heading opens one step, a workflow's
+  "Expand steps" button opens all of them (and "Collapse steps" folds them again), and clicking a step in
+  the overview opens it. A page opened on a step's own link starts with that step open.
 - Problems the view can find on its own are listed under the header ("1 error · 3 warnings found in this
   document"), each linking to its step; listed again at the top of the step, counted beside its heading, and
   marked on its box in the overview. Errors are certainly wrong: a target the loaded sources don't declare, a
