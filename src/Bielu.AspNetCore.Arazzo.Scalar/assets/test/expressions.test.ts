@@ -454,7 +454,7 @@ describe('the rendered document', () => {
   it('opens the step an expression points into and highlights the row', async () => {
     // Arrange
     const view = await render()
-    await view.find('[id="doc/workflow/adopt/step/getPet"] .ba-step-toggle').trigger('click')
+    // Steps start collapsed.
     expect(view.find('[id="doc/workflow/adopt/step/getPet"]').classes()).toContain('ba-step-closed')
     const link = view.findAll('a.ba-expression-link').find((element) => element.attributes('href') === '#doc/workflow/adopt/step/getPet/outputs/name')!
 

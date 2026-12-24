@@ -67,8 +67,15 @@ const props = defineProps<{
   expandSignal?: { open: boolean; version: number }
 }>()
 
-/** Whether the step's body is shown. Steps start open; the chevron or the workflow's button folds them. */
-const open = ref(true)
+/**
+ * Whether the step's body is shown. Steps start folded, so a workflow reads as a list of its steps' one-line
+ * summaries; the chevron, the workflow's button or a click in the overview opens them. A page opened on a
+ * step's own link (`#<section id>`) starts with that step open.
+ */
+const open = ref(
+  typeof window !== 'undefined' &&
+    decodeURIComponent(window.location.hash) === `#${props.id}`,
+)
 const bodyId = `${props.id}/body`
 watch(
   () => props.expandSignal?.version,

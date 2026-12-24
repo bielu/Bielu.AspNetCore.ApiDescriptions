@@ -364,7 +364,7 @@ onBeforeUnmount(() =>
  * Folds or unfolds every step of the workflow at once; each step can still be toggled on its own
  * afterwards. A new `version` is what the steps react to, so pressing the button twice works.
  */
-const expandSignal = ref({ open: true, version: 0 })
+const expandSignal = ref({ open: false, version: 0 })
 const toggleSteps = () => {
   expandSignal.value = {
     open: !expandSignal.value.open,
