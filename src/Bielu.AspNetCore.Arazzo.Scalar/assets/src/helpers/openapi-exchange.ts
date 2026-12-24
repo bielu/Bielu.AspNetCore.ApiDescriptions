@@ -60,8 +60,10 @@ export const responseHeaderSchema = (response: OperationResponse | undefined, na
     return undefined
   }
   const description = typeof header.description === 'string' && header.description ? header.description : undefined
+  // A description written beside a `$ref` is the schema's own, as much as the one its target carries.
   const resolved = deref(response.root, schema)
-  return description && schema !== header && !(isRecord(resolved) && resolved.description) ? { ...schema, description } : schema
+  const described = schema.description || (isRecord(resolved) && resolved.description)
+  return description && schema !== header && !described ? { ...schema, description } : schema
 }
 
 /** The first example of a Media Type Object: `example`, the first of `examples`, or the schema's own. */
@@ -203,7 +205,7 @@ export const statusCodesIn = (criteria: ArazzoCriterion[] | undefined): string[]
  * The declared response a status code is answered with, as OpenAPI resolves it: the exact status
  * (`422`), else its range (`4XX`), else `default`.
  */
-const responseFor = (statuses: string[], code: string): string | undefined =>
+export const responseFor = (statuses: string[], code: string): string | undefined =>
   statuses.find((status) => status === code) ??
   statuses.find((status) => /^\dXX$/i.test(status) && status[0] === code[0]) ??
   statuses.find((status) => status === 'default')

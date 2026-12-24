@@ -245,6 +245,50 @@ describe('describeFlow', () => {
     expect(missing!.schema).toBeUndefined()
   })
 
+  it("reads a header from the response a checked status is answered with, and not from a selector it can't follow", () => {
+    // Arrange: the step checks for 201, which only the 2XX range answers; 200 declares the header differently.
+    const ranged = {
+      ...ordersApi,
+      paths: {
+        '/orders': {
+          post: {
+            operationId: 'createOrder',
+            responses: {
+              '200': { description: 'OK', headers: { ETag: { schema: { type: 'integer' } } } },
+              '2XX': { description: 'Done', headers: { ETag: { schema: { type: 'string' } }, Meta: { schema: { type: 'object', properties: { id: { type: 'string' } } } } } },
+            },
+          },
+        },
+      },
+    }
+    const reader: Workflow = {
+      ...placeOrder,
+      steps: [
+        {
+          ...placeOrder.steps[0]!,
+          outputs: {
+            etag: '$response.header.etag',
+            metaId: { context: '$response.header.Meta', selector: '$.id', type: 'jsonpath' },
+            active: { context: '$response.header.Meta', selector: '$.items[?(@.active)]', type: 'jsonpath' },
+          } as never,
+        },
+      ],
+      outputs: { etag: '$steps.create.outputs.etag', metaId: '$steps.create.outputs.metaId', active: '$steps.create.outputs.active' },
+    }
+
+    // Act
+    const [etag, metaId, active] = describeFlow({ ...document, workflows: [reader] }, reader, 'create', OUTPUTS_NODE_ID, ['etag', 'metaId', 'active'], {
+      ...documents,
+      orders: ranged,
+    })
+
+    // Assert
+    expect(etag!.schema).toMatchObject({ type: 'string' })
+    expect(metaId!.schema).toMatchObject({ type: 'string' })
+    expect(active).toMatchObject({ origin: 'response header Meta' })
+    expect(active!.schema).toBeUndefined()
+  })
+
   it('links a value to its named schema in Scalar, else to the operation that makes it, or to the input row', () => {
     // Act
     const [orderId, total] = describeFlow(document, placeOrder, 'create', OUTPUTS_NODE_ID, ['orderId', 'total'], documents)

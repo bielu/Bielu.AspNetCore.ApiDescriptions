@@ -163,6 +163,10 @@ describe('responseHeaderSchema', () => {
 
     // Assert
     expect(described).toEqual({ type: 'integer', description: 'Schema.' })
+    expect(responseHeaderSchema(response({ Tag: { description: 'Header.', schema: { $ref: '#/components/schemas/Tag', description: 'Schema.' } } }, { components: { schemas: { Tag: { type: 'string' } } } }), 'tag')).toEqual({
+      $ref: '#/components/schemas/Tag',
+      description: 'Schema.',
+    })
     expect(byContent).toEqual({ type: 'integer' })
   })
 
