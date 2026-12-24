@@ -81,7 +81,7 @@ const opens = (viewId: string | null | undefined) =>
     <h2 class="bl-view-title">{{ title }}</h2>
     <div
       v-if="description"
-      class="bl-markdown"
+      class="bl-markdown markdown"
       v-html="description" />
     <ul
       v-if="view.links?.length"
@@ -172,7 +172,7 @@ const opens = (viewId: string | null | undefined) =>
           </div>
           <div
             v-if="step.edge.notes"
-            class="bl-markdown"
+            class="bl-markdown markdown"
             v-html="renderMarkdown(step.edge.notes)" />
           <button
             v-if="opens(step.edge.navigateTo)"
