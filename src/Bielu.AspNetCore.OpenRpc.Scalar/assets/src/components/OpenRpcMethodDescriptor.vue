@@ -97,7 +97,7 @@ const description = computed(() => renderMarkdown(value.value?.description))
       </p>
       <div
         v-if="description"
-        class="bo-markdown bo-descriptor-description"
+        class="bo-markdown markdown bo-descriptor-description"
         v-html="description" />
       <OpenRpcSchema
         v-if="schema"

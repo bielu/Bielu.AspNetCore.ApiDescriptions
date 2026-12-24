@@ -93,7 +93,7 @@ const foldLabel = computed(() => {
     </div>
     <div
       v-if="description"
-      class="bo-markdown bo-schema-description"
+      class="bo-markdown markdown bo-schema-description"
       v-html="description" />
 
     <details
