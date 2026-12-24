@@ -99,7 +99,7 @@ const description = computed(() => renderMarkdown(method.value?.description))
       </div>
       <div
         v-if="description"
-        class="bo-markdown bo-description"
+        class="bo-markdown markdown bo-description"
         v-html="description" />
 
       <div class="bo-param-structure">
@@ -258,7 +258,7 @@ const description = computed(() => renderMarkdown(method.value?.description))
               </p>
               <div
                 v-if="link.value.description"
-                class="bo-markdown"
+                class="bo-markdown markdown"
                 v-html="renderMarkdown(link.value.description)" />
               <pre
                 v-if="link.value.params !== undefined"

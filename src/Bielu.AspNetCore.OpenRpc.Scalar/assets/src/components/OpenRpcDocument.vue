@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
       </h1>
       <div
         v-if="description"
-        class="bo-markdown bo-description"
+        class="bo-markdown markdown bo-description"
         v-html="description" />
       <p
         v-if="renderError"

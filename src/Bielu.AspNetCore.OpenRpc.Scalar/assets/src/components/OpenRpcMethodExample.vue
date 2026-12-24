@@ -74,7 +74,7 @@ const copyRequest = async () => {
     </div>
     <div
       v-if="description"
-      class="bo-markdown"
+      class="bo-markdown markdown"
       v-html="description" />
 
     <div class="bo-example-pair">

@@ -177,7 +177,7 @@ const KNOWN = [
       </p>
       <div
         v-if="description"
-        class="bo-markdown"
+        class="bo-markdown markdown"
         v-html="description" />
 
       <div
