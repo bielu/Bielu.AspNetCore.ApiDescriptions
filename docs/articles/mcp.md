@@ -37,6 +37,9 @@ The package is built on the official [C# SDK](https://github.com/modelcontextpro
 alongside your own tools. The [SignalR chat example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/SignalRChat)
 serves it at `/mcp`.
 
+> [!TIP]
+> Working with a coding agent? The `api-discovery` skill teaches Claude Code, Codex and other agents to publish an app's API descriptions (API catalog, xRegistry, MCP server). See [Agent skills](agent-skills.md) to install it.
+
 ## Tools
 
 All tools are read-only: they never change the app or call its APIs, and they say so through MCP's `readOnlyHint`.

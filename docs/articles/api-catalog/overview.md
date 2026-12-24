@@ -20,6 +20,9 @@ app.MapArazzo();
 app.MapApiCatalog();
 ```
 
+> [!TIP]
+> Working with a coding agent? The `api-discovery` skill teaches Claude Code, Codex and other agents to publish an app's API descriptions (API catalog, xRegistry, MCP server). See [Agent skills](../agent-skills.md) to install it.
+
 ## What the catalog lists
 
 The catalog is an [RFC 9264](https://www.rfc-editor.org/rfc/rfc9264) Linkset, served as

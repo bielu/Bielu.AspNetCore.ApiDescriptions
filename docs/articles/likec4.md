@@ -9,6 +9,9 @@ what to whom follows the code instead of being drawn by hand. Arazzo workflows o
 To draw the model in the Scalar API Reference next to the documents it describes, see
 [LikeC4 in Scalar](likec4-scalar.md) (`Bielu.AspNetCore.LikeC4.Scalar`).
 
+> [!TIP]
+> Working with a coding agent? The `likec4` skill teaches Claude Code, Codex and other agents to generate and check LikeC4 models with these packages. See [Agent skills](agent-skills.md) to install it.
+
 ## Generating a model
 
 Write each service's AsyncAPI document (for example with [build-time generation](build-time-generation.md)), then

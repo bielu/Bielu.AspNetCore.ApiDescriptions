@@ -20,6 +20,9 @@ app.MapXRegistry(); // /registry and /.well-known/xregistry
 
 `AddXRegistry()` is optional; without it every AsyncAPI document is served under the registry id `asyncapi`.
 
+> [!TIP]
+> Working with a coding agent? The `api-discovery` skill teaches Claude Code, Codex and other agents to publish an app's API descriptions (API catalog, xRegistry, MCP server). See [Agent skills](agent-skills.md) to install it.
+
 ## What the registry contains
 
 Each AsyncAPI document becomes a **message group** and a **schema group**, both with the document's name:
