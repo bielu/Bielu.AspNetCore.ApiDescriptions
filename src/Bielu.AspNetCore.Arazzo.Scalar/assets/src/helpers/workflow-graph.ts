@@ -1,3 +1,4 @@
+import type { ValueKindName } from './value-kind'
 import dagre from '@dagrejs/dagre'
 import { truncate } from '@bielu/scalar-graph'
 import type { ArazzoCriterion, ArazzoDocument, ArazzoFailureAction, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '../types'
@@ -78,6 +79,30 @@ export type WorkflowGraphEdge = {
   page?: string
   /** Data flow view: the names of the values the arrow carries, which its label lists and its details describe. */
   values?: string[]
+  /**
+   * Data flow view: the label in pieces, each value then the tag of where it comes from (`bank`, ` body`), so the
+   * tags can be drawn in their kind's colour. Joined, the pieces are the label.
+   */
+  labelParts?: EdgeLabelPart[]
+}
+
+/** A piece of a Data flow arrow's label: a value's name or a separator, or (with `kind`) the tag after a value. */
+export type EdgeLabelPart = { text: string; kind?: ValueKindName }
+
+/** The pieces of a label cut to `label`, the truncated text: whole pieces while they fit, then the rest cut, then the ellipsis. */
+export const truncateLabelParts = (parts: EdgeLabelPart[], label: string): EdgeLabelPart[] => {
+  const cut = label.endsWith('…') ? label.length - 1 : label.length
+  const result: EdgeLabelPart[] = []
+  let used = 0
+  for (const part of parts) {
+    if (used >= cut) {
+      break
+    }
+    const text = part.text.slice(0, cut - used)
+    result.push({ ...part, text })
+    used += text.length
+  }
+  return label.endsWith('…') ? [...result, { text: '…' }] : result
 }
 
 /** An expanded workflow: a box drawn around the steps of the workflow a workflow node invokes. */
@@ -1352,6 +1377,7 @@ export const layoutWorkflowGraph = (logical: WorkflowGraph): WorkflowLayout => {
         ...edge,
         label: edge.label ? truncateLabel(edge.label) : undefined,
         ...(edge.label && truncateLabel(edge.label) !== edge.label ? { fullLabel: edge.label } : {}),
+        ...(edge.labelParts && edge.label ? { labelParts: truncateLabelParts(edge.labelParts, truncateLabel(edge.label)) } : {}),
         points: attach(edge, route?.points ?? []),
         labelPosition: route?.labelPosition,
         labelWidth: route?.labelWidth ?? 0,

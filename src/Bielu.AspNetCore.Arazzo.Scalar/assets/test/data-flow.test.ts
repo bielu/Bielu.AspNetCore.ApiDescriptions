@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import ArazzoWorkflow from '../src/components/ArazzoWorkflow.vue'
 import { buildDataFlowGraph, dataWorkflowNodeId, INPUTS_NODE_ID, OUTPUTS_NODE_ID } from '../src/helpers/data-flow'
+import { valueKind } from '../src/helpers/value-kind'
 import { toWorkflowViews, traverseArazzoDocument } from '../src/helpers/navigation'
 import { resetWorkflowView, VIEW_STORAGE_KEY } from '../src/helpers/view-mode'
 import { layoutWorkflowGraph, MAX_EDGE_LABEL_LENGTH } from '../src/helpers/workflow-graph'
@@ -195,8 +196,12 @@ describe('the Data flow view', () => {
     // Assert
     expect(dataFlow.attributes('aria-selected')).toBe('true')
     expect(wrapper.find(`.ba-overview [data-node-id="${INPUTS_NODE_ID}"]`).classes()).toContain('ba-diagram-node-data')
-    expect(wrapper.findAll('.ba-overview .ba-diagram-edge-label text').map((label) => label.text())).toContain('orderId, total')
+    expect(wrapper.findAll('.ba-overview .ba-diagram-edge-label text').map((label) => label.text())).toContain('orderId body, total body')
     expect(wrapper.find('.ba-overview .ba-diagram-legend').text()).toContain('Values passed')
+    expect(wrapper.find('.ba-overview .ba-diagram-legend').text()).toContain('body: HTTP response body')
+    // The tag is drawn on its own, in its kind's colour, with a swatch of that colour in the legend.
+    expect(wrapper.find('.ba-overview .ba-diagram-edge-label tspan.ba-flow-tag-body').element.textContent).toBe(' body')
+    expect(wrapper.find('.ba-overview .ba-diagram-legend .ba-flow-kind-body').exists()).toBe(true)
     expect(localStorage.getItem(VIEW_STORAGE_KEY)).toBe('data')
 
     // Act: a new page load reads the choice back.
@@ -217,7 +222,7 @@ describe('the Data flow view', () => {
       wrapper = mountWorkflow()
       await flushPromises()
       const scale = () => Number(wrapper!.find('.ba-overview [data-scale]').attributes('data-scale'))
-      const dataFlowWidth = layoutWorkflowGraph(buildDataFlowGraph(document, placeOrder)).width
+      const dataFlowWidth = layoutWorkflowGraph(buildDataFlowGraph(document, placeOrder, undefined, (producer, name) => valueKind(document, placeOrder, producer, name, {}))).width
       expect(scale()).not.toBeCloseTo(100 / dataFlowWidth)
 
       // Act

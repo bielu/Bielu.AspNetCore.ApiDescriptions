@@ -167,7 +167,12 @@ placeOrder workflow it invokes; the `cancelled` action's `goto` to placeOrder is
     and Right arrow keys move between them) switch it
     from the order steps run in to the values passed between them: the workflow's
     inputs, each step, other workflows whose outputs a step reads, and the workflow's outputs, with an arrow
-    from where each value comes from to everything that reads it, named on the arrow ("orderId, total"). It
+    from where each value comes from to everything that reads it, named on the arrow ("orderId body, total body"). A
+    value read through a JSON Pointer is named with it (`bank#/id`), and each value is followed by a tag, in its own
+    colour, saying where on the call or message it comes from: `body` or `header` of an HTTP response, `HTTP` for
+    `$statusCode`, `$url`, `$method` and `$request.*`, `payload` of a message, a message header named by the
+    protocol of its channel's servers (`kafka header`, `sqs header`, or `message header` when the protocol isn't
+    known), or `input`. The legend lists the tags in use, and each value's details say the same in words. It
     is built from the Runtime Expressions the steps hold (`$inputs`, `$steps.<id>.outputs`,
     `$workflows.<id>.outputs`, including a receiving step's `correlationId`). A step that passes nothing is
     still drawn. Workflow-level parameters, which every step receives, are left out. The choice is

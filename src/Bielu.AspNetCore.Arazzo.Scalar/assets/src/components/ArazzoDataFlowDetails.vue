@@ -69,6 +69,10 @@ const follow = (event: MouseEvent, link: FlowLink) => {
             · {{ value.origin }}</span
           >
         </dd>
+        <template v-if="value.kind">
+          <dt>Kind</dt>
+          <dd>{{ value.kind }}</dd>
+        </template>
         <template v-if="value.uses.length">
           <dt>Used as</dt>
           <dd>{{ value.uses.join(', ') }}</dd>

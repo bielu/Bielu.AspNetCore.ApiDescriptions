@@ -1,7 +1,8 @@
 import type { ArazzoDocument, ArazzoStep, ArazzoWorkflow } from '../types'
 import { parseExpression, stepExpressions, workflowExpressions } from './expressions'
 import type { SpecFamily } from './target-spec'
-import { workflowLabel, type WorkflowGraph, type WorkflowGraphEdge, type WorkflowGraphNode } from './workflow-graph'
+import type { ValueKind } from './value-kind'
+import { workflowLabel, type EdgeLabelPart, type WorkflowGraph, type WorkflowGraphEdge, type WorkflowGraphNode } from './workflow-graph'
 
 /** The node standing for the workflow's inputs. */
 export const INPUTS_NODE_ID = '::inputs'
@@ -36,7 +37,8 @@ const producerOf = (expression: string, workflow: ArazzoWorkflow, stepIds: Set<s
  * step, the other workflows whose outputs it reads, and its own outputs, with an arrow from where each value
  * comes from to everything that reads it, labelled with the names it carries ("orderId, total"). A value read
  * through a JSON Pointer is labelled with it (`order#/id`), so the label says the arrow carries the id, not the
- * whole order; read both ways, it is labelled both ways (`order, order#/id`).
+ * whole order; read both ways, it is labelled both ways (`order, order#/id`). With `kindOf`, each value is
+ * followed by a tag of where it comes from (`order#/id body, etag header, status HTTP`), drawn in its kind's colour.
  *
  * Built from the same Runtime Expressions the step details link (`$inputs.<name>`,
  * `$steps.<id>.outputs.<name>`, `$workflows.<id>.outputs.<name>`). A step that reads and produces nothing is
@@ -47,6 +49,7 @@ export const buildDataFlowGraph = (
   document: ArazzoDocument,
   workflow: ArazzoWorkflow | undefined,
   specOf?: (step: ArazzoStep, document: ArazzoDocument) => SpecFamily | undefined,
+  kindOf?: (producer: string, name: string) => ValueKind | undefined,
 ): WorkflowGraph => {
   const graph: WorkflowGraph = { nodes: [], edges: [], groups: [], bands: [] }
   const steps = workflow?.steps ?? []
@@ -105,7 +108,12 @@ export const buildDataFlowGraph = (
     for (const [to, readings] of byConsumer) {
       // `values` are the output names the flow details look up; the label adds the pointers they are read through.
       const values = [...new Set([...readings].map((reading) => reading.split('#')[0]!))].sort()
-      edges.push({ from, to, kind: 'next', label: [...readings].sort().join(', '), values })
+      const labelParts = [...readings].sort().flatMap((reading, index): EdgeLabelPart[] => {
+        const kind = kindOf?.(from, reading.split('#')[0]!)
+        return [...(index ? [{ text: ', ' }] : []), { text: reading }, ...(kind ? [{ text: ` ${kind.tag}`, kind: kind.kind }] : [])]
+      })
+      const label = labelParts.map((part) => part.text).join('')
+      edges.push({ from, to, kind: 'next', label, values, ...(labelParts.some((part) => part.kind) ? { labelParts } : {}) })
     }
   }
   // In the order the nodes are drawn, so the layout reads top-down the way the document does.

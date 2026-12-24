@@ -14,6 +14,7 @@ import { operationResponses, statusCodesIn } from './openapi-exchange'
 import { deref, parseJsonPointer, resolveStepTarget, targetMessages, type StepTarget } from './resolve-target'
 import { schemaNavigationId, targetNavigationId } from './target-link'
 import { resolveReusables } from './reusable'
+import { valueKind } from './value-kind'
 
 type AnyRecord = Record<string, any>
 
@@ -26,6 +27,8 @@ export type FlowValue = {
   source: string
   /** Where the value comes from, in words: "201 response body of POST /orders", "the workflow's inputs". */
   origin?: string
+  /** What kind of value it is, as its arrow's tag says: "HTTP response header etag", "Kafka message header traceId". */
+  kind?: string
   /** The value's schema as one property row (type, format, bounds, nested properties), when it can be found. */
   schema?: SchemaPropertyRow
   /** Where the consumer uses it: "path parameter orderId", "request body", "output total". */
@@ -350,6 +353,7 @@ export const describeFlow = (
     )
     const step = workflow.steps?.find((candidate) => candidate.stepId === producer)
     const output = step ? outputOf(step, name) : undefined
+    const kind = valueKind(document, workflow, producer, name, documents)
     const own = producer === INPUTS_NODE_ID
       ? `$inputs.${name}`
       : producer.startsWith('::workflow:')
@@ -358,7 +362,9 @@ export const describeFlow = (
     return pointers.map((pointer) => {
       const reading = places.find((candidate) => candidate.pointer === pointer)?.reading
       // Described where it is made; a pointer the consumer adds (`$steps.a.outputs.order#/id`) narrows it.
-      const found = sourceSchema(document, workflow, pointer ? `${own}#${pointer}` : own, documents, 0, workflowNavId)
+      const described = sourceSchema(document, workflow, pointer ? `${own}#${pointer}` : own, documents, 0, workflowNavId)
+      // A status code, URL or method has no document schema; its kind says what it is.
+      const found = described.schema === undefined && !pointer && kind?.schema ? { ...described, schema: kind.schema, root: {} } : described
       const rowName = pointer ? (parseJsonPointer(pointer).pop() ?? name) : name
       const rows = found.schema !== undefined ? schemaPropertyRows({ type: 'object', properties: { [rowName]: found.schema } }, found.root) : undefined
       // The producer's expression, with the consumer's pointer joined onto it: `$response.body` and `#/id` → `$response.body#/id`.
@@ -374,6 +380,7 @@ export const describeFlow = (
         name: pointer ? `${name}#${pointer}` : name,
         source: produced ?? reading ?? name,
         ...(found.origin ? { origin: found.origin } : {}),
+        ...(kind ? { kind: kind.description } : {}),
         ...(rows?.[0] ? { schema: rows[0] } : {}),
         uses: [...new Set(places.filter((candidate) => candidate.pointer === pointer).map(({ place }) => place))],
         ...(found.link ? { link: found.link } : {}),
