@@ -29,6 +29,7 @@ import { STEP_EXPAND_EVENT, type WorkflowView } from '../helpers/navigation'
 import { buildDataFlowGraph } from '../helpers/data-flow'
 import { buildSequence } from '../helpers/sequence'
 import { describeFlow } from '../helpers/data-flow-values'
+import { valueKind } from '../helpers/value-kind'
 import {
   resolveReusables,
   resolveReusablesWithReference,
@@ -270,7 +271,19 @@ const specOf = (step: StepObject, owner: ArazzoDocument) =>
 const diagram = computed(() =>
   overviewView.value === 'data'
     ? layoutWorkflowGraph(
-        buildDataFlowGraph(props.document, workflow.value, specOf),
+        buildDataFlowGraph(
+          props.document,
+          workflow.value,
+          specOf,
+          (producer, name) =>
+            valueKind(
+              props.document,
+              workflow.value!,
+              producer,
+              name,
+              props.documents,
+            ),
+        ),
       )
     : layoutWorkflowGraph(
         // A step of an expanded workflow from another Arazzo document resolves its target in that document.

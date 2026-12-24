@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { specLabel, type SpecFamily } from '../helpers/target-spec'
+import { VALUE_KIND_ORDER, type ValueKindName } from '../helpers/value-kind'
 import type { WorkflowLayout, WorkflowView } from '../helpers/workflow-graph'
 
 /**
@@ -47,6 +48,23 @@ const landsOnPage = (kind: 'success' | 'failure'): boolean =>
         (node) => node.id === edge.to && node.kind === kind,
       ),
   )
+/** The kinds of the values the Data flow arrows tag, in a fixed order, each with what its tag means. */
+const valueKinds = computed(() => {
+  const used = new Set(
+    props.layout.edges.flatMap((edge) =>
+      (edge.labelParts ?? []).flatMap((part) => (part.kind ? [part.kind] : [])),
+    ),
+  )
+  return VALUE_KIND_ORDER.filter((kind) => used.has(kind))
+})
+const KIND_LEGEND: Record<ValueKindName, string> = {
+  'input': 'input: workflow input',
+  'body': 'body: HTTP response body',
+  'header': 'header: HTTP response header',
+  'http': 'HTTP: status code, URL, method or request',
+  'payload': 'payload: message payload',
+  'message-header': 'kafka header, sqs header…: message header, by protocol',
+}
 const successPage = computed(() => pages.value && landsOnPage('success'))
 const failurePages = computed(() => pages.value && landsOnPage('failure'))
 
@@ -85,6 +103,14 @@ const name = (family: SpecFamily): string =>
           border-top-style: solid;
         " />
       Values passed (named on the arrow; ⓘ shows what flows)
+    </li>
+    <li
+      v-for="kind in valueKinds"
+      :key="kind">
+      <span
+        class="ba-diagram-legend-swatch"
+        :class="`ba-flow-kind-${kind}`" />
+      {{ KIND_LEGEND[kind] }}
     </li>
     <li v-if="pageBands">
       <span class="ba-diagram-legend-band" />

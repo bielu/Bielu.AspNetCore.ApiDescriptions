@@ -400,7 +400,16 @@ const label = computed(
               (edge.values?.length ? FLOW_ICON_ROOM / 2 : 0)
             "
             :y="edge.labelPosition.y">
-            {{ edge.label }}
+            <!-- A Data flow label: each value, then the tag of where it comes from in its kind's colour. -->
+            <template v-if="edge.labelParts">
+              <tspan
+                v-for="(part, partIndex) in edge.labelParts"
+                :key="partIndex"
+                :class="part.kind && `ba-flow-tag ba-flow-tag-${part.kind}`">
+                {{ part.text }}
+              </tspan>
+            </template>
+            <template v-else>{{ edge.label }}</template>
           </text>
           <!-- An info icon at the label's right end: the label opens what flows along the arrow. -->
           <g

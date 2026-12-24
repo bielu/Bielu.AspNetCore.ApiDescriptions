@@ -372,6 +372,7 @@ describe('the Data flow details', () => {
     expect(wrapper.text()).toContain('From create to paid')
     expect(wrapper.find('.ba-flow-facts').text()).toContain('$response.body#/id')
     expect(wrapper.find('.ba-flow-facts').text()).toContain('query parameter order, correlation')
+    expect(wrapper.find('.ba-flow-facts').text()).toContain('KindHTTP response body')
     expect(wrapper.find('.ba-schema-name').text()).toBe('orderId')
     expect(wrapper.find('.ba-flow-no-schema').exists()).toBe(false)
   })
@@ -435,15 +436,15 @@ describe('the Data flow details', () => {
     // Act
     wrapper = await mountIn('data')
     const labels = wrapper.findAll('.ba-overview .ba-diagram-edge-label')
-    const sku = labels.find((label) => label.find('text').text() === 'sku')!
+    const sku = labels.find((label) => label.find('text').text() === 'sku input')!
     const technical = await mountIn('technical')
 
     // Assert
     expect(labels.length).toBeGreaterThan(0)
     expect(labels.every((label) => label.find('.ba-diagram-flow-icon').exists())).toBe(true)
     expect(sku.find('.ba-diagram-flow-icon').attributes('aria-hidden')).toBe('true')
-    // "sku": three characters at 6.2px, 12px of padding and 14px for the icon.
-    expect(Number(sku.find('rect').attributes('width'))).toBeCloseTo(3 * 6.2 + 12 + 14, 1)
+    // "sku input": nine characters at 6.2px, 12px of padding and 14px for the icon.
+    expect(Number(sku.find('rect').attributes('width'))).toBeCloseTo(9 * 6.2 + 12 + 14, 1)
     expect(technical.find('.ba-overview .ba-diagram-flow-icon').exists()).toBe(false)
     technical.unmount()
   })
@@ -456,7 +457,7 @@ describe('the Data flow details', () => {
     await flushPromises()
     const dialog = wrapper.find('dialog.ba-flow-dialog').element as HTMLDialogElement
     const showModal = vi.spyOn(dialog, 'showModal').mockImplementation(() => undefined)
-    const label = wrapper.findAll('.ba-overview .ba-diagram-edge-label.ba-diagram-link').find((candidate) => candidate.find('text').text() === 'orderId')!
+    const label = wrapper.findAll('.ba-overview .ba-diagram-edge-label.ba-diagram-link').find((candidate) => candidate.find('text').text() === 'orderId body')!
 
     // Act
     await (how === 'click' ? label.trigger('click') : label.trigger('keydown', { key: 'Enter' }))
