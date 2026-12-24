@@ -165,6 +165,30 @@ describe('describeFlow', () => {
     })
   })
 
+  it('keeps a Selector Object output as written, with the pointer its reader adds after it', () => {
+    // Arrange
+    const create = { ...placeOrder.steps[0]!, outputs: { total: { context: '$response.body', selector: '/total', type: 'jsonpointer' } } }
+    const reader: Workflow = { ...placeOrder, steps: [create as never], outputs: { amount: '$steps.create.outputs.total#/amount' } }
+
+    // Act
+    const [total] = describeFlow({ ...document, workflows: [reader] }, reader, 'create', OUTPUTS_NODE_ID, ['total'], documents)
+
+    // Assert
+    expect(total).toMatchObject({ name: 'total#/amount', source: '$response.body · /total · #/amount', schema: { name: 'amount', type: 'number' } })
+  })
+
+  it('finds no schema for a pointer naming a key the schema does not declare, inherited ones included', () => {
+    // Arrange
+    const reader: Workflow = { ...placeOrder, outputs: { odd: '$steps.create.outputs.total#/constructor' } }
+
+    // Act
+    const [total] = describeFlow({ ...document, workflows: [reader] }, reader, 'create', OUTPUTS_NODE_ID, ['total'], documents)
+
+    // Assert
+    expect(total).toMatchObject({ name: 'total#/constructor', uses: ['workflow output odd'] })
+    expect(total!.schema).toBeUndefined()
+  })
+
   it('describes an input by the inputs schema, a message payload by the message, and a header by name only', () => {
     // Act
     const [sku] = describeFlow(document, placeOrder, INPUTS_NODE_ID, 'create', ['sku'], documents)

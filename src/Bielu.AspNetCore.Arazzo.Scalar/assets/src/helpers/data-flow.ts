@@ -65,8 +65,9 @@ export const buildDataFlowGraph = (
       }
       const byConsumer = flows.get(producer.node) ?? new Map<string, Set<string>>()
       flows.set(producer.node, byConsumer)
-      const hash = expression.indexOf('#')
-      const reading = hash < 0 ? producer.name : `${producer.name}${expression.slice(hash)}`
+      // A trailing `#` with no pointer after it reads the whole value, as describeFlow lists it.
+      const pointer = expression.includes('#') ? expression.slice(expression.indexOf('#') + 1) : ''
+      const reading = pointer ? `${producer.name}#${pointer}` : producer.name
       byConsumer.set(consumer, (byConsumer.get(consumer) ?? new Set()).add(reading))
     }
   }

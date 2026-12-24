@@ -121,6 +121,23 @@ describe('buildDataFlowGraph', () => {
     ])
   })
 
+  it('labels a read with an empty pointer as the whole value', () => {
+    // Arrange
+    const bank: Workflow = {
+      workflowId: 'bank',
+      steps: [
+        { stepId: 'get', outputs: { bank: '$response.body' } },
+        { stepId: 'update', parameters: [{ name: 'b', in: 'query', value: '$steps.get.outputs.bank#' }], requestBody: { payload: '$steps.get.outputs.bank' } },
+      ],
+    }
+
+    // Act
+    const graph = buildDataFlowGraph({ arazzo: '1.1.0', workflows: [bank] }, bank)
+
+    // Assert
+    expect(graph.edges.map((edge) => edge.label)).toEqual(['bank'])
+  })
+
   it('is empty without steps', () => {
     // Act / Assert
     expect(buildDataFlowGraph(document, undefined).nodes).toEqual([])

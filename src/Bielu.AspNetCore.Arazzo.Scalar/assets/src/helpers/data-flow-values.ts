@@ -63,7 +63,7 @@ const schemaAt = (root: AnyRecord, schema: unknown, segments: string[], refs: st
     const parts = [node, ...(['allOf', 'oneOf', 'anyOf'] as const).flatMap((key) => (Array.isArray(node[key]) ? node[key] : []))]
       .map((part) => deref(root, part))
       .filter(isRecord)
-    const property = parts.find((part) => isRecord(part.properties) && segment in part.properties)
+    const property = parts.find((part) => isRecord(part.properties) && Object.prototype.hasOwnProperty.call(part.properties, segment))
     if (property) {
       current = property.properties[segment]
     } else if (/^\d+$/.test(segment) && parts.some((part) => part.items !== undefined)) {
@@ -362,11 +362,14 @@ export const describeFlow = (
       const rowName = pointer ? (parseJsonPointer(pointer).pop() ?? name) : name
       const rows = found.schema !== undefined ? schemaPropertyRows({ type: 'object', properties: { [rowName]: found.schema } }, found.root) : undefined
       // The producer's expression, with the consumer's pointer joined onto it: `$response.body` and `#/id` → `$response.body#/id`.
-      const produced = output && pointer && !output.selected
-        ? `${output.text}${output.text.includes('#') ? '' : '#'}${pointer}`
-        : output && !pointer
+      // A Selector Object's context and selector are kept as they are, the pointer shown after them: `$response.body · /total · #/amount`.
+      const produced = !output
+        ? undefined
+        : !pointer
           ? output.text
-          : undefined
+          : output.selected
+            ? `${output.text} · #${pointer}`
+            : `${output.text}${output.text.includes('#') ? '' : '#'}${pointer}`
       return {
         name: pointer ? `${name}#${pointer}` : name,
         source: produced ?? reading ?? name,
