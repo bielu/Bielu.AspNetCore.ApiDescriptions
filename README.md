@@ -36,6 +36,9 @@ Around it, the repository ships libraries, CLI tools and [Scalar](https://scalar
 transformations, an [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727) API catalog, [CloudEvents](https://cloudevents.io/),
 [LikeC4](https://likec4.dev/) architecture models and more.
 
+The repository is .NET-first, but the Scalar plugins are also published on npm as `@bielu/scalar-*`, so a static
+page or a JavaScript app can use them with no ASP.NET Core app behind it (see [Scalar plugins](#scalar-plugins)).
+
 ![An Arazzo workflow in the Scalar API Reference, next to the OpenAPI and AsyncAPI documents its steps call](docs/images/arazzo/scalar-workflow-overview.jpg)
 
 ## At a glance
