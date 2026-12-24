@@ -34,7 +34,9 @@ const producerOf = (expression: string, workflow: ArazzoWorkflow, stepIds: Set<s
 /**
  * The workflow as data passed between its parts, rather than as the order its steps run in: its inputs, each
  * step, the other workflows whose outputs it reads, and its own outputs, with an arrow from where each value
- * comes from to everything that reads it, labelled with the names it carries ("orderId, total").
+ * comes from to everything that reads it, labelled with the names it carries ("orderId, total"). A value read
+ * through a JSON Pointer is labelled with it (`order#/id`), so the label says the arrow carries the id, not the
+ * whole order; read both ways, it is labelled both ways (`order, order#/id`).
  *
  * Built from the same Runtime Expressions the step details link (`$inputs.<name>`,
  * `$steps.<id>.outputs.<name>`, `$workflows.<id>.outputs.<name>`). A step that reads and produces nothing is
@@ -53,7 +55,7 @@ export const buildDataFlowGraph = (
   }
   const stepIds = new Set(steps.map((step) => step.stepId))
 
-  /** producer → consumer → the names passed. */
+  /** producer → consumer → the names passed, each with the JSON Pointer it is read through, if any (`order#/id`). */
   const flows = new Map<string, Map<string, Set<string>>>()
   const read = (consumer: string, expressions: string[]) => {
     for (const expression of expressions) {
@@ -63,7 +65,10 @@ export const buildDataFlowGraph = (
       }
       const byConsumer = flows.get(producer.node) ?? new Map<string, Set<string>>()
       flows.set(producer.node, byConsumer)
-      byConsumer.set(consumer, (byConsumer.get(consumer) ?? new Set()).add(producer.name))
+      // A trailing `#` with no pointer after it reads the whole value, as describeFlow lists it.
+      const pointer = expression.includes('#') ? expression.slice(expression.indexOf('#') + 1) : ''
+      const reading = pointer ? `${producer.name}#${pointer}` : producer.name
+      byConsumer.set(consumer, (byConsumer.get(consumer) ?? new Set()).add(reading))
     }
   }
   for (const step of steps) {
@@ -97,9 +102,10 @@ export const buildDataFlowGraph = (
   const order = new Map(graph.nodes.map((node, index) => [node.id, index]))
   const edges: WorkflowGraphEdge[] = []
   for (const [from, byConsumer] of flows) {
-    for (const [to, names] of byConsumer) {
-      const values = [...names].sort()
-      edges.push({ from, to, kind: 'next', label: values.join(', '), values })
+    for (const [to, readings] of byConsumer) {
+      // `values` are the output names the flow details look up; the label adds the pointers they are read through.
+      const values = [...new Set([...readings].map((reading) => reading.split('#')[0]!))].sort()
+      edges.push({ from, to, kind: 'next', label: [...readings].sort().join(', '), values })
     }
   }
   // In the order the nodes are drawn, so the layout reads top-down the way the document does.

@@ -63,7 +63,7 @@ const schemaAt = (root: AnyRecord, schema: unknown, segments: string[], refs: st
     const parts = [node, ...(['allOf', 'oneOf', 'anyOf'] as const).flatMap((key) => (Array.isArray(node[key]) ? node[key] : []))]
       .map((part) => deref(root, part))
       .filter(isRecord)
-    const property = parts.find((part) => isRecord(part.properties) && segment in part.properties)
+    const property = parts.find((part) => isRecord(part.properties) && Object.prototype.hasOwnProperty.call(part.properties, segment))
     if (property) {
       current = property.properties[segment]
     } else if (/^\d+$/.test(segment) && parts.some((part) => part.items !== undefined)) {
@@ -322,6 +322,9 @@ const placesIn = (
  * found (its document isn't loaded, a header, another workflow's output) still says where it comes from.
  * Each value links to where it is defined: its named schema's page in Scalar, else the operation or channel
  * that makes it, or (with `workflowNavId`, the workflow's section id) its row in the workflow's inputs.
+ * A value the consumer reads both whole and through a JSON Pointer (`$steps.a.outputs.order` as the request
+ * body, `$steps.a.outputs.order#/id` as a path parameter) is listed once per way it is read, each with its own
+ * schema and uses: `order`, then `order#/id`.
  */
 export const describeFlow = (
   document: ArazzoDocument,
@@ -332,28 +335,48 @@ export const describeFlow = (
   documents: Record<string, unknown>,
   workflowNavId?: string,
 ): FlowValue[] =>
-  names.map((name) => {
-    const places = placesIn(document, workflow, consumer).flatMap(({ place, value }) => {
-      const reading = expressionsOf(value).find((expression) => readsFrom(expression, producer, name))
-      return reading ? [{ place, reading }] : []
-    })
+  names.flatMap((name) => {
+    // Every expression of each place that reads the value, with the JSON Pointer it adds ('' for the whole value).
+    const places = placesIn(document, workflow, consumer).flatMap(({ place, value }) =>
+      [...new Set(expressionsOf(value).filter((expression) => readsFrom(expression, producer, name)))].map((reading) => ({
+        place,
+        reading,
+        pointer: reading.includes('#') ? reading.slice(reading.indexOf('#') + 1) : '',
+      })),
+    )
+    // The whole value first, then each pointer in the order the consumer reads it.
+    const pointers = [...new Set(['', ...places.map(({ pointer }) => pointer)])].filter(
+      (pointer) => pointer || !places.length || places.some((candidate) => !candidate.pointer),
+    )
     const step = workflow.steps?.find((candidate) => candidate.stepId === producer)
-    const produced = step ? outputOf(step, name)?.text : undefined
-    const reading = places[0]?.reading
-    // Described where it is made; a reading with a pointer into it (`$steps.a.outputs.order#/id`) narrows it.
+    const output = step ? outputOf(step, name) : undefined
     const own = producer === INPUTS_NODE_ID
       ? `$inputs.${name}`
       : producer.startsWith('::workflow:')
         ? `$workflows.${producer.slice('::workflow:'.length)}.outputs.${name}`
         : `$steps.${producer}.outputs.${name}`
-    const found = sourceSchema(document, workflow, reading?.includes('#') ? reading : own, documents, 0, workflowNavId)
-    const rows = found.schema !== undefined ? schemaPropertyRows({ type: 'object', properties: { [name]: found.schema } }, found.root) : undefined
-    return {
-      name,
-      source: produced ?? reading ?? name,
-      ...(found.origin ? { origin: found.origin } : {}),
-      ...(rows?.[0] ? { schema: rows[0] } : {}),
-      uses: [...new Set(places.map(({ place }) => place))],
-      ...(found.link ? { link: found.link } : {}),
-    }
+    return pointers.map((pointer) => {
+      const reading = places.find((candidate) => candidate.pointer === pointer)?.reading
+      // Described where it is made; a pointer the consumer adds (`$steps.a.outputs.order#/id`) narrows it.
+      const found = sourceSchema(document, workflow, pointer ? `${own}#${pointer}` : own, documents, 0, workflowNavId)
+      const rowName = pointer ? (parseJsonPointer(pointer).pop() ?? name) : name
+      const rows = found.schema !== undefined ? schemaPropertyRows({ type: 'object', properties: { [rowName]: found.schema } }, found.root) : undefined
+      // The producer's expression, with the consumer's pointer joined onto it: `$response.body` and `#/id` → `$response.body#/id`.
+      // A Selector Object's context and selector are kept as they are, the pointer shown after them: `$response.body · /total · #/amount`.
+      const produced = !output
+        ? undefined
+        : !pointer
+          ? output.text
+          : output.selected
+            ? `${output.text} · #${pointer}`
+            : `${output.text}${output.text.includes('#') ? '' : '#'}${pointer}`
+      return {
+        name: pointer ? `${name}#${pointer}` : name,
+        source: produced ?? reading ?? name,
+        ...(found.origin ? { origin: found.origin } : {}),
+        ...(rows?.[0] ? { schema: rows[0] } : {}),
+        uses: [...new Set(places.filter((candidate) => candidate.pointer === pointer).map(({ place }) => place))],
+        ...(found.link ? { link: found.link } : {}),
+      }
+    })
   })

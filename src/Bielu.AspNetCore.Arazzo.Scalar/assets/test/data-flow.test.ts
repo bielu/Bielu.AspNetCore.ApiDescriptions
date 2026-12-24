@@ -93,6 +93,51 @@ describe('buildDataFlowGraph', () => {
     ])
   })
 
+  it('labels a value read through a JSON Pointer with it, and one read both ways both ways, looking up the output name', () => {
+    // Arrange
+    const bank: Workflow = {
+      workflowId: 'bank',
+      steps: [
+        { stepId: 'get', outputs: { bank: '$response.body', etag: '$response.header.etag' } },
+        {
+          stepId: 'update',
+          parameters: [
+            { name: 'id', in: 'path', value: '$steps.get.outputs.bank#/id' },
+            { name: 'If-Match', in: 'header', value: '$steps.get.outputs.etag' },
+          ],
+          requestBody: { payload: '$steps.get.outputs.bank' },
+        },
+      ],
+      outputs: { bankId: '$steps.get.outputs.bank#/id', etag: '$steps.get.outputs.etag' },
+    }
+
+    // Act
+    const graph = buildDataFlowGraph({ arazzo: '1.1.0', workflows: [bank] }, bank)
+
+    // Assert
+    expect(graph.edges.map((edge) => [`${edge.from} → ${edge.to}: ${edge.label}`, edge.values])).toEqual([
+      ['get → update: bank, bank#/id, etag', ['bank', 'etag']],
+      [`get → ${OUTPUTS_NODE_ID}: bank#/id, etag`, ['bank', 'etag']],
+    ])
+  })
+
+  it('labels a read with an empty pointer as the whole value', () => {
+    // Arrange
+    const bank: Workflow = {
+      workflowId: 'bank',
+      steps: [
+        { stepId: 'get', outputs: { bank: '$response.body' } },
+        { stepId: 'update', parameters: [{ name: 'b', in: 'query', value: '$steps.get.outputs.bank#' }], requestBody: { payload: '$steps.get.outputs.bank' } },
+      ],
+    }
+
+    // Act
+    const graph = buildDataFlowGraph({ arazzo: '1.1.0', workflows: [bank] }, bank)
+
+    // Assert
+    expect(graph.edges.map((edge) => edge.label)).toEqual(['bank'])
+  })
+
   it('is empty without steps', () => {
     // Act / Assert
     expect(buildDataFlowGraph(document, undefined).nodes).toEqual([])
