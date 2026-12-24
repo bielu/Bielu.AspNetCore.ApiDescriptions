@@ -327,7 +327,7 @@ onBeforeUnmount(() => {
       </p>
       <div
         v-if="description"
-        class="ba-markdown"
+        class="ba-markdown markdown"
         v-html="description" />
       <ArazzoExtensions :of="documentExtensions" />
 

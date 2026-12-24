@@ -87,7 +87,7 @@ const statusClass = (status: string): string =>
     </div>
     <div
       v-if="requestBody.description"
-      class="ba-markdown ba-target-summary"
+      class="ba-markdown markdown ba-target-summary"
       v-html="renderMarkdown(requestBody.description)" />
     <ArazzoSchemaProperties
       v-if="rowsOf(requestContent, requestBody.root)?.length"
