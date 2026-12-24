@@ -109,7 +109,7 @@ placeOrder workflow it invokes; the `cancelled` action's `goto` to placeOrder is
   has one, a sample for known string formats such as `uuid` and `date-time`, and the number for a .NET
   number also read from a string), shared parameters, steps, success
   and failure actions, and outputs.
-- A workflow overview beside the steps: a flowchart of the steps, with arrows for `dependsOn` (or
+- A workflow overview beside the steps (above them when the view is narrower than 960px): a flowchart of the steps, with arrows for `dependsOn` (or
   document order) and labeled success and failure branches for `onSuccess`/`onFailure`: each branch
   shows its criteria, and an action without criteria (the catch-all) reads "otherwise"; hovering a
   branch's label shows the action's name. Drag to pan,

@@ -509,7 +509,10 @@ const closeFlowOnBackdrop = (event: MouseEvent) => {
       v-html="description" />
     <ArazzoExtensions :of="workflow" />
 
-    <!-- The steps, with the overview beside them once the view is 960px wide; it stays in sight while they scroll. -->
+    <!--
+      The steps, with the overview beside them once the view is 960px wide, where it stays in sight while they
+      scroll. Narrower, the overview comes first: the picture of the workflow, then the details of its steps.
+    -->
     <div
       v-show="!classic || open"
       class="ba-workflow-content grid [grid-template-columns:minmax(0,1fr)] [align-items:start] gap-8 @min-[960px]/bielu-arazzo:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -596,7 +599,7 @@ const closeFlowOnBackdrop = (event: MouseEvent) => {
 
       <aside
         v-if="diagram.nodes.length"
-        class="ba-workflow-aside mt-4 min-w-0">
+        class="ba-workflow-aside order-first mt-4 min-w-0 @min-[960px]/bielu-arazzo:order-none">
         <div
           class="ba-overview rounded-lg border border-border bg-b-1 p-3 @min-[960px]/bielu-arazzo:sticky @min-[960px]/bielu-arazzo:top-[calc(var(--refs-viewport-offset,0px)+24px)]">
           <!-- The tabs have a row of their own: the header is the title, and the actions kept together on the right. -->
