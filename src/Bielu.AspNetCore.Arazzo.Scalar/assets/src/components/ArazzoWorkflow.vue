@@ -505,7 +505,7 @@ const closeFlowOnBackdrop = (event: MouseEvent) => {
 
     <div
       v-if="description"
-      class="ba-markdown"
+      class="ba-markdown markdown"
       v-html="description" />
     <ArazzoExtensions :of="workflow" />
 

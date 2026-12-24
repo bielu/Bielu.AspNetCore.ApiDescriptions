@@ -473,7 +473,7 @@ const nestedVerb = (kind: string): string =>
 
       <div
         v-if="description"
-        class="ba-markdown"
+        class="ba-markdown markdown"
         v-html="description" />
 
       <div
@@ -592,7 +592,7 @@ const nestedVerb = (kind: string): string =>
         </div>
         <div
           v-if="targetDetails"
-          class="ba-markdown ba-target-summary"
+          class="ba-markdown markdown ba-target-summary"
           v-html="targetDetails" />
         <div
           v-if="targetParameterRows.length"

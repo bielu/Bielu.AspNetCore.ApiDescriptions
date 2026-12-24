@@ -34,7 +34,7 @@ defineProps<{
       </div>
       <div
         v-if="row.description"
-        class="ba-markdown ba-schema-description"
+        class="ba-markdown markdown ba-schema-description"
         v-html="renderMarkdown(row.description)" />
       <details
         v-if="row.children?.length"
