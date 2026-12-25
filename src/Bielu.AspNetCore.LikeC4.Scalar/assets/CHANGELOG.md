@@ -1,5 +1,11 @@
 # @bielu/scalar-likec4
 
+## 0.1.2
+
+### Patch Changes
+
+- [#468](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/468) [`ede7e51`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/ede7e51f9a46fff3b9eb9f55d74c45a06a732855) Thanks [@bielu](https://github.com/bielu)! - LikeC4 for Scalar: Markdown in view descriptions and dynamic-view step notes now renders with Scalar's own Markdown styles, so headings, lists, tables and code blocks no longer read as plain text.
+
 ## 0.1.1
 
 ### Patch Changes
