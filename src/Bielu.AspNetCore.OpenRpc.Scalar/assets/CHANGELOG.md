@@ -1,5 +1,11 @@
 # @bielu/scalar-openrpc
 
+## 0.1.1
+
+### Patch Changes
+
+- [#467](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/467) [`24970f5`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/24970f55b9f10e4f72f643e4419cad090d3788ad) Thanks [@bielu](https://github.com/bielu)! - OpenRPC for Scalar: Markdown in descriptions (the document, methods, components, schemas, examples) now renders with Scalar's own Markdown styles, so headings, lists, tables and code blocks no longer read as plain text.
+
 ## 0.1.0
 
 ### Minor Changes

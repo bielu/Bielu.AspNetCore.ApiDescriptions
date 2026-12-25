@@ -1,5 +1,33 @@
 # @bielu/scalar-arazzo
 
+## 1.4.0
+
+### Minor Changes
+
+- [#472](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/472) [`11520ae`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/11520ae59792190b8beebcbf0a56cd20c3d6a696) Thanks [@bielu](https://github.com/bielu)! - The Data flow view tags each value on an arrow with where it comes from, in its own colour: `body` or `header` of an HTTP response, `HTTP` for `$statusCode`, `$url`, `$method` and `$request.*`, `payload` of a message, a message header named by the protocol of its channel (`kafka header`, `sqs header`, or `message header`), or `input`. The legend lists the tags in use, and the flow details gain a Kind line; an HTTP call value gets the schema its kind has (a status code is an integer).
+
+- [#464](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/464) [`379c9d3`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/379c9d37d337e3a60efb6f071e08a781e3bbe5cd) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: steps now start collapsed, each showing its one-line summary, so a long workflow reads as a list of its steps. "Expand steps" opens them all, the chevron opens one, and clicking a step in the overview still opens it. A page opened on a step's own link starts with that step open (#461).
+
+### Patch Changes
+
+- [#470](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/470) [`5b15582`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/5b15582b994f9d29a51220fd5539d03a7dc1094e) Thanks [@bielu](https://github.com/bielu)! - The Data flow details list a value read both whole and through a JSON Pointer (`$steps.getBank.outputs.bank` as the request body, `$steps.getBank.outputs.bank#/id` as a path parameter) once per way it is read, each with its own schema and uses, instead of one entry with the pointer's schema. The Data flow arrows name the pointer a value is read through as well (`banks#/count`, `bank#/id, etag`), so an arrow no longer reads as carrying the whole object when only one property flows.
+
+- [#463](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/463) [`b8db3df`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/b8db3df7ae463e869716dc1b1d0f33a53e6f39c9) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: Markdown in descriptions (workflows, steps, operations, request bodies, schema properties) now renders with Scalar's own Markdown styles, so headings, lists, tables and code blocks look as they do in Scalar's OpenAPI reference instead of reading as plain text (#461).
+
+- [#456](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/456) [`044b09f`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/044b09f7a03cbf45e1c4eccbc4bc3bbc6d04b2de) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: a step that targets an OpenAPI 3.2 `query` operation, or an `additionalOperations` entry such as `COPY`, now resolves, by `operationId` or by `operationPath` (`#/paths/~1orders/additionalOperations/COPY`), and shows its method and path. An `operationPath` that points at a Path Item field that is no operation, such as `servers`, is no longer taken for one.
+
+  A step on one of two methods that differ only in case (`COPY` and `copy`, distinct operations in OpenAPI 3.2) links to its own sidebar entry.
+
+- [#479](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/479) [`66e6e97`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/66e6e97675c9d78fe2b2590c9ca51db8ab98894e) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: a step's operation shows its summary under the call signature, beside its document's title, in place of its `operationId` (`Get a bank · Bank API` rather than `GetBank · Bank API`), and no longer repeats the summary on a line of its own. The `operationId` stays as the summary's tooltip, and is still shown when the operation has no summary (#478).
+
+- [#465](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/465) [`0008156`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/00081563f3ac55f31b7fe9b24743da42f43fdb43) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: when the view is narrower than 960px, a workflow's overview now comes right after its description, before the inputs and steps, instead of after the last step. Wider views keep it beside the steps (#461).
+
+- [#477](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/477) [`3b0a3ea`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/3b0a3ea2c16e3ac0e1a4abd3b736db37c3bd85b7) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: the Data flow details show the schema of a value a step reads from a response header (`$response.header.etag`), found in the Header Object the operation's response declares. The header name is matched without regard to case, as HTTP headers are (`etag` finds `ETag`), a `$ref` to `#/components/headers/…` is followed, and a header given by `content` or (Swagger 2.0) by its own `type` is read as well. Before, every response header showed "No schema found" (#476).
+
+- [#458](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/458) [`2937230`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/29372304ec598478f787219d9ebd4429a5145671) Thanks [@bielu](https://github.com/bielu)! - Arazzo for Scalar: a step that targets an OpenAPI webhook (OpenAPI 3.1+), by `operationId` or by `operationPath` (`#/webhooks/orderShipped/post`), now resolves, and its link opens the webhook in Scalar's sidebar.
+
+  Operations declared beside a Path Item `$ref`, under `paths` or `webhooks`, now resolve along with the ones in its target, and a webhook step lists the parameters of its Path Item.
+
 ## 1.3.2
 
 ### Patch Changes
