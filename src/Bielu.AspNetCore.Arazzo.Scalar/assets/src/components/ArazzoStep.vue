@@ -269,6 +269,15 @@ const targetSummary = computed((): string => {
   return typeof summary === 'string' ? summary : ''
 })
 
+/**
+ * Whether the target's summary stands in for its name beside the document title, under the signature
+ * (`Get a bank` rather than `GetBank`), as Scalar titles an operation by its summary. The name is
+ * kept as the summary's tooltip; a target without a signature (a workflow) keeps its own summary line.
+ */
+const summaryInMeta = computed(
+  () => !!targetSummary.value && !!targetSignature.value,
+)
+
 /** The title of the sibling document the target lives in, falling back to its workspace name. */
 const targetDocumentTitle = computed(() => {
   const value = target.value
@@ -543,12 +552,19 @@ const nestedVerb = (kind: string): string =>
         </div>
         <div
           v-if="
+            summaryInMeta ||
             (targetSignature && targetName !== targetSignature) ||
             targetDocumentTitle
           "
           class="ba-target-meta mx-0 mt-2 mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-(length:--scalar-small) wrap-anywhere text-c-3">
+          <span
+            v-if="summaryInMeta"
+            class="ba-target-meta-summary text-c-2"
+            :title="targetName || undefined"
+            >{{ targetSummary }}</span
+          >
           <code
-            v-if="
+            v-else-if="
               targetSignature && targetName && targetName !== targetSignature
             "
             >{{ targetName }}</code
@@ -556,7 +572,7 @@ const nestedVerb = (kind: string): string =>
           <span v-if="targetDocumentTitle">{{ targetDocumentTitle }}</span>
         </div>
         <div
-          v-if="targetSummary"
+          v-if="targetSummary && !summaryInMeta"
           class="ba-target-summary">
           {{ targetSummary }}
         </div>
