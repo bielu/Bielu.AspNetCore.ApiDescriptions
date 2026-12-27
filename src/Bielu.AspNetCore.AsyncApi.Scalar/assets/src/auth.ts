@@ -83,6 +83,13 @@ function hasSecretValue(secrets: AuthSecrets): boolean {
   )
 }
 
+/** Whether two names may stand for one document in the auth store: apart from case and slug differences, the same. */
+export function sameAuthName(a: string, b: string): boolean {
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // Names without any of those characters have nothing to compare but themselves.
+  return a === b || (normalize(a) !== '' && normalize(a) === normalize(b))
+}
+
 /**
  * Resolve the auth-store key for a document: an exact match first, then a normalised match
  * (case/slug differences). Returns the requested name unchanged when nothing matches, so the secret
@@ -91,11 +98,7 @@ function hasSecretValue(secrets: AuthSecrets): boolean {
 function resolveDocumentKey(auth: PluginAuthState, documentName: string): string {
   const store = auth.export() ?? {}
   if (store[documentName]) return documentName
-  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
-  const keys = Object.keys(store)
-  const normalized = keys.find((key) => normalize(key) === normalize(documentName))
-  if (normalized) return normalized
-  return documentName
+  return Object.keys(store).find((key) => sameAuthName(key, documentName)) ?? documentName
 }
 
 /**

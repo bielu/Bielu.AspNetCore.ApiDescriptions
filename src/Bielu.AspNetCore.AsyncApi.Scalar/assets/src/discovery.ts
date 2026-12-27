@@ -1,16 +1,7 @@
 import type { DiscoveryOptions, DocumentRef } from './types'
 
 /**
- * Minimal replica of Scalar's `slugify` + `slugger` pipeline from
- * `@scalar/helpers/string/slugify` + `@scalar/helpers/string/slugger`.
- *
- * Scalar stores each AsyncAPI document in its workspace under the key
- * `slugger(source.title)` — i.e. the lowercased, non-word-stripped,
- * space-collapsed version of the display title. The auth store is keyed by
- * the same string, so a console's `documentName` must match it exactly.
- *
- * We replicate only the subset we need (no options, no deduplication suffix)
- * to avoid a hard dependency on `@scalar/helpers`.
+ * Minimal replica of Scalar's `slugify` (`@scalar/helpers/string/slugify`), without a hard dependency on it.
  */
 function scalarSlugify(v: string): string {
   return v
@@ -23,48 +14,47 @@ function scalarSlugify(v: string): string {
     .replace(/^-+|-+$/g, '') // trim leading/trailing hyphens
 }
 
+/** Replica of Scalar's `slugger`: a slug seen before gets a number. */
+function scalarSlugger(): (value: string) => string {
+  const seen = new Map<string, number>()
+  return (value) => {
+    const base = scalarSlugify(value)
+    const count = seen.get(base)
+    seen.set(base, count === undefined ? 0 : count + 1)
+    return count === undefined ? base : `${base}-${count + 1}`
+  }
+}
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
+
 /**
- * Derives candidate documents straight from the Scalar configuration's `sources` (and the legacy
- * top-level `url`/`content`). Scalar already knows every document, so a console does not need them
+ * Derives candidate documents straight from the Scalar configuration's `sources` (or its top-level
+ * `url`/`content`). Scalar already knows every document, so a console does not need them
  * declared a second time — non-AsyncAPI sources are filtered out later.
  *
- * The `name` on each ref is set to `scalarSlugify(source.title)` so it matches the key that
- * Scalar's workspace store (and auth store) uses for the document — which is derived the same way
- * in `normalizeConfigurations` via `slug(source.title)`.
+ * The `name` on each ref is the slug Scalar gives the document (`normalizeConfigurations`), which its
+ * workspace, its auth store and the ids on the page go by. Hence one ref per source, in order, even
+ * for one whose content can't be read here or whose URL is there twice: they count for the slugs.
  */
 export function documentsFromScalarConfig(config: Record<string, any> | undefined): DocumentRef[] {
   if (!config) {
     return []
   }
-  const refs: DocumentRef[] = []
-  const seen = new Set<string>()
-
-  const nameFor = (title: unknown, fallback: string): string => {
-    const t = typeof title === 'string' && title ? title : null
-    return t ? scalarSlugify(t) : fallback
-  }
-
-  const addUrl = (url: unknown, title?: unknown) => {
-    if (typeof url === 'string' && url && !seen.has(url)) {
-      seen.add(url)
-      refs.push({ name: nameFor(title, url), url })
-    }
-  }
-  const addContent = (content: unknown, title?: unknown) => {
-    if (content && typeof content === 'object') {
-      refs.push({ name: nameFor(title, 'document'), doc: content as Record<string, any> })
-    }
-  }
-
-  const sources = Array.isArray(config.sources) ? config.sources : []
-  for (const source of sources) {
-    addUrl(source?.url ?? source?.spec?.url, source?.title ?? source?.slug)
-    addContent(source?.content ?? source?.spec?.content, source?.title ?? source?.slug)
-  }
-  addUrl(config.url)
-  addContent(config.content)
-
-  return refs
+  const { sources, ...shared } = config
+  const slug = scalarSlugger()
+  return (Array.isArray(sources) ? sources.map((source) => ({ ...shared, ...source })) : [config])
+    .map((source) => ({ ...source, url: text(source.url ?? source.spec?.url)?.trim(), content: source.content ?? source.spec?.content }))
+    .filter(({ url, content }) => url || content)
+    .map((source, index) => {
+      const [title, given] = [text(source.title), text(source.slug)]
+      const name = title ? given || slug(title) : given ? slug(given) : `api-${index + 1}`
+      return {
+        name,
+        discovered: true,
+        // Scalar shows the content when a source has both.
+        ...(source.content ? (typeof source.content === 'object' ? { doc: source.content as Record<string, any> } : {}) : { url: source.url }),
+      }
+    })
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   refName,
   resolveServerBaseUrl,
 } from '@bielu/scalar-core'
+import type { FailedDocument } from '@bielu/scalar-core'
 import type {
   SignalRDirection,
   SignalRDocumentRef,
@@ -107,9 +108,9 @@ export function parseSignalRHubs(documentName: string, doc: AnyRecord): SignalRH
 /**
  * Resolve the configured documents (inline object or URL) and aggregate the SignalR hubs they
  * declare. Only documents that are actually AsyncAPI are considered, so OpenAPI sources in the
- * same Scalar configuration are ignored.
+ * same Scalar configuration are ignored. The ones that could not be loaded are added to `failed`.
  */
-export async function loadSignalRHubs(documents: SignalRDocumentRef[]): Promise<SignalRHubModel[]> {
-  const loaded = await loadAsyncApiDocuments(documents)
+export async function loadSignalRHubs(documents: SignalRDocumentRef[], failed: FailedDocument[] = []): Promise<SignalRHubModel[]> {
+  const loaded = await loadAsyncApiDocuments(documents, failed)
   return loaded.flatMap(({ name, doc }) => parseSignalRHubs(name, doc))
 }

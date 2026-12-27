@@ -7,6 +7,12 @@ import {
   HubConnectionState,
   LogLevel,
 } from '@microsoft/signalr'
+import {
+  authDocumentName,
+  documentSlugOf,
+  scopeConsole,
+  type FailedDocument,
+} from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
@@ -14,6 +20,7 @@ import { cva } from '@scalar/use-hooks/useBindCx'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { getAuthState, resolveSignalRAuth } from '../auth'
 import { resolveDocuments } from '../discovery'
+import { SIGNALR_PLUGIN_NAME } from '../plugin'
 import { loadSignalRHubs } from '../signalr-bindings'
 import type {
   SignalRDocumentRef,
@@ -26,6 +33,8 @@ import type {
 const props = defineProps<{
   options?: Record<string, any>
   documents?: SignalRDocumentRef[]
+  /** The documents Scalar shows: the console is only there in the ones it is about. */
+  pageDocuments?: SignalRDocumentRef[]
 }>()
 
 type TransportChoice =
@@ -36,8 +45,9 @@ const loading = ref(true)
 const hubs = ref<SignalRHubModel[]>([])
 // The console's own root element, used to discover which Scalar document it is rendered under.
 const rootEl = ref<HTMLElement | null>(null)
-// Scalar's active document slug (null on stock Scalar / standalone use, where the picker is shown).
-const activeDocumentSlug = ref<string | null>(null)
+// The documents this console is about where it is, the one Scalar shows first; null for all of them.
+const scopedDocuments = ref<string[] | null>(null)
+const failures = ref<FailedDocument[]>([])
 const selectedDocumentName = ref<string | null>(null)
 const selectedKey = ref<string | null>(null)
 const baseUrlOverride = ref('')
@@ -71,24 +81,24 @@ const uniqueDocuments = computed(() => {
   }
   return docs
 })
+const documentNames = computed(
+  () =>
+    scopedDocuments.value?.filter((name) =>
+      uniqueDocuments.value.includes(name),
+    ) ?? uniqueDocuments.value,
+)
 
-// Scope the visible hubs to Scalar's active document when known (so the console reflects the
-// document the user is viewing), otherwise to the manually picked document. Falls back to all hubs
-// only when neither is set.
+// The hubs of the picked document, which to begin with is the one Scalar shows.
 const scopedDocumentName = computed(
-  () => activeDocumentSlug.value ?? selectedDocumentName.value,
+  () =>
+    documentNames.value.find((name) => name === selectedDocumentName.value) ??
+    documentNames.value[0],
 )
 const filteredHubs = computed(() =>
-  scopedDocumentName.value
-    ? hubs.value.filter((h) => h.documentName === scopedDocumentName.value)
-    : hubs.value,
+  hubs.value.filter((h) => h.documentName === scopedDocumentName.value),
 )
 
-// The document picker only makes sense when the console spans several documents itself. Once it is
-// scoped to Scalar's active document, the active document is authoritative, so the picker is hidden.
-const showDocumentPicker = computed(
-  () => !activeDocumentSlug.value && uniqueDocuments.value.length > 1,
-)
+const showDocumentPicker = computed(() => documentNames.value.length > 1)
 
 const selectedHub = computed(
   () =>
@@ -207,6 +217,16 @@ async function disconnect() {
   state.value = HubConnectionState.Disconnected
 }
 
+/** The name Scalar keeps the credentials for a document under, if they are for that document. */
+function authNameOf(documentName: string): string | undefined {
+  return authDocumentName(
+    documentName,
+    resolveDocuments(props.options, props.documents),
+    props.pageDocuments,
+    documentSlugOf(rootEl.value),
+  )
+}
+
 async function connect() {
   const hub = selectedHub.value
   if (!hub) {
@@ -216,9 +236,10 @@ async function connect() {
 
   // Resolve Scalar's current auth state → no-op on stock Scalar or when no scheme is selected.
   const authState = getAuthState()
+  const authName = authNameOf(hub.documentName)
   const authResult = resolveSignalRAuth(
-    hub.documentName,
-    hub.securitySchemes,
+    authName ?? '',
+    authName ? hub.securitySchemes : undefined,
     authState,
   )
   for (const warn of authResult.warnings) {
@@ -431,43 +452,33 @@ watch(selectedMethod, (op) => {
   }
 })
 
-/**
- * Discover Scalar's active document from the plugin-view wrapper this console is rendered inside.
- * Scalar renders each `content.end` plugin view under a `<div id="{documentSlug}/plugin-view/…">`
- * scoped to the active document, so the slug is the id prefix. Returns null when the console is not
- * inside such a wrapper (stock Scalar / standalone), leaving the multi-document picker in place.
- */
-function detectActiveDocumentSlug(): string | null {
-  const wrapper = rootEl.value?.closest('[id*="/plugin-view/"]')
-  const slug = wrapper?.id.split('/plugin-view/')[0]
-  return slug || null
-}
-
 async function init() {
   loading.value = true
-  hubs.value = await loadSignalRHubs(
-    resolveDocuments(props.options, props.documents),
-  )
-  // Seed a default document for the picker; the active-document scope (when detected) overrides it.
-  if (hubs.value.length > 0 && !selectedDocumentName.value) {
-    selectedDocumentName.value = hubs.value[0].documentName
-  }
+  const documents = resolveDocuments(props.options, props.documents)
+  const failed: FailedDocument[] = []
+  hubs.value = await loadSignalRHubs(documents, failed)
+  const scope = scopeConsole(SIGNALR_PLUGIN_NAME, rootEl.value, {
+    documents,
+    found: uniqueDocuments.value,
+    failed,
+    pageDocuments: props.pageDocuments,
+  })
+  scopedDocuments.value = scope.documentNames
+  failures.value = scope.failures
   loading.value = false
 }
 
-void init()
-onMounted(() => {
-  activeDocumentSlug.value = detectActiveDocumentSlug()
-})
+// Once mounted: which document this is in is read from the page around it.
+onMounted(() => void init())
 onBeforeUnmount(() => void disconnect())
 </script>
 
 <template>
   <section
     ref="rootEl"
-    class="bsr mt-8 max-w-(--bsr-content-max-width,none) border-t border-border px-(--bsr-content-padding,var(--scalar-content-padding,24px)) pt-10 pb-12 font-sans text-base text-c-1">
+    class="bsr mx-auto mt-8 max-w-[var(--bsr-content-max-width,calc(var(--refs-content-max-width,1540px)+120px))] px-(--bsr-content-padding,var(--scalar-content-padding,24px)) pt-10 pb-12 font-sans text-base text-c-1 min-[1000px]:px-(--bsr-content-padding,var(--scalar-content-padding,60px))">
     <header class="mb-5 flex items-center gap-3">
-      <h2 class="m-0 text-xl">SignalR</h2>
+      <h2 class="m-0 text-[24px] font-[600]">SignalR</h2>
       <span :class="statePill({ connected: isConnected })">{{
         stateLabel
       }}</span>
@@ -479,13 +490,19 @@ onBeforeUnmount(() => void disconnect())
       Loading SignalR hubs…
     </p>
     <p
-      v-else-if="filteredHubs.length === 0"
+      v-for="failure in failures"
+      :key="failure.name"
+      class="mt-0 text-sm text-red">
+      Could not load {{ failure.name }}: {{ failure.reason }}.
+    </p>
+    <p
+      v-if="!loading && failures.length === 0 && filteredHubs.length === 0"
       class="text-c-3">
       No SignalR hubs found in
-      {{ activeDocumentSlug ? 'this document' : 'the AsyncAPI document(s)' }}.
+      {{ scopedDocuments ? 'this document' : 'the AsyncAPI document(s)' }}.
     </p>
 
-    <template v-else>
+    <template v-if="filteredHubs.length > 0">
       <!-- Connection bar -->
       <div class="mb-3.5 bielu-card">
         <div class="flex flex-wrap items-end gap-3">
@@ -495,9 +512,13 @@ onBeforeUnmount(() => void disconnect())
             <span class="bielu-caption">Document</span>
             <select
               class="bielu-select"
-              v-model="selectedDocumentName">
+              :value="scopedDocumentName"
+              @change="
+                selectedDocumentName = ($event.target as HTMLSelectElement)
+                  .value
+              ">
               <option
-                v-for="doc in uniqueDocuments"
+                v-for="doc in documentNames"
                 :key="doc"
                 :value="doc">
                 {{ doc }}

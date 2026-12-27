@@ -1,6 +1,7 @@
 import { defineCustomElement } from 'vue'
-import { resolveDocuments } from './discovery'
+import { documentsFromScalarConfig, resolveDocuments } from './discovery'
 import { createConsolePlugin, type ApiReferencePlugin } from './plugin'
+import { hideConsoleByDefault } from './scope'
 import type { ConsoleBundleSpec, ConsoleModuleSpec } from './types'
 
 /**
@@ -124,11 +125,12 @@ export function installScalarPluginHook(spec: ScalarPluginHookSpec, createPlugin
  * rendered and handed to the console plugin.
  */
 export function installScalarHook(spec: ConsoleBundleSpec): void {
-  installScalarPluginHook(spec, (config) => createConsolePlugin(spec, resolveDocuments(config, spec.discovery)))
+  installScalarPluginHook(spec, (config) => createConsolePlugin(spec, resolveDocuments(config, spec.discovery), documentsFromScalarConfig(config)))
 }
 
 /** Register the console element and hook Scalar — the whole side-effect entry of a console bundle. */
 export function bootstrapConsole(spec: ConsoleBundleSpec, component: any): void {
   registerConsoleElement(spec, component)
+  hideConsoleByDefault(spec.pluginName)
   installScalarHook(spec)
 }

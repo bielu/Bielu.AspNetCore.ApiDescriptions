@@ -4,6 +4,7 @@ import {
   extractSecuritySchemes,
   loadAsyncApiDocuments,
 } from '@bielu/scalar-core'
+import type { FailedDocument } from '@bielu/scalar-core'
 import type { BrokerChannelModel, BrokerDocumentRef, BrokerProtocol, SecuritySchemeModel } from './types'
 
 type AnyRecord = Record<string, any>
@@ -108,9 +109,9 @@ export function parseBrokerChannels(documentName: string, doc: AnyRecord): Broke
   return models
 }
 
-/** Loads every configured document and extracts the broker channels each one declares. */
-export async function loadBrokerDocuments(documents: BrokerDocumentRef[]): Promise<BrokerDocumentModel[]> {
-  const loaded = await loadAsyncApiDocuments(documents)
+/** Loads every configured document and extracts the broker channels each one declares. Those it can't load go to `failed`. */
+export async function loadBrokerDocuments(documents: BrokerDocumentRef[], failed: FailedDocument[] = []): Promise<BrokerDocumentModel[]> {
+  const loaded = await loadAsyncApiDocuments(documents, failed)
   return loaded
     .map(({ name, doc }) => ({
       name,

@@ -18,11 +18,14 @@ export { createConsolePlugin } from './plugin'
 export type { ApiReferencePlugin } from './plugin'
 export { createPluginModule, documentsFromModuleUrl } from './plugin-module'
 export { exampleFromSchema } from './schema-example'
+export { authDocumentName, consoleScope, documentSlugOf, hideConsoleByDefault, scopeConsole, showConsole } from './scope'
+export type { ConsoleDocuments, ConsoleScope } from './scope'
 export type {
   ConsoleBundleSpec,
   ConsoleModuleSpec,
   ConsolePluginSpec,
   DiscoveryOptions,
   DocumentRef,
+  FailedDocument,
   SecuritySchemeModel,
 } from './types'

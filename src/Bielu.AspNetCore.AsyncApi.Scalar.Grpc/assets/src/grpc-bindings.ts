@@ -8,6 +8,7 @@ import {
   refName,
   resolveServerBaseUrl,
 } from '@bielu/scalar-core'
+import type { FailedDocument } from '@bielu/scalar-core'
 import type {
   GrpcDocumentRef,
   GrpcMessageModel,
@@ -112,9 +113,9 @@ export function parseGrpcServices(documentName: string, doc: AnyRecord): GrpcSer
 /**
  * Resolve the configured documents (inline object or URL) and aggregate the gRPC services they
  * declare. Only documents that are actually AsyncAPI are considered, so OpenAPI sources in the
- * same Scalar configuration are ignored.
+ * same Scalar configuration are ignored. The ones that could not be loaded are added to `failed`.
  */
-export async function loadGrpcServices(documents: GrpcDocumentRef[]): Promise<GrpcServiceModel[]> {
-  const loaded = await loadAsyncApiDocuments(documents)
+export async function loadGrpcServices(documents: GrpcDocumentRef[], failed: FailedDocument[] = []): Promise<GrpcServiceModel[]> {
+  const loaded = await loadAsyncApiDocuments(documents, failed)
   return loaded.flatMap(({ name, doc }) => parseGrpcServices(name, doc))
 }

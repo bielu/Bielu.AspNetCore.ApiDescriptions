@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {
+  authDocumentName,
+  documentSlugOf,
+  scopeConsole,
+  type FailedDocument,
+} from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
@@ -9,6 +15,7 @@ import type { BrokerDocumentModel } from '../broker-bindings'
 import { loadBrokerDocuments } from '../broker-bindings'
 import { loadConnections, publish, tail } from '../broker-client'
 import { resolveDocuments } from '../discovery'
+import { BROKER_PLUGIN_NAME } from '../plugin'
 import type {
   BrokerChannelModel,
   BrokerConnection,
@@ -21,13 +28,17 @@ import type {
 const props = defineProps<{
   options?: Record<string, any>
   documents?: BrokerDocumentRef[]
+  /** The documents Scalar shows: the console is only there in the ones it is about. */
+  pageDocuments?: BrokerDocumentRef[]
 }>()
 
 type LogEntry = { time: string; dir: 'in' | 'out' | 'sys'; text: string }
 
+const rootEl = ref<HTMLElement | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const models = ref<BrokerDocumentModel[]>([])
+const failures = ref<FailedDocument[]>([])
 const connections = ref<BrokerConnection[]>([])
 const selectedDocumentName = ref<string | null>(null)
 const selectedConnection = ref<string | null>(null)
@@ -95,9 +106,19 @@ const logEntry = cva({
 })
 
 function currentAuth() {
+  const model = activeModel.value
+  // The name Scalar keeps the credentials for this document under, if they are for it.
+  const authName =
+    model &&
+    authDocumentName(
+      model.name,
+      resolveDocuments(props.options, props.documents),
+      props.pageDocuments,
+      documentSlugOf(rootEl.value),
+    )
   return resolveBrokerAuth(
-    activeModel.value?.name ?? '',
-    activeModel.value?.securitySchemes,
+    authName ?? '',
+    authName ? model?.securitySchemes : undefined,
     getAuthState(),
   )
 }
@@ -229,12 +250,28 @@ watch(selectedChannel, (channel) => {
 onMounted(async () => {
   try {
     const refs = resolveDocuments(props.options, props.documents)
-    models.value = await loadBrokerDocuments(refs)
+    const failed: FailedDocument[] = []
+    const loaded = await loadBrokerDocuments(refs, failed)
+    const scope = scopeConsole(BROKER_PLUGIN_NAME, rootEl.value, {
+      documents: refs,
+      found: loaded.map(({ name }) => name),
+      failed,
+      pageDocuments: props.pageDocuments,
+    })
+    failures.value = scope.failures
+    models.value =
+      scope.documentNames?.flatMap((name) =>
+        loaded.filter((model) => model.name === name),
+      ) ?? loaded
+    if (!scope.visible) {
+      return
+    }
     selectedDocumentName.value = models.value[0]?.name ?? null
     selectedChannelId.value = models.value[0]?.channels[0]?.id ?? null
     await refreshConnections()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
+    scopeConsole(BROKER_PLUGIN_NAME, rootEl.value)
   } finally {
     loading.value = false
   }
@@ -246,19 +283,30 @@ onBeforeUnmount(stopTail)
 </script>
 
 <template>
-  <section class="bielu-broker flex flex-col gap-3 text-sm">
+  <section
+    ref="rootEl"
+    class="bielu-broker mx-auto mt-8 flex max-w-[calc(var(--refs-content-max-width,1540px)+120px)] flex-col gap-3 px-[24px] pt-10 pb-12 text-sm min-[1000px]:px-[60px]">
     <p v-if="loading">Loading broker channels…</p>
     <p
       v-else-if="error"
       class="text-red">
       {{ error }}
     </p>
-    <p v-else-if="channels.length === 0">
+    <p
+      v-for="failure in failures"
+      :key="failure.name"
+      class="m-0 text-red">
+      Could not load {{ failure.name }}: {{ failure.reason }}.
+    </p>
+    <p
+      v-if="
+        !loading && !error && failures.length === 0 && channels.length === 0
+      ">
       No channels with <code>kafka</code>, <code>mqtt</code> or
       <code>amqp</code> bindings were found in the AsyncAPI document(s).
     </p>
 
-    <template v-else>
+    <template v-if="!loading && !error && channels.length > 0">
       <header class="flex flex-wrap items-end gap-3">
         <label
           v-if="documentNames.length > 1"
