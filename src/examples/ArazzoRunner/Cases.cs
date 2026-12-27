@@ -95,13 +95,17 @@ internal sealed class CaseWorker(
         await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
 
         var amount = Random.Shared.Next(50, 5_000);
-        // Not there after a restart: the message is older than the app.
-        if (cases.Change(created.CaseId, CaseStore.New, found => found with { Status = CaseStore.AwaitingDecision, Amount = amount }) is null)
+        // The message comes again when its answer couldn't be published: the case has its details by then, and they are
+        // announced as they are.
+        var found = cases.Change(created.CaseId, CaseStore.New, added => added with { Status = CaseStore.AwaitingDecision, Amount = amount })
+            ?? cases.Find(created.CaseId);
+        // Not there after a restart, when the message is older than the app, or decided on already.
+        if (found is not { Status: CaseStore.AwaitingDecision, Amount: { } known })
         {
             return;
         }
 
-        var details = new CaseDetailsAdded(created.CaseId, "Contoso Ltd", amount, amount > 2_000 ? "High" : "Low", DateTimeOffset.UtcNow);
+        var details = new CaseDetailsAdded(created.CaseId, "Contoso Ltd", known, known > 2_000 ? "High" : "Low", DateTimeOffset.UtcNow);
         await producer.PublishAsync(Topics.CaseDetailsAdded, details.CaseId, details, cancellationToken);
     }
 }
