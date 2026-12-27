@@ -25,14 +25,15 @@ none: read it as `$inputs.decision` there.
   read as `$inputs.decision` like any other, in the step's own success actions too.
 - A name the workflow has no input for, or an answer its `enum` doesn't have, fails when the document is built. Inputs
   set with `WithInputsReference` aren't checked.
+- `OnAnswer` refuses an input name with spaces, operators, quotes, brackets or `#` in it: a condition can't read it.
 
 ## What the reader sees
 
 - The message is what the reader has to know to answer. It is plain text and may hold Runtime Expressions, which can
   read the step's outputs.
-- An input with an `enum`, or a boolean, becomes a button per value, and clicking one goes on with the run. With no
+- An input with an `enum`, or a boolean, becomes a button per value it can have, and clicking one goes on with the run. With no
   such input, or several, there is a **Continue** button instead. Nothing is chosen beforehand.
-- The step's `timeout` doesn't count while the reader thinks. With the dialog closed, the workflow's button says
+- No `timeout` counts while the reader thinks: not the step's, nor that of a step that invoked the workflow. With the dialog closed, the workflow's button says
   **Answer needed**.
 - A step that is reached again asks again.
 
