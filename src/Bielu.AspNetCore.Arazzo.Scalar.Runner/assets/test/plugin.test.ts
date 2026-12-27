@@ -169,6 +169,49 @@ describe('the runner plugin', () => {
     expect(valueOf('fixed')).toBe('f')
   })
 
+  it('fills in a new UUID for every run in inputs edited as JSON as well, unless one was typed or removed', async () => {
+    // Arrange: the list has them all edited as JSON.
+    const inputs = { type: 'object', properties: { visitId: { type: 'string', format: 'uuid' }, items: { type: 'array', items: { type: 'string' } } } }
+    const asJson = { ...workflow, inputs, steps: [{ stepId: 'signIn', operationId: 'signIn', requestBody: { payload: { visitId: '$inputs.visitId', items: '$inputs.items' } } }], outputs: {} }
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: asJson, document: { ...arazzo, workflows: [asJson] } }))
+    await flushPromises()
+    const edit = async (text: string) => {
+      const editor = document.querySelector<HTMLTextAreaElement>('.bielu-arazzo-runner-modal textarea')!
+      editor.value = text
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+    }
+    const shown = () => document.querySelector<HTMLTextAreaElement>('.bielu-arazzo-runner-modal textarea')!.value
+    const sent = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))
+
+    // Act
+    await run(document)
+    // One that isn't JSON doesn't start a run, nor use up the UUID.
+    const first = shown()
+    await edit('{')
+    document.querySelector<HTMLButtonElement>('.bar-run')!.click()
+    await flushPromises()
+    await edit(first.replace(/"items": \[[^\]]*\]/, '"items": ["typed"]'))
+    await run(document)
+    const second = shown()
+    await edit('{ "visitId": "mine" }')
+    await run(document)
+    const typed = shown()
+    await edit('{}')
+    await run(document)
+
+    // Assert
+    const uuid = /^[0-9a-f-]{36}$/
+    expect(sent()).toHaveLength(4)
+    expect(sent()[0].visitId).toMatch(uuid)
+    expect(sent()[1]).toEqual({ visitId: expect.stringMatching(uuid), items: ['typed'] })
+    expect(sent()[1].visitId).not.toBe(sent()[0].visitId)
+    expect(second).toContain(sent()[1].visitId)
+    expect(sent()[2].visitId).toBe('mine')
+    expect(typed).toBe('{ "visitId": "mine" }')
+    expect(sent()[3].visitId).toBeUndefined()
+  })
+
   describe('with inputs of every kind', () => {
     const inputs = {
       type: 'object',

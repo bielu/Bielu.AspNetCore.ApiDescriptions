@@ -106,6 +106,18 @@ const generate = () => {
   return generated
 }
 
+/** The inputs of the last run with a new UUID in place of each one filled in here, and what was typed or removed as it is. */
+const refreshed = (last: Record<string, unknown>) => {
+  const untouched = Object.entries(generated).filter(
+    ([name, value]) => last[name] === value,
+  )
+  const fresh = generate()
+  return {
+    ...last,
+    ...Object.fromEntries(untouched.map(([name]) => [name, fresh[name]])),
+  }
+}
+
 const reset = () => {
   const example = {
     ...(exampleWithCheck(schema.value, arazzo.value)?.value as
@@ -246,19 +258,11 @@ const run = async () => {
   if (running.value || !arazzo.value || !props.workflow) {
     return
   }
-  if (generatedUsed) {
-    // Those of the last run, unless they were typed over.
-    const kept = Object.entries(generated).filter(
-      ([name, value]) => values.value[name] !== value,
-    )
-    const typed = Object.fromEntries(
-      kept.map(([name]) => [name, values.value[name]]),
-    )
-    values.value = { ...values.value, ...generate(), ...typed }
-  }
-  generatedUsed = true
   let inputs: Record<string, unknown>
   if (fields.value) {
+    if (generatedUsed) {
+      values.value = refreshed(values.value)
+    }
     inputs = inputsOf(fields.value, values.value, omitted.value)
   } else {
     try {
@@ -268,7 +272,18 @@ const run = async () => {
       inputError.value = `The inputs are not valid JSON: ${(error as Error).message}`
       return
     }
+    // Written back only when there is a new one, which leaves the text as it was typed otherwise.
+    if (
+      generatedUsed &&
+      Object.entries(generated).some(
+        ([name, value]) => inputs?.[name] === value,
+      )
+    ) {
+      inputs = refreshed(inputs)
+      json.value = JSON.stringify(inputs, null, 2)
+    }
   }
+  generatedUsed = true
   steps.splice(0)
   answeredSecrets = []
   result.value = undefined
