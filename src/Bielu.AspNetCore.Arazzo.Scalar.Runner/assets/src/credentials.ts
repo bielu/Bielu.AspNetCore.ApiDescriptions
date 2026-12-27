@@ -20,18 +20,22 @@ export type AuthState = {
   getAuthSelectedSchemas: (payload: any) => any
 }
 
-/** What a request is sent with to be let in: headers and query parameters. */
+/** What a request is sent with to be let in: headers, query parameters and cookies. */
 export type Credentials = {
   header: Record<string, string>
   query: Record<string, string>
+  cookie?: Record<string, string>
   /** The names of the security schemes used. */
   schemes: string[]
   /** The schemes the operation asks for, when none of them was filled in. */
   missing?: string[]
 }
 
-/** Finds the credentials for an operation of `root`, or for the document as a whole without one. */
-export type CredentialsProvider = (root: AnyRecord, operation?: AnyRecord) => Credentials
+/**
+ * Finds the credentials for an operation of `root`, or for the document as a whole without one. `cookies` says whether
+ * the call can carry any: a page cannot set them, only Scalar's proxy can.
+ */
+export type CredentialsProvider = (root: AnyRecord, operation?: AnyRecord, cookies?: boolean) => Credentials
 
 const NONE: Credentials = { header: {}, query: {}, schemes: [] }
 
@@ -105,7 +109,7 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
  */
 export const scalarCredentials =
   (auth: AuthState | undefined, options?: AnyRecord): CredentialsProvider =>
-  (root, operation) => {
+  (root, operation, cookies = false) => {
     const { schemes: declared, requirements: ofDocument } = securityOf(root)
     const requirements = (operation ? getSecurityRequirements(ofDocument, operation.security) : ofDocument) as Record<string, string[]>[]
     if (!auth || !requirements.some((requirement) => Object.keys(requirement).length)) {
@@ -119,19 +123,27 @@ export const scalarCredentials =
     const keyOf = (requirement: Record<string, string[]>) => Object.keys(requirement).sort().join('\n')
     // The selected one when the operation takes it, then any other that was filled in.
     const candidates = [...requirements].sort((a, b) => Number(keyOf(b) === keyOf(chosen)) - Number(keyOf(a) === keyOf(chosen)))
+    const needProxy = new Set<string>()
     for (const requirement of candidates) {
       const names = Object.keys(requirement)
       const parts = names.map((name) => (schemes[name] ? (buildRequestSecurity([schemes[name] as any])[0] as { in: string; name: string; value: string; format?: string } | undefined) : undefined))
-      // A cookie is the browser's to send, not the page's.
-      if (names.length && parts.every((part) => part?.value && part.in !== 'cookie')) {
+      if (names.length && parts.every((part) => part?.value)) {
+        if (!cookies && parts.some((part) => part!.in === 'cookie')) {
+          needProxy.add(names.join(' + '))
+          continue
+        }
         const result: Credentials = { header: {}, query: {}, schemes: names }
         for (const part of parts as { in: string; name: string; value: string; format?: string }[]) {
           const value = part.format === 'basic' ? `Basic ${base64(part.value)}` : part.format === 'bearer' ? `Bearer ${part.value}` : part.value
-          result[part.in === 'query' ? 'query' : 'header'][part.name] = value
+          if (part.in === 'cookie') {
+            result.cookie = { ...result.cookie, [part.name]: value }
+          } else {
+            result[part.in === 'query' ? 'query' : 'header'][part.name] = value
+          }
         }
         return result
       }
     }
     // One that may be left out is no reason to say something is missing.
-    return requirements.some((requirement) => !Object.keys(requirement).length) ? NONE : { ...NONE, missing: requirements.map((requirement) => Object.keys(requirement).join(' + ')) }
+    return requirements.some((requirement) => !Object.keys(requirement).length) ? NONE : { ...NONE, missing: requirements.map((requirement) => Object.keys(requirement).join(' + ')).map((names) => (needProxy.has(names) ? `${names} (a cookie, which only Scalar's proxy can send)` : names)) }
   }

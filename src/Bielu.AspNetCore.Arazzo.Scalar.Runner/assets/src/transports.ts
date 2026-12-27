@@ -1,5 +1,5 @@
 import { restoreOriginalHeaders } from '@scalar/helpers/http/restore-original-headers'
-import { X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
+import { X_SCALAR_COOKIE, X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
 import { redirectToProxy, shouldUseProxy } from '@scalar/helpers/url/redirect-to-proxy'
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { CredentialsProvider } from './credentials'
@@ -108,7 +108,7 @@ const encodeBody = (body: unknown, contentType: string): BodyInit => {
 }
 
 /** The headers a browser doesn't let a page set, and the names Scalar's proxy takes them under. */
-const PROXIED_HEADERS = new Map([['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
+const PROXIED_HEADERS = new Map([['cookie', X_SCALAR_COOKIE], ['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
 
 /**
  * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
@@ -119,10 +119,14 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   if (!target.path || !target.method) {
     throw new Error('Only operations under paths can be called')
   }
+  const server = serverOfOperation(root, target).replace(/\/+$/, '')
+  // By its server alone, which is known before the parameters are: only a call through the proxy can carry cookies.
+  const proxied = shouldUseProxy(proxyUrl, server)
   const declared = operationParameters(root, target)
   const headers: Record<string, string> = {}
   const path: Record<string, unknown> = {}
   const query: Record<string, unknown> = {}
+  const cookies: Record<string, string> = {}
   const search = new URLSearchParams()
   for (const parameter of parameters) {
     const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
@@ -138,12 +142,30 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
       for (const item of Array.isArray(parameter.value) ? parameter.value : [parameter.value]) {
         search.append(parameter.name, asField(item))
       }
+    } else if (location === 'cookie' && proxied) {
+      cookies[parameter.name] = asSimple(parameter.value)
     } else {
-      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”`)
+      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”${location === 'cookie' ? ", only Scalar's proxy can, and this call does not go through one" : ''}`)
     }
   }
-  const granted = credentials?.(root, target.operation as AnyRecord)
+  const granted = credentials?.(root, target.operation as AnyRecord, proxied)
   const secrets: string[] = []
+  for (const [name, value] of Object.entries(granted?.cookie ?? {})) {
+    if (cookies[name] === undefined) {
+      cookies[name] = value
+      // One header holds them all.
+      secrets.push('Cookie')
+    }
+  }
+  if (Object.keys(cookies).length) {
+    // With those of a `Cookie` header the step sets itself, in one: a request has no more.
+    const own = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+    const text = [own && headers[own], ...Object.entries(cookies).map(([name, value]) => `${name}=${value}`)].filter(Boolean).join('; ')
+    if (own) {
+      delete headers[own]
+    }
+    headers.Cookie = text
+  }
   for (const [name, value] of Object.entries(granted?.header ?? {})) {
     if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
       headers[name] = value
@@ -162,7 +184,6 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
     }
     return asSimple(path[name], encodeURIComponent)
   })
-  const server = serverOfOperation(root, target).replace(/\/+$/, '')
   const url = `${server}${pathname}${search.size ? `?${search}` : ''}`
   // Without the user and password a server's URL may have.
   const { origin, pathname: basePath } = new URL(server)
@@ -176,7 +197,6 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   if (type && !/multipart\/form-data/i.test(type)) {
     headers['Content-Type'] = type
   }
-  const proxied = shouldUseProxy(proxyUrl, url)
   const sent = proxied ? Object.fromEntries(Object.entries(headers).map(([name, value]) => [PROXIED_HEADERS.get(name.toLowerCase()) ?? name, value])) : headers
   const response = await send(
     proxied ? redirectToProxy(proxyUrl, url) : url,
