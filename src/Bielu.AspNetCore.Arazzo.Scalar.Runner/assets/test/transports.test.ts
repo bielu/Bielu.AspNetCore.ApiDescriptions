@@ -713,6 +713,23 @@ describe('brokerTransport', () => {
     expect(published).toEqual([])
   })
 
+  const same = { host: 'broker:9092', protocol: 'kafka' }
+  it.each([
+    ['references to both', [east, { $ref: '#/servers/west' }]],
+    ['a copy of each', [{ ...same }, { ...same }]],
+    ['a copy of one, which may be either', [{ ...same }]],
+  ])('publishes nothing when two servers are defined the same and the channel has %s', async (_, servers) => {
+    // Arrange
+    const { published } = bridge({ connections: [{ name: 'east', protocol: 'kafka' }, { name: 'west', protocol: 'kafka' }] })
+
+    // Act
+    const act = brokerTransport().send(onServers(...servers), { asyncapi: '3.0.0', servers: { east: { ...same }, west: { ...same } } }, { header: {}, payload: {} }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('several connections channel “orderPlaced” may mean (east, west)')
+    expect(published).toEqual([])
+  })
+
   describe('with servers of several protocols', () => {
     const west = { $ref: '#/servers/west' }
     const mixed = { asyncapi: '3.0.0', servers: { east: { host: 'east:9092', protocol: 'kafka-secure' }, west: { host: 'west:1883', protocol: 'mqtt' } } }
