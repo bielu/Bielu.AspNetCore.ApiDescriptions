@@ -1,0 +1,426 @@
+import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import type { CredentialsProvider } from './credentials'
+import type { Exchange } from './evaluate'
+
+type AnyRecord = Record<string, any>
+
+/** The value of one parameter of a step, filled in. */
+export type ParameterValue = { name: string; in?: string; value: unknown }
+
+export type HttpCall = {
+  target: OperationTarget
+  /** The OpenAPI document the operation is in. */
+  root: AnyRecord
+  parameters: ParameterValue[]
+  body?: unknown
+  contentType?: string
+  signal: AbortSignal
+}
+
+/** Makes a step's HTTP call. Injected into the engine, so tests need no network. */
+export type HttpTransport = (call: HttpCall) => Promise<Exchange>
+
+export type ChannelMessage = { header: Record<string, string>; payload: unknown; key?: string }
+
+/** The channels of one run: opened before its first step, so a message sent by an earlier step is not missed. */
+export type ChannelTransport = {
+  /** Starts listening. Rejects when the channel cannot be reached, which fails the steps that receive from it. */
+  open: (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => Promise<void>
+  send: (target: ChannelTarget, root: AnyRecord, message: ChannelMessage, signal: AbortSignal) => Promise<void>
+  /** The next message not received yet, answering `correlation` when it is given. */
+  receive: (target: ChannelTarget, root: AnyRecord, correlation: unknown, signal: AbortSignal) => Promise<ChannelMessage>
+}
+
+/**
+ * The URL of the server a step's document is called at: the one selected in Scalar, else its first. A relative one
+ * is relative to where the document was loaded from, as OpenAPI has it.
+ */
+export const serverOf = (root: AnyRecord): string => {
+  const servers = (Array.isArray(root.servers) ? root.servers : []) as AnyRecord[]
+  const server = servers.find((candidate) => candidate.url === root['x-scalar-selected-server']) ?? servers[0]
+  const url = String(server?.url ?? '/').replace(/\{([^}]+)\}/g, (match, name: string) => server?.variables?.[name]?.default ?? match)
+  return new URL(url, new URL(root['x-scalar-original-source-url'] ?? '', location.href)).href
+}
+
+/** The server an operation is called at: its own, its path's, or else its document's. */
+const serverOfOperation = (root: AnyRecord, target: OperationTarget): string => {
+  const pathItem = deref(root, root.paths?.[target.path!]) as AnyRecord | undefined
+  const servers = [target.operation?.servers, pathItem?.servers].find((candidate) => Array.isArray(candidate) && candidate.length)
+  return serverOf(servers ? { ...root, servers } : root)
+}
+
+/** The content type an operation declares for its body: JSON when that is one of them. */
+const declaredContentType = (root: AnyRecord, target: OperationTarget): string | undefined => {
+  const types = Object.keys((deref(root, target.operation?.requestBody) as AnyRecord | undefined)?.content ?? {}).filter((type) => !type.includes('*'))
+  return types.find((type) => /json/i.test(type)) ?? types[0]
+}
+
+const send = async (input: string, init: RequestInit): Promise<Response> => {
+  try {
+    return await fetch(input, init)
+  } catch {
+    if (init.signal?.aborted) {
+      throw init.signal.reason
+    }
+    // The browser says no more than "Failed to fetch", whichever it was. The query may hold an API key.
+    const { origin, pathname } = new URL(input)
+    throw new Error(`No response from ${origin}${pathname}: the server is not reachable, or does not allow calls from this page (CORS)`)
+  }
+}
+
+const parseBody = (text: string, contentType: string | null): unknown => {
+  if (!/json/i.test(contentType ?? '')) {
+    return text
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+const asField = (value: unknown): string => (typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value))
+
+/** A value in the path or a header. OpenAPI's default for those (`simple`) writes a list with commas. */
+const asSimple = (value: unknown, encode: (text: string) => string = (text) => text): string =>
+  Array.isArray(value) ? value.map((item) => encode(asField(item))).join(',') : encode(asField(value))
+
+/** The fields of a form body, one per item of a list; a field without a value is left out. */
+const fieldsOf = (body: object): [string, string][] =>
+  Object.entries(body).flatMap(([name, value]) =>
+    (Array.isArray(value) ? value : [value]).filter((item) => item !== undefined).map((item): [string, string] => [name, asField(item)]),
+  )
+
+const encodeBody = (body: unknown, contentType: string): BodyInit => {
+  if (/x-www-form-urlencoded/i.test(contentType) && body && typeof body === 'object') {
+    return new URLSearchParams(fieldsOf(body))
+  }
+  if (/multipart\/form-data/i.test(contentType) && body && typeof body === 'object') {
+    const form = new FormData()
+    fieldsOf(body).forEach(([name, value]) => form.append(name, value))
+    return form
+  }
+  return typeof body === 'string' && !/json/i.test(contentType) ? body : JSON.stringify(body)
+}
+
+/**
+ * Calls an operation with `fetch`, from the page, as Scalar's own API client does without a proxy. It is sent the
+ * `credentials` found for it, except where the step sets that header or parameter itself.
+ */
+export const httpTransport = (credentials?: CredentialsProvider): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
+  if (!target.path || !target.method) {
+    throw new Error('Only operations under paths can be called')
+  }
+  const declared = operationParameters(root, target)
+  const headers: Record<string, string> = {}
+  const path: Record<string, unknown> = {}
+  const query: Record<string, unknown> = {}
+  const search = new URLSearchParams()
+  for (const parameter of parameters) {
+    const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
+    if (parameter.value === undefined) {
+      continue
+    }
+    if (location === 'path') {
+      path[parameter.name] = parameter.value
+    } else if (location === 'header') {
+      headers[parameter.name] = asSimple(parameter.value)
+    } else if (location === 'query') {
+      query[parameter.name] = parameter.value
+      for (const item of Array.isArray(parameter.value) ? parameter.value : [parameter.value]) {
+        search.append(parameter.name, asField(item))
+      }
+    } else {
+      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”`)
+    }
+  }
+  const granted = credentials?.(root, target.operation as AnyRecord)
+  const secrets: string[] = []
+  for (const [name, value] of Object.entries(granted?.header ?? {})) {
+    if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
+      headers[name] = value
+      secrets.push(name)
+    }
+  }
+  for (const [name, value] of Object.entries(granted?.query ?? {})) {
+    if (!search.has(name)) {
+      search.append(name, value)
+      secrets.push(name)
+    }
+  }
+  const pathname = target.path.replace(/\{([^}]+)\}/g, (_, name: string) => {
+    if (path[name] === undefined || path[name] === null || path[name] === '') {
+      throw new Error(`The path parameter “${name}” has no value`)
+    }
+    return asSimple(path[name], encodeURIComponent)
+  })
+  const url = `${serverOfOperation(root, target).replace(/\/+$/, '')}${pathname}${search.size ? `?${search}` : ''}`
+  const method = target.method.toUpperCase()
+  // One content type, however a header parameter spells its name: fetch would join two into an invalid one.
+  const given = Object.keys(headers).find((name) => name.toLowerCase() === 'content-type')
+  const type = body === undefined ? undefined : (contentType ?? (given && headers[given]) ?? declaredContentType(root, target) ?? 'application/json')
+  if (type && given) {
+    delete headers[given]
+  }
+  if (type && !/multipart\/form-data/i.test(type)) {
+    headers['Content-Type'] = type
+  }
+  const response = await send(url, { method, headers, signal, ...(type ? { body: encodeBody(body, type) } : {}) })
+  // An Authorization the step sets is its own way in, and leaves nothing missing.
+  const missing = Object.keys(headers).some((name) => name.toLowerCase() === 'authorization') ? undefined : granted?.missing
+  return {
+    ...(secrets.length || missing ? { auth: { schemes: secrets.length ? granted!.schemes : [], missing, secrets } } : {}),
+    url,
+    method,
+    statusCode: response.status,
+    request: { header: headers, path, query, body },
+    response: {
+      header: Object.fromEntries(response.headers.entries()),
+      body: parseBody(await response.text(), response.headers.get('content-type')),
+    },
+  }
+}
+
+/** {@link httpTransport} without credentials: a step sends only what it sets itself. */
+export const fetchTransport: HttpTransport = httpTransport()
+
+/** Where `MapScalarBrokerAssets()` serves the broker bridge, on the page's origin. */
+export const DEFAULT_BROKER_PATH = '/bielu/scalar/broker'
+
+const BROKER_PROTOCOLS = ['kafka', 'mqtt', 'amqp']
+
+/** The broker channel a target stands for: its protocol, and the topic or queue the broker knows it by. */
+export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protocol: string; address: string } | undefined => {
+  const bindings = (deref(root, target.channel?.bindings) ?? {}) as AnyRecord
+  // A channel that names no servers is on all of the document's.
+  const on = target.channel?.servers?.length ? target.channel.servers : Object.values(root.servers ?? {})
+  const servers = (on as unknown[]).map((server) => (deref(root, server) as AnyRecord | undefined)?.protocol)
+  const protocol = BROKER_PROTOCOLS.find((name) => bindings[name] !== undefined) ?? BROKER_PROTOCOLS.find((name) => servers.includes(name))
+  if (!protocol) {
+    return undefined
+  }
+  const binding = (bindings[protocol] ?? {}) as AnyRecord
+  const named = protocol === 'kafka' ? binding.topic : protocol === 'amqp' ? (binding.queue?.name ?? binding.exchange?.name) : undefined
+  return { protocol, address: named || target.channel?.address || target.channelName! }
+}
+
+/** The names of the document's servers a channel is on: all of them when it names none. `undefined` when there are none to be on. */
+const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | undefined => {
+  const servers = (root.servers ?? {}) as Record<string, unknown>
+  const own = target.channel?.servers as unknown[] | undefined
+  if (!own?.length) {
+    const all = Object.keys(servers)
+    return all.length ? all : undefined
+  }
+  const names = own.map((server) => {
+    const ref = (server as { $ref?: unknown } | null)?.$ref
+    return typeof ref === 'string' && ref.startsWith('#/servers/')
+      ? parseJsonPointer(ref.slice(1))[1]
+      : // Resolved already: the server it is a copy of.
+        Object.keys(servers).find((name) => JSON.stringify(deref(root, servers[name])) === JSON.stringify(deref(root, server)))
+  })
+  return names.filter((name) => name !== undefined).map(String)
+}
+
+/**
+ * The bridge's connection to a broker the channel is on: the one named like its server. Rather none than another
+ * broker's; only a document without servers leaves nothing to compare, and gets the one connection there is.
+ */
+const connectionFor = (target: ChannelTarget, root: AnyRecord, protocol: string, connections: { name: string; protocol: string }[]) => {
+  const names = channelServers(target, root)
+  const candidates = connections.filter((connection) => connection.protocol === protocol)
+  const matching = candidates.filter((connection) => names?.includes(connection.name))
+  if (matching.length === 1) {
+    return matching[0]!
+  }
+  const channel = `channel “${target.channelName ?? target.identifier}”`
+  if (!candidates.length) {
+    throw new Error(`The broker bridge has no connection for ${protocol}`)
+  }
+  if (matching.length) {
+    throw new Error(`The broker bridge has several connections ${channel} may mean (${matching.map(({ name }) => name).join(', ')}): the channel has to name one server`)
+  }
+  if (names) {
+    throw new Error(`The broker bridge has no ${protocol} connection named like a server of ${channel} (${names.join(', ') || 'none found in the document'}), only ${candidates.map(({ name }) => name).join(', ')}`)
+  }
+  if (candidates.length > 1) {
+    throw new Error(`The broker bridge has several connections for ${protocol}, and the document has no servers to tell which`)
+  }
+  return candidates[0]!
+}
+
+/** Whether any value inside a payload is `wanted`, compared as text. */
+const contains = (value: unknown, wanted: string): boolean =>
+  value !== null && typeof value === 'object' ? Object.values(value).some((item) => contains(item, wanted)) : value !== undefined && String(value) === wanted
+
+/** Whether a message answers the request `correlation` identifies: by its key, a header, or a value of its payload. */
+export const answers = (message: ChannelMessage, correlation: unknown): boolean => {
+  const wanted = String(correlation)
+  return message.key === wanted || contains(message.header, wanted) || contains(message.payload, wanted)
+}
+
+type Bridged = { channel: string; key?: string | null; headers?: Record<string, string>; payload: string; timestamp: string }
+
+const problem = async (response: Response): Promise<string> => {
+  try {
+    const body = (await response.json()) as { detail?: string; title?: string }
+    return body.detail ?? body.title ?? `HTTP ${response.status}`
+  } catch {
+    return `HTTP ${response.status}`
+  }
+}
+
+/** Server-Sent Events off a `fetch` response, one parsed `data` at a time. */
+async function* events(response: Response): AsyncGenerator<Bridged> {
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    const frames = (buffer + next.value).split('\n\n')
+    buffer = frames.pop() ?? ''
+    for (const frame of frames) {
+      const lines = frame.split('\n')
+      const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5)).join('\n')
+      if (lines.some((line) => line.startsWith('event:') && line.includes('error'))) {
+        throw new Error((JSON.parse(data) as { error: string }).error)
+      }
+      if (data) {
+        yield JSON.parse(data) as Bridged
+      }
+    }
+  }
+}
+
+type Listener = { ready: Promise<void>; messages: ChannelMessage[]; failure?: Error; wake: Set<() => void> }
+
+/**
+ * Channels over the server-side broker bridge of `Bielu.AspNetCore.AsyncApi.Scalar.Broker`, since a browser speaks
+ * no broker protocol. One tail per channel runs for as long as the run does and keeps what arrives, so a step can
+ * receive a message that came in before it was reached, or before the value it is matched on was known.
+ *
+ * The bridge answers before its consumer has joined, so it has to read from the start of the topic (Kafka's
+ * `AutoOffsetReset.Earliest`) for a message sent right away to be seen; what is older than the run is dropped here.
+ */
+export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: CredentialsProvider): ChannelTransport => {
+  const base = new URL(basePath, location.href).href.replace(/\/+$/, '')
+  const listeners = new Map<string, Listener>()
+  let connections: Promise<{ list: { name: string; protocol: string }[]; since: number }> | undefined
+
+  /** Calls the bridge as the broker console does: with the credentials entered for the AsyncAPI document. */
+  const call = (path: string, root: AnyRecord, init: RequestInit) => {
+    const { header = {}, query = {} } = credentials?.(root) ?? {}
+    const url = new URL(`${base}/${path}`)
+    Object.entries(query).forEach(([name, value]) => url.searchParams.set(name, value))
+    return send(url.href, Object.keys(header).length ? { ...init, headers: { ...header, ...init.headers } } : init)
+  }
+
+  const connect = (root: AnyRecord, signal: AbortSignal) => {
+    const asked = Date.now()
+    return (connections ??= call('connections', root, { signal }).then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
+      }
+      const answered = Date.now()
+      // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
+      const date = Date.parse(response.headers.get('date') ?? '')
+      // What was sent while the bridge took its time belongs to the run as well.
+      return { list: (await response.json()) as { name: string; protocol: string }[], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
+    }).catch((error: unknown) => {
+      // Asked again the next time, rather than failing for good.
+      connections = undefined
+      throw error
+    }))
+  }
+
+  const locate = async (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => {
+    const channel = brokerChannel(target, root)
+    if (!channel) {
+      throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not on a Kafka, MQTT or AMQP broker`)
+    }
+    const { list, since } = await connect(root, signal)
+    return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }
+  }
+
+  const keyOf = (located: { connection: string; address: string }) => `${located.connection}\n${located.address}`
+
+  /** Starts the tail of a channel. Settles once the bridge has answered; what arrives after that is kept. */
+  const listen = async (listener: Listener, located: { connection: string; address: string; since: number }, root: AnyRecord, signal: AbortSignal): Promise<void> => {
+    const query = new URLSearchParams({ connection: located.connection, channel: located.address })
+    const response = await call(`tail?${query}`, root, { signal })
+    if (!response.ok || !response.body) {
+      throw new Error(`Cannot listen on ${located.address}: ${await problem(response)}`)
+    }
+    const notify = () => listener.wake.forEach((wake) => wake())
+    void (async () => {
+      try {
+        for await (const message of events(response)) {
+          if (Date.parse(message.timestamp) >= located.since) {
+            listener.messages.push({ header: message.headers ?? {}, payload: parseBody(message.payload, 'json'), key: message.key ?? undefined })
+            notify()
+          }
+        }
+        throw new Error('the bridge closed the connection')
+      } catch (error) {
+        listener.failure = new Error(`Stopped listening on ${located.address}: ${error instanceof Error ? error.message : error}`)
+        notify()
+      }
+    })()
+  }
+
+  return {
+    open: async (target, root, signal) => {
+      const located = await locate(target, root, signal)
+      const key = keyOf(located)
+      let listener = listeners.get(key)
+      if (!listener) {
+        listener = { ready: Promise.resolve(), messages: [], wake: new Set() }
+        listener.ready = listen(listener, located, root, signal)
+        listeners.set(key, listener)
+      }
+      // Two steps on one channel share its tail, and both wait for it.
+      try {
+        await listener.ready
+      } catch (error) {
+        listeners.delete(key)
+        throw error
+      }
+    },
+    send: async (target, root, message, signal) => {
+      const { connection, address } = await locate(target, root, signal)
+      const response = await call('publish', root, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ connection, channel: address, payload: JSON.stringify(message.payload ?? null), key: message.key, headers: message.header }),
+        signal,
+      })
+      if (!response.ok) {
+        throw new Error(`Cannot send to ${address}: ${await problem(response)}`)
+      }
+    },
+    receive: async (target, root, correlation, signal) => {
+      const located = await locate(target, root, signal)
+      const listener = listeners.get(keyOf(located))
+      if (!listener) {
+        throw new Error(`Nothing listens on ${located.address}`)
+      }
+      for (;;) {
+        const index = listener.messages.findIndex((message) => correlation === undefined || answers(message, correlation))
+        if (index >= 0) {
+          return listener.messages.splice(index, 1)[0]!
+        }
+        signal.throwIfAborted()
+        if (listener.failure) {
+          throw listener.failure
+        }
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            listener.wake.delete(wake)
+            signal.removeEventListener('abort', wake)
+            resolve()
+          }
+          listener.wake.add(wake)
+          signal.addEventListener('abort', wake)
+        })
+      }
+    },
+  }
+}

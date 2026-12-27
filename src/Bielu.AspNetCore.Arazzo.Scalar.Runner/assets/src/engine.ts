@@ -1,0 +1,505 @@
+import { jsonpath } from 'json-p3'
+import { effectiveFailureActions, effectiveSuccessActions } from '@bielu/scalar-arazzo/helpers/actions'
+import { runOrder } from '@bielu/scalar-arazzo/helpers/execution-order'
+import { parseJsonPointer, resolveStepTarget, resolveWorkflow, type ChannelTarget, type StepTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import { resolveReusables } from '@bielu/scalar-arazzo/helpers/reusable'
+import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
+import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
+import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
+import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
+
+import type { StepStatus } from '@bielu/scalar-arazzo/helpers/run-progress'
+
+export type { StepStatus }
+
+/** One step of a run, updated in place as it goes: what the progress view shows. */
+export type StepRun = {
+  /** The step ids leading here (`checkout/payment/authorize`), unique in the run. */
+  path: string
+  workflowId: string
+  stepId: string
+  /** 0 for the workflow that was started, 1 for a workflow one of its steps invokes, and so on. */
+  depth: number
+  kind: StepTarget['kind'] | undefined
+  /** What it does: `POST /orders`, `receive orderPlaced`, a workflow's id. */
+  label: string
+  status: StepStatus
+  /** What it is doing or waiting for, while it runs. */
+  activity?: string
+  attempt: number
+  startedAt?: number
+  durationMs?: number
+  exchange?: Exchange
+  criteria: CriterionResult[]
+  outputs?: Record<string, unknown>
+  /** Expressions that had no value where the step used them. */
+  missing: string[]
+  /** The action that ran after it, when one did. */
+  action?: string
+  error?: string
+}
+
+export type RunResult = { status: 'succeeded' | 'failed' | 'stopped'; outputs: Record<string, unknown>; error?: string }
+
+export type RunOptions = {
+  document: ArazzoDocument
+  /** The workspace documents the steps' targets are in. */
+  documents: Record<string, unknown>
+  workflowId: string
+  inputs: Record<string, unknown>
+  http: HttpTransport
+  channels: ChannelTransport
+  /** Filled with a record per step before the first one runs. Pass a reactive array to show progress. */
+  steps: StepRun[]
+  signal: AbortSignal
+}
+
+/** How long the first step waits for the channels to open. One that takes longer only holds up the step receiving from it. */
+export const OPENING_LIMIT = 5000
+
+/** A loop of `goto`s ends here rather than calling the API forever. */
+const MAX_STEPS = 200
+/** How long a `receive` step without a `timeout` waits. */
+export const DEFAULT_RECEIVE_TIMEOUT = 60_000
+
+type AnyRecord = Record<string, any>
+
+const clone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T))
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** The longest delay a timer takes: a longer one would fire at once. */
+const MAX_DELAY = 2 ** 31 - 1
+
+/** Waits, unless the run is stopped first. */
+const sleep = (milliseconds: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    const stop = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }, Math.min(milliseconds, MAX_DELAY))
+    signal.addEventListener('abort', stop, { once: true })
+  })
+
+/** What a promise comes to, unless the run is stopped first. */
+const untilStopped = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+    if (signal.aborted) {
+      stop()
+    }
+  })
+
+/** The seconds a `Retry-After` header asks to wait (RFC 9110: a number of them, or a date), if it says so. */
+const retryAfterOf = (value: unknown): number | undefined => {
+  if (typeof value !== 'string' || !value.trim()) {
+    return undefined
+  }
+  const seconds = Number(value)
+  if (!Number.isNaN(seconds)) {
+    return seconds >= 0 ? seconds : undefined
+  }
+  const date = Date.parse(value)
+  return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000))
+}
+
+/** A JSON payload may be written as text, a template with expressions in it: read it, so it is sent as JSON. */
+const parseTemplate = (payload: unknown, contentType: string | undefined): unknown => {
+  if (typeof payload !== 'string' || !/^\s*[{[]/.test(payload) || !/json/i.test(contentType ?? 'json')) {
+    return payload
+  }
+  try {
+    return JSON.parse(payload)
+  } catch {
+    return payload
+  }
+}
+
+export const actionOf = (step: ArazzoStep, target: ChannelTarget): string | undefined => step.action ?? target.operation?.action
+
+const labelOf = (step: ArazzoStep, target: StepTarget | undefined): string => {
+  if (target?.kind === 'operation' && target.method && target.path) {
+    return `${target.method.toUpperCase()} ${target.path}`
+  }
+  const name = target ? targetDisplayName(target) || target.identifier : 'no target'
+  return target?.kind === 'channel' ? `${actionOf(step, target) ?? 'use'} ${target.channelName ?? name}` : name
+}
+
+/** Sets the values a request body's `replacements` name in a copy of its payload. */
+const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: RunScope, missing: string[]): unknown => {
+  let result = clone(payload)
+  for (const replacement of body.replacements ?? []) {
+    // A copy: a later replacement may change something inside it.
+    const value = clone(fillIn(replacement.value, scope, missing))
+    if (value === undefined) {
+      continue
+    }
+    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
+    if (type !== 'jsonpointer' && type !== 'jsonpath') {
+      throw new Error(`The runner cannot apply ${type} replacements yet`)
+    }
+    if (type === 'jsonpointer' && replacement.target && !replacement.target.startsWith('/')) {
+      throw new Error(`The replacement ${replacement.target} is not a JSON Pointer`)
+    }
+    const locations =
+      type === 'jsonpointer'
+        ? [parseJsonPointer(replacement.target)]
+        : [...jsonpath.query(replacement.target, result as never)].map((node) => node.location)
+    if (!locations.length) {
+      throw new Error(`The replacement ${replacement.target} matches nothing in the payload`)
+    }
+    for (const location of locations) {
+      if (!location.length) {
+        result = value
+        continue
+      }
+      const parent = location.slice(0, -1).reduce<unknown>(own, result) as AnyRecord | undefined
+      const key = String(location[location.length - 1])
+      if (!parent || typeof parent !== 'object' || (Array.isArray(parent) && !/^\d+$/.test(key))) {
+        throw new Error(`The replacement ${replacement.target} points outside the payload`)
+      }
+      ;(parent as AnyRecord)[key] = value
+    }
+  }
+  return result
+}
+
+const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep): ArazzoParameter[] => {
+  // A step's parameter replaces its workflow's of the same name and location.
+  const merged = new Map<string, ArazzoParameter>()
+  for (const parameter of [...resolveReusables<ArazzoParameter>(document, workflow.parameters), ...resolveReusables<ArazzoParameter>(document, step.parameters)]) {
+    merged.set(`${parameter.in ?? ''}:${parameter.name}`, parameter)
+  }
+  return [...merged.values()]
+}
+
+/** Runs a workflow. Never throws: what went wrong is on the step it went wrong in, and in the result. */
+export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
+  const { documents, http, channels, steps, signal } = options
+  let executed = 0
+
+  const recordsOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, prefix: string, depth: number): StepRun[] =>
+    runOrder(workflow.steps ?? [], document).map((step) => {
+      const target = resolveStepTarget(document, step, documents)
+      return {
+        path: `${prefix}${step.stepId}`,
+        workflowId: workflow.workflowId,
+        stepId: step.stepId,
+        depth,
+        kind: target?.kind,
+        label: labelOf(step, target),
+        status: 'pending',
+        attempt: 0,
+        criteria: [],
+        missing: [],
+      }
+    })
+
+  /** Lists a workflow's steps after the step invoking it. Read back from the array, which may hand out reactive copies. */
+  const list = (document: ArazzoDocument, workflow: ArazzoWorkflow, prefix: string, depth: number, after?: StepRun) => {
+    const stale = steps.filter((record) => prefix && record.path.startsWith(prefix))
+    stale.forEach((record) => steps.splice(steps.indexOf(record), 1))
+    steps.splice(after ? steps.findIndex((record) => record.path === after.path) + 1 : steps.length, 0, ...recordsOf(document, workflow, prefix, depth))
+  }
+
+  /** Every channel the workflow, and the workflows it can reach, may receive from. */
+  const receives = (document: ArazzoDocument, workflow: ArazzoWorkflow, seen = new Set<ArazzoWorkflow>()): ChannelTarget[] => {
+    if (seen.has(workflow)) {
+      return []
+    }
+    seen.add(workflow)
+    return (workflow.steps ?? []).flatMap((step) => {
+      const target = resolveStepTarget(document, step, documents)
+      const reached = [step.workflowId, ...[...effectiveSuccessActions(document, workflow, step), ...effectiveFailureActions(document, workflow, step)].map((action) => action.workflowId)]
+      return [
+        ...(target?.kind === 'channel' && actionOf(step, target) === 'receive' ? [target] : []),
+        ...reached.flatMap((workflowId) => {
+          const next = resolveWorkflow(document, workflowId, documents)
+          return next ? receives(next.document, next.workflow, seen) : []
+        }),
+      ]
+    })
+  }
+
+  /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
+  const opening = new Map<string, Promise<void>>()
+  const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
+
+  /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
+  const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<RunResult> => {
+    list(document, workflow, prefix, depth, after)
+    const order = runOrder(workflow.steps ?? [], document)
+    // Prototype-free, so a step may be called anything.
+    const scope: RunScope = { document, inputs, outputs: {}, steps: Object.create(null), workflows: Object.create(null) }
+    const retries = new Map<string, number>()
+    let error: string | undefined
+
+    /** Hands the run over to the workflow a `goto` names: its outcome is this one's. */
+    const goTo = async (action: ArazzoSuccessAction | ArazzoFailureAction, record: StepRun): Promise<RunResult> => {
+      const next = resolveWorkflow(document, action.workflowId, documents)
+      if (!next) {
+        return { status: 'failed', outputs: {}, error: `Action ${action.name} goes to the unknown workflow ${action.workflowId}` }
+      }
+      return invoke(next.document, next.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
+    }
+    const actionInputs = (action: ArazzoSuccessAction | ArazzoFailureAction) =>
+      Object.fromEntries(resolveReusables<ArazzoParameter>(document, action.parameters).map((parameter) => [parameter.name, fillIn(parameter.value, scope)]))
+    const applies = (action: ArazzoSuccessAction | ArazzoFailureAction) => (action.criteria ?? []).every((criterion) => checkCriterion(criterion, scope).met)
+
+    let index = 0
+    run: while (index < order.length) {
+      const step = order[index]!
+      const record = steps.find((candidate) => candidate.path === `${prefix}${step.stepId}`)!
+      if (++executed > MAX_STEPS) {
+        record.status = 'failed'
+        error = record.error = `Stopped after ${MAX_STEPS} steps: the workflow seems to loop`
+        break
+      }
+      const succeeded = await execute(document, workflow, step, record, scope, depth, until)
+      const jump = (action: ArazzoSuccessAction | ArazzoFailureAction): boolean => {
+        const next = order.findIndex((candidate) => candidate.stepId === action.stepId)
+        if (next < 0) {
+          error = `Action ${action.name} goes to the unknown step ${action.stepId}`
+          return false
+        }
+        index = next
+        return true
+      }
+
+      if (succeeded) {
+        // Of an earlier attempt.
+        error = undefined
+        for (const key of [...retries.keys()].filter((key) => key.startsWith(`${step.stepId}\n`))) {
+          retries.delete(key)
+        }
+        const action = effectiveSuccessActions(document, workflow, step).find(applies)
+        if (!action) {
+          index++
+          continue
+        }
+        record.action = `${action.name} (${action.type})`
+        if (action.type === 'end') {
+          break
+        }
+        if (action.workflowId) {
+          return goTo(action, record)
+        }
+        if (!jump(action)) {
+          break
+        }
+        continue
+      }
+
+      error = `Step ${step.stepId} failed: ${record.error}`
+      for (const action of effectiveFailureActions(document, workflow, step).filter(applies)) {
+        if (action.type === 'retry') {
+          const key = `${step.stepId}\n${action.name}`
+          const count = retries.get(key) ?? 0
+          if (count >= (action.retryLimit ?? 1)) {
+            continue
+          }
+          retries.set(key, count + 1)
+          // The server's own Retry-After wins over the action's.
+          const seconds = retryAfterOf(evaluateExpression('$response.header.Retry-After', scope)) ?? action.retryAfter ?? 0
+          record.status = 'waiting'
+          record.activity = `Retry ${count + 1} of ${action.retryLimit ?? 1} in ${seconds} s (${action.name})`
+          try {
+            await sleep(seconds * 1000, until)
+          } catch (reason) {
+            Object.assign(record, { status: 'failed', activity: undefined, error: signal.aborted ? 'Stopped' : messageOf(reason) })
+            throw reason
+          }
+          const first = action.workflowId ? resolveWorkflow(document, action.workflowId, documents) : undefined
+          if (first) {
+            const given = actionInputs(action)
+            const result = await invoke(first.document, first.workflow, given, `${record.path}→${action.name}/`, depth + 1, until, record)
+            // Its context is returned to the step, which may read a new token from it.
+            scope.workflows[first.workflow.workflowId] = scope.workflows[action.workflowId!] = { inputs: given, outputs: result.outputs }
+          } else if (action.stepId && action.stepId !== step.stepId) {
+            const before = order.find((candidate) => candidate.stepId === action.stepId)
+            const beforeRecord = steps.find((candidate) => candidate.path === `${prefix}${action.stepId}`)
+            if (before && beforeRecord) {
+              await execute(document, workflow, before, beforeRecord, scope, depth, until)
+            }
+          }
+          continue run
+        }
+        record.action = `${action.name} (${action.type})`
+        if (action.type === 'goto') {
+          if (action.workflowId) {
+            return goTo(action, record)
+          }
+          if (jump(action)) {
+            error = undefined
+            continue run
+          }
+        }
+        break
+      }
+      break
+    }
+
+    const missing: string[] = []
+    return {
+      status: error ? 'failed' : 'succeeded',
+      outputs: fillIn(clone(workflow.outputs ?? {}), scope, missing) as Record<string, unknown>,
+      error,
+    }
+  }
+
+  /** Runs one step once, and says whether it succeeded. */
+  const execute = async (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep, record: StepRun, scope: RunScope, depth: number, until: AbortSignal): Promise<boolean> => {
+    until.throwIfAborted()
+    Object.assign(record, { status: 'running', activity: undefined, attempt: record.attempt + 1, startedAt: Date.now(), durationMs: undefined, exchange: undefined, criteria: [], outputs: undefined, missing: [], action: undefined, error: undefined })
+    scope.exchange = undefined
+    const missing: string[] = []
+    const target = resolveStepTarget(document, step, documents)
+    const receiving = target?.kind === 'channel' && actionOf(step, target) === 'receive'
+    const limit = step.timeout ?? (receiving ? DEFAULT_RECEIVE_TIMEOUT : undefined)
+    // Stopped with the workflow it is in, or on its own when it takes too long.
+    const controller = new AbortController()
+    const stop = () => controller.abort(until.reason)
+    until.addEventListener('abort', stop)
+    let awaited = receiving ? 'No matching message' : 'No answer'
+    const timer = limit === undefined ? undefined : setTimeout(() => controller.abort(new Error(`${awaited} within ${limit / 1000} s`)), Math.min(limit, MAX_DELAY))
+    try {
+      const parameters: ParameterValue[] = parametersOf(document, workflow, step).map((parameter) => ({
+        name: parameter.name,
+        in: parameter.in,
+        value: fillIn(parameter.value, scope, missing),
+      }))
+      const body = step.requestBody
+      const payload = body?.payload === undefined ? undefined : applyReplacements(parseTemplate(fillIn(clone(body.payload), scope, missing), body.contentType), body, scope, missing)
+
+      if (target?.kind === 'workflow') {
+        const next = resolveWorkflow(document, step.workflowId, documents)
+        if (!next) {
+          throw new Error(`Workflow ${step.workflowId} is not loaded`)
+        }
+        const inputs = Object.fromEntries(parameters.map((parameter) => [parameter.name, parameter.value]))
+        const result = await invoke(next.document, next.workflow, inputs, `${record.path}/`, depth + 1, controller.signal, record)
+        scope.workflows[next.workflow.workflowId] = scope.workflows[step.workflowId!] = { inputs, outputs: result.outputs }
+        if (result.status !== 'succeeded') {
+          throw new Error(result.error ?? `Workflow ${next.workflow.workflowId} failed`)
+        }
+      } else {
+        const root = target?.documentName ? (documents[target.documentName] as AnyRecord) : undefined
+        if (!target || !root) {
+          throw new Error(target ? `${target.identifier} was not found in the loaded documents` : 'The step has no target')
+        }
+        if (target.kind === 'operation') {
+          scope.exchange = await http({ target, root, parameters, body: payload, contentType: body?.contentType, signal: controller.signal })
+        } else if (receiving) {
+          const correlation = step.correlationId === undefined ? undefined : fillIn(step.correlationId, scope)
+          if (step.correlationId !== undefined && (correlation === undefined || correlation === null || correlation === '')) {
+            throw new Error(`The correlation id ${step.correlationId} has no value, so no message can be matched`)
+          }
+          awaited = 'The broker bridge did not answer'
+          record.activity = 'Waiting for the broker bridge'
+          await untilStopped(opening.get(channelKey(target)) ?? Promise.resolve(), controller.signal)
+          awaited = 'No matching message'
+          record.status = 'waiting'
+          record.activity = `Waiting for a message${correlation === undefined ? '' : ` about ${correlation}`}, up to ${limit! / 1000} s`
+          const message = await channels.receive(target, root, correlation, controller.signal)
+          record.status = 'running'
+          scope.exchange = { message }
+        } else if (actionOf(step, target) === 'send') {
+          const header = Object.fromEntries(parameters.filter((parameter) => parameter.in === 'header' && parameter.value !== undefined).map((parameter) => [parameter.name, String(parameter.value)]))
+          await channels.send(target, root, { header, payload }, controller.signal)
+          scope.exchange = { message: { header, payload } }
+        } else {
+          throw new Error('The step says neither send nor receive')
+        }
+      }
+      record.exchange = scope.exchange
+      // Even when what it called did not notice.
+      controller.signal.throwIfAborted()
+
+      record.criteria = (step.successCriteria ?? []).map((criterion) => checkCriterion(criterion, scope))
+      const status = scope.exchange?.statusCode
+      const unmet = record.criteria.find((criterion) => !criterion.met)
+      if (unmet) {
+        throw new Error(`${status === undefined ? '' : `${status}: `}${unmet.error ?? `${unmet.condition} does not hold`}`)
+      }
+      // Without criteria of its own, an HTTP step succeeds the way HTTP does.
+      if (!record.criteria.length && status !== undefined && (status < 200 || status > 299)) {
+        throw new Error(`HTTP ${status}`)
+      }
+
+      // The outputs of a step that invokes a workflow may read that workflow's as `$outputs`.
+      const outputs = step.workflowId ? (scope.workflows[step.workflowId]?.outputs ?? {}) : scope.outputs
+      record.outputs = fillIn(clone(step.outputs ?? {}), { ...scope, outputs }, missing) as Record<string, unknown>
+      scope.steps[step.stepId] = { outputs: record.outputs }
+      record.status = 'succeeded'
+      return true
+    } catch (error) {
+      record.status = 'failed'
+      record.error = signal.aborted ? 'Stopped' : messageOf(controller.signal.aborted ? controller.signal.reason : error)
+      if (until.aborted) {
+        throw until.reason
+      }
+      return false
+    } finally {
+      clearTimeout(timer)
+      until.removeEventListener('abort', stop)
+      record.exchange ??= scope.exchange
+      record.missing = [...new Set(missing)]
+      record.activity = undefined
+      record.durationMs = Date.now() - record.startedAt!
+    }
+  }
+
+  const start = resolveWorkflow(options.document, options.workflowId, documents)
+  // The tails end with the run, however it ends.
+  const listening = new AbortController()
+  const stopListening = () => listening.abort(signal.reason)
+  signal.addEventListener('abort', stopListening)
+  try {
+    if (!start) {
+      return { status: 'failed', outputs: {}, error: `Workflow ${options.workflowId} was not found` }
+    }
+    if (start.workflow.dependsOn?.length) {
+      return { status: 'failed', outputs: {}, error: `The runner cannot run ${start.workflow.dependsOn.join(', ')} first, which this workflow depends on` }
+    }
+    list(start.document, start.workflow, '', 0)
+    signal.throwIfAborted()
+    // Listen first: a message may be sent as soon as the first step's call is made.
+    for (const target of receives(start.document, start.workflow)) {
+      const root = target.documentName ? (documents[target.documentName] as AnyRecord) : undefined
+      // Without its document, the step says so itself.
+      if (root && !opening.has(channelKey(target))) {
+        opening.set(channelKey(target), channels.open(target, root, listening.signal))
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, OPENING_LIMIT)))
+    try {
+      await untilStopped(Promise.race([Promise.allSettled(opening.values()), enough]), signal)
+    } finally {
+      clearTimeout(timer)
+    }
+    return await invokeRoot()
+  } catch (error) {
+    return signal.aborted ? { status: 'stopped', outputs: {}, error: 'Stopped' } : { status: 'failed', outputs: {}, error: messageOf(error) }
+  } finally {
+    signal.removeEventListener('abort', stopListening)
+    listening.abort(new Error('The run ended'))
+    for (const record of steps) {
+      if (record.status === 'pending') {
+        record.status = 'skipped'
+      }
+    }
+  }
+
+  function invokeRoot(): Promise<RunResult> {
+    steps.splice(0)
+    return invoke(start!.document, start!.workflow, options.inputs, '', 0, signal)
+  }
+}

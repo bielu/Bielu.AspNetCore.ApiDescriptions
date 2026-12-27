@@ -20,6 +20,7 @@ permissions:
 # src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets (@bielu/scalar-grpc),
 # src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets (@bielu/scalar-broker),
 # src/Bielu.AspNetCore.Arazzo.Scalar/assets (@bielu/scalar-arazzo),
+# src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets (@bielu/scalar-arazzo-runner),
 # src/Bielu.AspNetCore.LikeC4.Scalar/assets (@bielu/scalar-likec4) and
 # src/Bielu.AspNetCore.OpenRpc.Scalar/assets (@bielu/scalar-openrpc); the changeset workspace
 # root is the repository root (package.json + .changeset).
@@ -99,6 +100,7 @@ jobs:
           - { package: '@bielu/scalar-grpc', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets, artifact: npm-scalar-grpc }
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
+          - { package: '@bielu/scalar-arazzo-runner', dir: src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets, artifact: npm-scalar-arazzo-runner }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
           - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/ciCombined.yml@main
@@ -130,6 +132,7 @@ jobs:
         npm-scalar-grpc=src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
+        npm-scalar-arazzo-runner=src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
         npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
@@ -409,6 +412,7 @@ jobs:
           - { package: '@bielu/scalar-grpc', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets, artifact: npm-scalar-grpc }
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
+          - { package: '@bielu/scalar-arazzo-runner', dir: src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets, artifact: npm-scalar-arazzo-runner }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
           - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
@@ -442,6 +446,7 @@ jobs:
         npm-scalar-grpc=src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
+        npm-scalar-arazzo-runner=src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
         npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
@@ -570,6 +575,7 @@ jobs:
           - { package: '@bielu/scalar-grpc', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets, artifact: npm-scalar-grpc }
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
+          - { package: '@bielu/scalar-arazzo-runner', dir: src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets, artifact: npm-scalar-arazzo-runner }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
           - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
@@ -607,6 +613,7 @@ jobs:
         npm-scalar-grpc=src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
+        npm-scalar-arazzo-runner=src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
         npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 
@@ -669,6 +676,7 @@ jobs:
           - { package: '@bielu/scalar-grpc', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets, artifact: npm-scalar-grpc }
           - { package: '@bielu/scalar-broker', dir: src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets, artifact: npm-scalar-broker }
           - { package: '@bielu/scalar-arazzo', dir: src/Bielu.AspNetCore.Arazzo.Scalar/assets, artifact: npm-scalar-arazzo }
+          - { package: '@bielu/scalar-arazzo-runner', dir: src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets, artifact: npm-scalar-arazzo-runner }
           - { package: '@bielu/scalar-likec4', dir: src/Bielu.AspNetCore.LikeC4.Scalar/assets, artifact: npm-scalar-likec4 }
           - { package: '@bielu/scalar-openrpc', dir: src/Bielu.AspNetCore.OpenRpc.Scalar/assets, artifact: npm-scalar-openrpc }
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
@@ -698,6 +706,7 @@ jobs:
         npm-scalar-grpc=src/Bielu.AspNetCore.AsyncApi.Scalar.Grpc/assets
         npm-scalar-broker=src/Bielu.AspNetCore.AsyncApi.Scalar.Broker/assets
         npm-scalar-arazzo=src/Bielu.AspNetCore.Arazzo.Scalar/assets
+        npm-scalar-arazzo-runner=src/Bielu.AspNetCore.Arazzo.Scalar.Runner/assets
         npm-scalar-likec4=src/Bielu.AspNetCore.LikeC4.Scalar/assets
         npm-scalar-openrpc=src/Bielu.AspNetCore.OpenRpc.Scalar/assets
 

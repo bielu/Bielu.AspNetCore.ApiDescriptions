@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <RootNamespace>Bielu.AspNetCore.Arazzo.Scalar.Runner</RootNamespace>
+        <Description>Runs Arazzo workflows from the Scalar API Reference for ASP.NET Core. Adds a Run button with live progress to every workflow Bielu.AspNetCore.Arazzo.Scalar renders, and Scalar's Authentication section to sign in once for all of them.</Description>
+        <PackageTags>scalar;arazzo;workflows;runner;openapi;asyncapi;aspnetcore;api-reference</PackageTags>
+        <DefaultItemExcludes>$(DefaultItemExcludes);assets/node_modules/**;assets/dist/**</DefaultItemExcludes>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="Scalar.AspNetCore" />
+        <ProjectReference Include="..\Bielu.AspNetCore.AsyncApi.Scalar\Bielu.AspNetCore.AsyncApi.Scalar.csproj" />
+    </ItemGroup>
+
+    <!-- The runner lives in the assets/ npm package (@bielu/scalar-arazzo-runner). -->
+    <Import Project="..\Bielu.AspNetCore.AsyncApi.Scalar\build\ScalarPluginBundle.targets" />
+
+    <!-- It inlines the document view's helpers, so a change to those has to rebuild it too. -->
+    <ItemGroup>
+        <ScalarPluginAssetSource Include="..\Bielu.AspNetCore.Arazzo.Scalar\assets\src\helpers\**\*" />
+        <ScalarPluginAssetSource Include="..\Bielu.AspNetCore.Arazzo.Scalar\assets\src\types.ts" />
+        <ScalarPluginAssetSource Include="..\Bielu.AspNetCore.Arazzo.Scalar\assets\package.json" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,1210 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive, readonly, watch } from 'vue'
+import { DEFAULT_RECEIVE_TIMEOUT, OPENING_LIMIT, type RunOptions, type RunResult, runWorkflow, type StepRun } from '../src/engine'
+import type { Exchange } from '../src/evaluate'
+import type { ChannelMessage, ChannelTransport, HttpCall, HttpTransport } from '../src/transports'
+import type { ArazzoDocument, ArazzoStep, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
+
+type AnyRecord = Record<string, any>
+
+const get = (operationId: string) => ({ get: { operationId } })
+const post = (operationId: string) => ({ post: { operationId } })
+
+const documents: Record<string, unknown> = {
+  api: {
+    openapi: '3.1.0',
+    'x-scalar-original-source-url': 'https://docs.test/openapi.json',
+    paths: { '/login': post('login'), '/orders': post('placeOrder'), '/orders/{id}': get('getOrder'), '/a': get('a'), '/b': get('b'), '/c': get('c') },
+  },
+  events: {
+    asyncapi: '3.0.0',
+    'x-scalar-original-source-url': 'https://docs.test/asyncapi.json',
+    channels: { orderPlaced: { address: 'orders' }, stock: { address: 'stock' } },
+    operations: {
+      onOrderPlaced: { action: 'receive', channel: { $ref: '#/channels/orderPlaced' } },
+      onStock: { action: 'receive', channel: { $ref: '#/channels/stock' } },
+      reserve: { action: 'send', channel: { $ref: '#/channels/stock' } },
+    },
+  },
+}
+
+const documentOf = (workflows: ArazzoWorkflow[], components?: ArazzoDocument['components']): ArazzoDocument => ({
+  arazzo: '1.1.0',
+  sourceDescriptions: [
+    { name: 'api', url: 'https://docs.test/openapi.json', type: 'openapi' },
+    { name: 'events', url: 'https://docs.test/asyncapi.json', type: 'asyncapi' },
+  ],
+  workflows,
+  components,
+})
+
+/** Rejects once the signal is aborted, as a transport that waits does. */
+const aborted = (signal: AbortSignal): Promise<never> =>
+  new Promise((_, reject) => {
+    const stop = () => reject(signal.reason)
+    if (signal.aborted) {
+      stop()
+    }
+    signal.addEventListener('abort', stop)
+  })
+
+const forever: HttpTransport = ({ signal }) => aborted(signal)
+
+const answer = (statusCode = 200, body: unknown = {}, header: Record<string, string> = {}): Exchange => ({ statusCode, response: { header, body } })
+
+type Answers = Record<string, Exchange | Exchange[] | HttpTransport>
+
+/** What every fake was asked, in order: `POST /orders`, `open orderPlaced`, … */
+let log: string[]
+let calls: HttpCall[]
+
+/** Answers by operation id: always the same, one after the other (the last one stays), or as a function does. */
+const httpWith = (answers: Answers = {}): HttpTransport => {
+  const counts: Record<string, number> = {}
+  return async (call) => {
+    const id = call.target.operation!.operationId as string
+    log.push(id)
+    calls.push(call)
+    const known = answers[id] ?? answer()
+    if (typeof known === 'function') {
+      return known(call)
+    }
+    counts[id] = (counts[id] ?? 0) + 1
+    return Array.isArray(known) ? known[Math.min(counts[id]!, known.length) - 1]! : known
+  }
+}
+
+const channelsWith = (overrides: Partial<ChannelTransport> = {}) => {
+  const waiting: { correlation: unknown; resolve: (message: ChannelMessage) => void }[] = []
+  const channels: ChannelTransport = {
+    open: vi.fn(async (target) => void log.push(`open ${target.channelName}`)),
+    send: vi.fn(async (target) => void log.push(`send ${target.channelName}`)),
+    receive: vi.fn((target, _root, correlation, signal) => {
+      log.push(`receive ${target.channelName}`)
+      return Promise.race([new Promise<ChannelMessage>((resolve) => waiting.push({ correlation, resolve })), aborted(signal)])
+    }),
+    ...overrides,
+  }
+  return { channels, waiting }
+}
+
+const start = (workflows: ArazzoWorkflow[], options: Partial<RunOptions> & { answers?: Answers } = {}) => {
+  const controller = new AbortController()
+  const { answers, ...rest } = options
+  const steps: StepRun[] = rest.steps ?? []
+  let result: RunResult | undefined
+  const done = runWorkflow({
+    document: documentOf(workflows),
+    documents,
+    workflowId: workflows[0]!.workflowId,
+    inputs: {},
+    http: httpWith(answers),
+    channels: channelsWith().channels,
+    signal: controller.signal,
+    ...rest,
+    steps,
+  }).then((value) => (result = value))
+  return { steps, controller, done, result: () => result }
+}
+
+/** Runs to the end, however much time that takes. */
+const run = async (...args: Parameters<typeof start>) => {
+  const running = start(...args)
+  await vi.runAllTimersAsync()
+  return { steps: running.steps, result: await running.done }
+}
+
+const workflow = (steps: ArazzoStep[], details: Partial<ArazzoWorkflow> = {}): ArazzoWorkflow => ({ workflowId: 'main', steps, ...details })
+
+const statuses = (steps: StepRun[]) => Object.fromEntries(steps.map((step) => [step.path, step.status]))
+
+const LIVE = ['pending', 'running', 'waiting']
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime('2026-01-01T12:00:00Z')
+  log = []
+  calls = []
+})
+
+afterEach(() => {
+  // Nothing may be left waiting once a run is over.
+  expect(vi.getTimerCount()).toBe(0)
+  vi.useRealTimers()
+})
+
+describe('runWorkflow: the way through', () => {
+  const checkout = workflow(
+    [
+      {
+        stepId: 'signIn',
+        operationId: 'login',
+        requestBody: { payload: { user: '$inputs.user' } },
+        outputs: { token: '$response.body#/token' },
+      },
+      {
+        stepId: 'order',
+        operationId: 'placeOrder',
+        parameters: [{ name: 'Authorization', in: 'header', value: 'Bearer {$steps.signIn.outputs.token}' }],
+        successCriteria: [{ condition: '$statusCode == 201' }],
+        outputs: { id: '$response.body#/id' },
+      },
+      {
+        stepId: 'placed',
+        operationId: 'onOrderPlaced',
+        correlationId: '$steps.order.outputs.id',
+        outputs: { status: '$message.payload#/status' },
+      },
+      { stepId: 'check', operationId: 'getOrder', parameters: [{ name: 'id', in: 'path', value: '$steps.order.outputs.id' }] },
+    ],
+    { outputs: { status: '$steps.placed.outputs.status', id: '$steps.order.outputs.id' } },
+  )
+  const answers = { login: answer(200, { token: 't0k' }), placeOrder: answer(201, { id: 7 }) }
+
+  it('goes from HTTP to a message and back', async () => {
+    // Arrange
+    const { channels, waiting } = channelsWith()
+    const running = start([checkout], { answers, channels, inputs: { user: 'ada' } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1000)
+    const whileWaiting = { status: running.steps[2]!.status, activity: running.steps[2]!.activity, correlation: waiting[0]!.correlation }
+    waiting[0]!.resolve({ header: {}, payload: { orderId: 7, status: 'Placed' } })
+    const result = await running.done
+
+    // Assert
+    expect(whileWaiting).toEqual({ status: 'waiting', activity: 'Waiting for a message about 7, up to 60 s', correlation: 7 })
+    expect(result).toEqual({ status: 'succeeded', outputs: { status: 'Placed', id: 7 }, error: undefined })
+    expect(log).toEqual(['open orderPlaced', 'login', 'placeOrder', 'receive orderPlaced', 'getOrder'])
+    expect(calls.map((call) => [call.body, call.parameters])).toEqual([
+      [{ user: 'ada' }, []],
+      [undefined, [{ name: 'Authorization', in: 'header', value: 'Bearer t0k' }]],
+      [undefined, [{ name: 'id', in: 'path', value: 7 }]],
+    ])
+  })
+
+  it('keeps a record of what each step did', async () => {
+    // Arrange
+    const { channels, waiting } = channelsWith()
+    const running = start([checkout], { answers, channels, inputs: { user: 'ada' } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1500)
+    waiting[0]!.resolve({ header: {}, payload: { status: 'Placed' } })
+    await running.done
+
+    // Assert
+    expect(running.steps.map(({ path, workflowId, stepId, depth, kind, label, status, attempt }) => ({ path, workflowId, stepId, depth, kind, label, status, attempt }))).toEqual([
+      { path: 'signIn', workflowId: 'main', stepId: 'signIn', depth: 0, kind: 'operation', label: 'POST /login', status: 'succeeded', attempt: 1 },
+      { path: 'order', workflowId: 'main', stepId: 'order', depth: 0, kind: 'operation', label: 'POST /orders', status: 'succeeded', attempt: 1 },
+      { path: 'placed', workflowId: 'main', stepId: 'placed', depth: 0, kind: 'channel', label: 'receive orderPlaced', status: 'succeeded', attempt: 1 },
+      { path: 'check', workflowId: 'main', stepId: 'check', depth: 0, kind: 'operation', label: 'GET /orders/{id}', status: 'succeeded', attempt: 1 },
+    ])
+    expect(running.steps[1]).toMatchObject({ outputs: { id: 7 }, criteria: [{ condition: '$statusCode == 201', met: true }], exchange: { statusCode: 201 }, missing: [] })
+    expect(running.steps[2]).toMatchObject({ durationMs: 1500, activity: undefined, exchange: { message: { payload: { status: 'Placed' } } } })
+  })
+
+  it('lists every step as pending before anything is called', async () => {
+    // Arrange
+    let seen: string[] = []
+    const steps: StepRun[] = []
+    const { channels } = channelsWith({ open: async () => void (seen = steps.map((step) => step.status)) })
+
+    // Act
+    await run([checkout], { steps, channels, http: httpWith({ login: answer(500) }) })
+
+    // Assert
+    expect(seen).toEqual(['pending', 'pending', 'pending', 'pending'])
+  })
+
+  it('sends a message, with its header parameters', async () => {
+    // Arrange
+    const { channels } = channelsWith()
+    const send = workflow([
+      {
+        stepId: 'reserve',
+        operationId: 'reserve',
+        parameters: [{ name: 'trace', in: 'header', value: 5 }],
+        requestBody: { payload: { sku: '$inputs.sku' } },
+        outputs: { sku: '$message.payload#/sku', trace: '$message.header.trace' },
+      },
+    ])
+
+    // Act
+    const { result, steps } = await run([send], { channels, inputs: { sku: 'A' } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(vi.mocked(channels.send).mock.calls[0]![2]).toEqual({ header: { trace: '5' }, payload: { sku: 'A' } })
+    expect(steps[0]).toMatchObject({ label: 'send stock', outputs: { sku: 'A', trace: '5' } })
+    // Nothing is received, so nothing is listened to.
+    expect(log).toEqual(['send stock'])
+  })
+
+  it('takes what a step does on a channel from the step itself', async () => {
+    // Arrange
+    const channelPath = '{$sourceDescriptions.events.url}#/channels/stock'
+
+    // Act
+    const sent = await run([workflow([{ stepId: 's', channelPath, action: 'send', requestBody: { payload: 1 } }])])
+    const neither = await run([workflow([{ stepId: 's', channelPath }])])
+
+    // Assert
+    expect(sent.result.status).toBe('succeeded')
+    expect(neither.steps[0]).toMatchObject({ status: 'failed', error: 'The step says neither send nor receive' })
+  })
+
+  it('applies the parameters of the workflow and of components, unless the step has its own', async () => {
+    // Arrange
+    const document = documentOf(
+      [
+        workflow([{ stepId: 'a', operationId: 'a', parameters: [{ name: 'page', in: 'query', value: 2 }, { reference: '$components.parameters.trace', value: 'own' }] }], {
+          parameters: [{ name: 'page', in: 'query', value: 1 }, { name: 'lang', in: 'header', value: 'en' }],
+        }),
+      ],
+      { parameters: { trace: { name: 'trace', in: 'header', value: 'shared' } } },
+    )
+
+    // Act
+    await run(document.workflows!, { document })
+
+    // Assert
+    expect(calls[0]!.parameters).toEqual([
+      { name: 'page', in: 'query', value: 2 },
+      { name: 'lang', in: 'header', value: 'en' },
+      { name: 'trace', in: 'header', value: 'own' },
+    ])
+  })
+
+  it('runs steps after the ones they depend on', async () => {
+    // Arrange
+    const steps: ArazzoStep[] = [{ stepId: 'last', operationId: 'c', dependsOn: ['first'] }, { stepId: 'first', operationId: 'a' }]
+
+    // Act
+    const { steps: records } = await run([workflow(steps)])
+
+    // Assert
+    expect(log).toEqual(['a', 'c'])
+    expect(records.map((record) => record.path)).toEqual(['first', 'last'])
+  })
+
+  it('collects the expressions without a value, on the step that uses them', async () => {
+    // Act
+    const { steps } = await run([
+      workflow([{ stepId: 'a', operationId: 'a', parameters: [{ name: 'q', in: 'query', value: '$inputs.gone' }], outputs: { x: '$response.body#/gone', y: '$inputs.gone' } }]),
+    ])
+
+    // Assert
+    expect(steps[0]).toMatchObject({ status: 'succeeded', missing: ['$inputs.gone', '$response.body#/gone'] })
+  })
+
+  it('reads steps and workflows named like members of the object prototype', async () => {
+    // Arrange
+    const steps: ArazzoStep[] = [
+      { stepId: '__proto__', operationId: 'a', outputs: { v: '$statusCode' } },
+      { stepId: 'constructor', operationId: 'b', outputs: { v: '$statusCode' } },
+    ]
+
+    // Act
+    const { result } = await run([workflow(steps, { outputs: { first: '$steps.__proto__.outputs.v', second: '$steps.constructor.outputs.v' } })])
+
+    // Assert
+    expect(result.outputs).toEqual({ first: 200, second: 200 })
+  })
+})
+
+describe('runWorkflow: what stops it before it starts', () => {
+  const receiveThenCall = workflow([{ stepId: 'call', operationId: 'a' }, { stepId: 'wait', operationId: 'onOrderPlaced' }, { stepId: 'after', operationId: 'b' }])
+
+  it('fails the step that receives from a channel it cannot listen to', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
+
+    // Act
+    const { result, steps } = await run([receiveThenCall], { channels })
+
+    // Assert
+    expect(result).toMatchObject({ status: 'failed', error: 'Step wait failed: No broker bridge' })
+    expect(log).toEqual(['a'])
+    expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'failed', after: 'skipped' })
+    expect(steps[1]!.error).toBe('No broker bridge')
+  })
+
+  it('finishes without the channel when no step gets to receive from it', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
+    const early = workflow([{ stepId: 'call', operationId: 'a', onSuccess: [{ name: 'done', type: 'end' }] }, { stepId: 'wait', operationId: 'onOrderPlaced' }])
+
+    // Act
+    const { result, steps } = await run([early], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'skipped' })
+  })
+
+  it('starts without a channel that takes too long to open, and finishes when no step receives from it', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: (_target, _root, signal) => aborted(signal) })
+    const early = workflow([{ stepId: 'call', operationId: 'a', onSuccess: [{ name: 'done', type: 'end' }] }, { stepId: 'wait', operationId: 'onOrderPlaced' }])
+    const { done } = start([early], { channels })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(OPENING_LIMIT - 1)
+    const before = [...log]
+    await vi.advanceTimersByTimeAsync(1)
+
+    // Assert
+    expect(before).toEqual([])
+    expect(log).toEqual(['a'])
+    expect((await done).status).toBe('succeeded')
+  })
+
+  it('receives from a channel that opened late, and says when one never does', async () => {
+    // Arrange
+    const late = channelsWith({ open: () => new Promise((resolve) => setTimeout(resolve, OPENING_LIMIT + 2000)), receive: async () => ({ payload: {} }) })
+    const never = channelsWith({ open: (_target, _root, signal) => aborted(signal) })
+    const receive = workflow([{ stepId: 'wait', operationId: 'onOrderPlaced', timeout: 3000 }])
+
+    // Act
+    const [first, second] = [await run([receive], { channels: late.channels }), await run([receive], { channels: never.channels })]
+
+    // Assert
+    expect(first.result.status).toBe('succeeded')
+    expect(second.steps[0]!.error).toBe('The broker bridge did not answer within 3 s')
+  })
+
+  it('lets the failure action of the step deal with a channel it cannot listen to', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
+    const poll = workflow([{ stepId: 'wait', operationId: 'onOrderPlaced', onFailure: [{ name: 'poll', type: 'goto', stepId: 'ask' }] }, { stepId: 'ask', operationId: 'a' }])
+
+    // Act
+    const { result } = await run([poll], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['a'])
+  })
+
+  it('shows a channel of a nested workflow that cannot be listened to on its own step', async () => {
+    // Arrange: the nested step shares its id with an unrelated one.
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
+    const main = workflow([{ stepId: 'wait', operationId: 'a' }, { stepId: 'nested', workflowId: 'inner' }])
+    const inner: ArazzoWorkflow = { workflowId: 'inner', steps: [{ stepId: 'wait', operationId: 'onOrderPlaced' }] }
+
+    // Act
+    const { steps } = await run([main, inner], { channels })
+
+    // Assert
+    expect(steps.map(({ path, status }) => [path, status])).toEqual([['wait', 'succeeded'], ['nested', 'failed'], ['nested/wait', 'failed']])
+    expect(steps[2]!.error).toBe('No broker bridge')
+  })
+
+  it('opens the channels of every workflow it can reach', async () => {
+    // Arrange
+    const main = workflow([
+      { stepId: 'a', operationId: 'a', onFailure: [{ name: 'recover', type: 'goto', workflowId: 'recovery' }] },
+      { stepId: 'nested', workflowId: 'inner' },
+    ])
+    const inner: ArazzoWorkflow = { workflowId: 'inner', steps: [{ stepId: 'b', operationId: 'onOrderPlaced' }, { stepId: 'again', workflowId: 'main' }] }
+    const recovery: ArazzoWorkflow = { workflowId: 'recovery', steps: [{ stepId: 'c', operationId: 'onStock' }] }
+    const running = start([main, inner, recovery])
+
+    // Act
+    await vi.advanceTimersByTimeAsync(0)
+    const opened = log.filter((entry) => entry.startsWith('open')).sort()
+    running.controller.abort(new Error('done'))
+    await running.done
+
+    // Assert
+    expect(opened).toEqual(['open orderPlaced', 'open stock'])
+    expect(log.findIndex((entry) => entry === 'a')).toBe(2)
+  })
+
+  it('stops listening when it ends', async () => {
+    // Arrange
+    let listening: AbortSignal | undefined
+    const { channels } = channelsWith({ open: async (_target, _root, signal) => void (listening = signal) })
+
+    // Act
+    await run([receiveThenCall], { channels, answers: { a: answer(500) } })
+
+    // Assert
+    expect(listening!.aborted).toBe(true)
+  })
+
+  it.each([
+    ['an unknown workflow', { workflowId: 'gone' }, [workflow([])], 'Workflow gone was not found'],
+    ['one that depends on others', {}, [workflow([{ stepId: 'a', operationId: 'a' }], { dependsOn: ['setup'] })], 'setup'],
+  ])('fails for %s', async (_, options, workflows, message) => {
+    // Act
+    const { result } = await run(workflows, options)
+
+    // Assert
+    expect(result.status).toBe('failed')
+    expect(result.error).toContain(message)
+    expect(log).toEqual([])
+  })
+})
+
+describe('runWorkflow: failure', () => {
+  const three = (second: Partial<ArazzoStep>, details: Partial<ArazzoWorkflow> = {}) =>
+    workflow([{ stepId: 'first', operationId: 'a' }, { stepId: 'second', operationId: 'b', ...second }, { stepId: 'third', operationId: 'c' }], details)
+
+  it('stops at the step that fails, and skips the rest', async () => {
+    // Act
+    const { result, steps } = await run([three({}, { outputs: { x: '$steps.third.outputs.y' } })], { answers: { b: answer(503) } })
+
+    // Assert
+    expect(result).toEqual({ status: 'failed', outputs: { x: undefined }, error: 'Step second failed: HTTP 503' })
+    expect(statuses(steps)).toEqual({ first: 'succeeded', second: 'failed', third: 'skipped' })
+    expect(steps[1]).toMatchObject({ error: 'HTTP 503', exchange: { statusCode: 503 } })
+    expect(log).toEqual(['a', 'b'])
+  })
+
+  it('goes by the success criteria when there are any, whatever the status', async () => {
+    // Act
+    const met = await run([three({ successCriteria: [{ condition: '$statusCode == 404' }] })], { answers: { b: answer(404) } })
+    const unmet = await run([three({ successCriteria: [{ condition: '$statusCode == 200' }, { condition: '$response.body.ok == true' }] })], { answers: { b: answer(200, { ok: false }) } })
+
+    // Assert
+    expect(met.result.status).toBe('succeeded')
+    expect(unmet.steps[1]).toMatchObject({ status: 'failed', error: '200: $response.body.ok == true does not hold', criteria: [{ met: true }, { met: false }] })
+  })
+
+  it('fails the step when the call does', async () => {
+    // Act
+    const { steps } = await run([three({})], { answers: { b: async () => Promise.reject(new Error('No response')) } })
+
+    // Assert
+    expect(steps[1]).toMatchObject({ status: 'failed', error: 'No response' })
+  })
+
+  it('fails a step whose target is not there', async () => {
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'x', operationId: 'gone' }])])
+
+    // Assert
+    expect(result.status).toBe('failed')
+    expect(steps[0]!.error).toBe('gone was not found in the loaded documents')
+  })
+
+  it.each([
+    ['has no value', '$steps.first.outputs.gone'],
+    ['is null', '$inputs.nothing'],
+    ['is empty', '$inputs.empty'],
+  ])('fails a receive step whose correlation id %s, rather than take any message', async (_, correlationId) => {
+    // Arrange
+    const { channels } = channelsWith()
+
+    // Act
+    const { steps } = await run([three({ operationId: 'onOrderPlaced', correlationId })], { channels, inputs: { nothing: null, empty: '' } })
+
+    // Assert
+    expect(steps[1]).toMatchObject({ status: 'failed', error: `The correlation id ${correlationId} has no value, so no message can be matched` })
+    expect(channels.receive).not.toHaveBeenCalled()
+  })
+})
+
+describe('runWorkflow: actions', () => {
+  it('ends early on success, as an end action says', async () => {
+    // Act
+    const { result, steps } = await run([
+      workflow([{ stepId: 'a', operationId: 'a', outputs: { v: '$statusCode' }, onSuccess: [{ name: 'done', type: 'end' }] }, { stepId: 'b', operationId: 'b' }], { outputs: { v: '$steps.a.outputs.v' } }),
+    ])
+
+    // Assert
+    expect(result).toEqual({ status: 'succeeded', outputs: { v: 200 }, error: undefined })
+    expect(statuses(steps)).toEqual({ a: 'succeeded', b: 'skipped' })
+    expect(steps[0]!.action).toBe('done (end)')
+  })
+
+  it('takes the first success action whose criteria hold, the workflow’s after the step’s', async () => {
+    // Arrange
+    const steps: ArazzoStep[] = [
+      { stepId: 'a', operationId: 'a', onSuccess: [{ name: 'no', type: 'end', criteria: [{ condition: '$statusCode == 500' }] }] },
+      { stepId: 'b', operationId: 'b' },
+      { stepId: 'c', operationId: 'c', onSuccess: [{ name: 'skip', type: 'end' }] },
+    ]
+
+    // Act
+    const { steps: records } = await run([workflow(steps, { successActions: [{ name: 'skip', type: 'goto', stepId: 'c', criteria: [{ condition: '$statusCode == 200' }] }] })])
+
+    // Assert
+    expect(log).toEqual(['a', 'c'])
+    expect(records.map((record) => record.action)).toEqual(['skip (goto)', undefined, 'skip (end)'])
+  })
+
+  it('goes back to a step until its criteria no longer say so', async () => {
+    // Arrange
+    const pending = answer(200, { status: 'pending' })
+    const poll = workflow([
+      { stepId: 'a', operationId: 'a' },
+      { stepId: 'b', operationId: 'b', onSuccess: [{ name: 'again', type: 'goto', stepId: 'a', criteria: [{ condition: "$response.body#/status == 'pending'" }] }] },
+    ])
+
+    // Act
+    const { result, steps } = await run([poll], { answers: { b: [pending, pending, answer(200, { status: 'done' })] } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['a', 'b', 'a', 'b', 'a', 'b'])
+    expect(steps.map((step) => step.attempt)).toEqual([3, 3])
+  })
+
+  it('cuts off a goto that loops', async () => {
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'a', operationId: 'a', onSuccess: [{ name: 'again', type: 'goto', stepId: 'a' }] }, { stepId: 'b', operationId: 'b' }])])
+
+    // Assert
+    expect(result.status).toBe('failed')
+    expect(result.error).toContain('seems to loop')
+    expect(log.length).toBeLessThanOrEqual(200)
+    expect(statuses(steps)).toEqual({ a: 'failed', b: 'skipped' })
+  })
+
+  it('cuts off workflows that invoke each other', async () => {
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'x', workflowId: 'other' }]), { workflowId: 'other', steps: [{ stepId: 'y', workflowId: 'main' }] }])
+
+    // Assert
+    expect(result.status).toBe('failed')
+    expect(steps.filter((step) => LIVE.includes(step.status))).toEqual([])
+  })
+
+  it('fails on a goto to a step that is not there', async () => {
+    // Act
+    const success = await run([workflow([{ stepId: 'a', operationId: 'a', onSuccess: [{ name: 'on', type: 'goto', stepId: 'gone' }] }])])
+    const failure = await run([workflow([{ stepId: 'a', operationId: 'a', onFailure: [{ name: 'on', type: 'goto', stepId: 'gone' }] }])], { answers: { a: answer(500) } })
+
+    // Assert
+    expect([success.result, failure.result]).toMatchObject(Array(2).fill({ status: 'failed', error: 'Action on goes to the unknown step gone' }))
+  })
+
+  it('recovers from a failure with a goto', async () => {
+    // Act
+    const { result, steps } = await run(
+      [
+        workflow([
+          { stepId: 'a', operationId: 'a', onFailure: [{ name: 'recover', type: 'goto', stepId: 'c' }] },
+          { stepId: 'b', operationId: 'b' },
+          { stepId: 'c', operationId: 'c' },
+        ]),
+      ],
+      { answers: { a: answer(500) } },
+    )
+
+    // Assert
+    expect(result).toMatchObject({ status: 'succeeded', error: undefined })
+    expect(statuses(steps)).toEqual({ a: 'failed', b: 'skipped', c: 'succeeded' })
+    expect(steps[0]!.action).toBe('recover (goto)')
+  })
+
+  it('stays failed when the failure action is to end', async () => {
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'a', operationId: 'a', onFailure: [{ name: 'stop', type: 'end' }] }, { stepId: 'b', operationId: 'b' }])], { answers: { a: answer(500) } })
+
+    // Assert
+    expect(result.status).toBe('failed')
+    expect(steps[0]).toMatchObject({ status: 'failed', action: 'stop (end)' })
+    expect(steps[1]!.status).toBe('skipped')
+  })
+
+  it('hands over to the workflow a goto names, with its parameters', async () => {
+    // Arrange
+    const main = workflow([
+      { stepId: 'a', operationId: 'a', outputs: { id: '$response.body#/id' }, onSuccess: [{ name: 'on', type: 'goto', workflowId: 'next', parameters: [{ name: 'order', value: '$steps.a.outputs.id' }] }] },
+      { stepId: 'b', operationId: 'b' },
+    ])
+    const next: ArazzoWorkflow = { workflowId: 'next', steps: [{ stepId: 'c', operationId: 'c' }], outputs: { order: '$inputs.order' } }
+
+    // Act
+    const { result, steps } = await run([main, next], { answers: { a: answer(200, { id: 5 }) } })
+
+    // Assert
+    expect(result).toMatchObject({ status: 'succeeded', outputs: { order: 5 } })
+    expect(log).toEqual(['a', 'c'])
+    expect(steps.map((step) => [step.workflowId, step.stepId, step.depth, step.status])).toEqual([
+      ['main', 'a', 0, 'succeeded'],
+      ['next', 'c', 1, 'succeeded'],
+      ['main', 'b', 0, 'skipped'],
+    ])
+  })
+})
+
+describe('runWorkflow: retry', () => {
+  const retrying = (action: AnyRecord = {}, ...others: AnyRecord[]) =>
+    workflow([{ stepId: 'a', operationId: 'a', onFailure: [{ name: 'again', type: 'retry', ...action }, ...others] as ArazzoStep['onFailure'] }, { stepId: 'b', operationId: 'b' }])
+
+  it('tries again after retryAfter, and carries on once the step succeeds', async () => {
+    // Arrange
+    const running = start([retrying({ retryAfter: 2, retryLimit: 3 })], { answers: { a: [answer(503), answer(503), answer(200)] } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1999)
+    const waiting = { ...running.steps[0]! }
+    const callsBefore = log.length
+    await vi.advanceTimersByTimeAsync(1)
+    const callsAfter = log.length
+    await vi.runAllTimersAsync()
+    const result = await running.done
+
+    // Assert
+    expect(waiting).toMatchObject({ status: 'waiting', activity: 'Retry 1 of 3 in 2 s (again)', error: 'HTTP 503' })
+    expect([callsBefore, callsAfter]).toEqual([1, 2])
+    expect(result).toMatchObject({ status: 'succeeded', error: undefined })
+    expect(running.steps[0]).toMatchObject({ status: 'succeeded', attempt: 3, error: undefined, activity: undefined })
+    expect(log).toEqual(['a', 'a', 'a', 'b'])
+  })
+
+  it.each([
+    [undefined, 2],
+    [0, 1],
+    [2, 3],
+  ])('with a retryLimit of %s calls a failing step %i times', async (retryLimit, expected) => {
+    // Act
+    const { result, steps } = await run([retrying({ retryLimit })], { answers: { a: answer(500) } })
+
+    // Assert
+    expect(log).toHaveLength(expected)
+    expect(result).toMatchObject({ status: 'failed', error: 'Step a failed: HTTP 500' })
+    expect(statuses(steps)).toEqual({ a: 'failed', b: 'skipped' })
+  })
+
+  it('goes on to the next action once its retries are used up', async () => {
+    // Act
+    const { result, steps } = await run([retrying({ retryLimit: 2 }, { name: 'giveUp', type: 'goto', stepId: 'b' })], { answers: { a: answer(500) } })
+
+    // Assert
+    expect(log).toEqual(['a', 'a', 'a', 'b'])
+    expect(result.status).toBe('succeeded')
+    expect(steps[0]).toMatchObject({ status: 'failed', action: 'giveUp (goto)' })
+  })
+
+  it('does not retry when the criteria of the action do not hold', async () => {
+    // Act
+    await run([retrying({ retryLimit: 5, criteria: [{ condition: '$statusCode == 503' }] })], { answers: { a: [answer(503), answer(400)] } })
+
+    // Assert
+    expect(log).toEqual(['a', 'a'])
+  })
+
+  it.each([
+    ['seconds', '5'],
+    ['a date', 'Thu, 01 Jan 2026 12:00:05 GMT'],
+  ])('waits as long as the server asks, in %s', async (_, header) => {
+    // Arrange
+    const running = start([retrying({ retryAfter: 1 })], { answers: { a: [answer(429, {}, { 'retry-after': header }), answer(200)] } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(4999)
+    const before = log.length
+    await vi.advanceTimersByTimeAsync(1)
+    await running.done
+
+    // Assert
+    expect(before).toBe(1)
+    expect(log).toEqual(['a', 'a', 'b'])
+  })
+
+  it.each(['soon', '-5', '', 'Thu, 01 Jan 2020 00:00:00 GMT'])('copes with a Retry-After of %j', async (header) => {
+    // Act
+    const { result } = await run([retrying({ retryAfter: 1 })], { answers: { a: [answer(429, {}, { 'retry-after': header }), answer(200)] } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+  })
+
+  it('runs the step or workflow a retry names first, and the step can read what that workflow gave', async () => {
+    // Arrange
+    const steps: ArazzoStep[] = [
+      { stepId: 'a', operationId: 'a' },
+      { stepId: 'b', operationId: 'b', onFailure: [{ name: 'again', type: 'retry', stepId: 'a' }] },
+      {
+        stepId: 'c',
+        operationId: 'c',
+        parameters: [{ name: 'token', in: 'header', value: '$workflows.refresh.outputs.token' }],
+        onFailure: [{ name: 'refresh', type: 'retry', workflowId: 'refresh' }],
+      },
+    ]
+    const refresh: ArazzoWorkflow = { workflowId: 'refresh', steps: [{ stepId: 'login', operationId: 'login', outputs: { token: '$response.body#/token' } }], outputs: { token: '$steps.login.outputs.token' } }
+
+    // Act
+    const { result, steps: records } = await run([workflow(steps), refresh], { answers: { b: [answer(500), answer()], c: [answer(401), answer()], login: answer(200, { token: 'new' }) } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['a', 'b', 'a', 'b', 'c', 'login', 'c'])
+    expect(calls.at(-1)!.parameters).toEqual([{ name: 'token', in: 'header', value: 'new' }])
+    expect(records.map((record) => [record.stepId, record.depth])).toEqual([['a', 0], ['b', 0], ['c', 0], ['login', 1]])
+  })
+})
+
+describe('runWorkflow: nested workflows', () => {
+  const inner: ArazzoWorkflow = {
+    workflowId: 'inner',
+    steps: [{ stepId: 'one', operationId: 'b', parameters: [{ name: 'q', in: 'query', value: '$inputs.sku' }], outputs: { id: '$response.body#/id' } }, { stepId: 'two', operationId: 'c' }],
+    outputs: { id: '$steps.one.outputs.id' },
+  }
+  const main = workflow(
+    [
+      { stepId: 'before', operationId: 'a' },
+      { stepId: 'nested', workflowId: 'inner', parameters: [{ name: 'sku', value: '$inputs.wanted' }], outputs: { order: '$outputs.id' } },
+      { stepId: 'after', operationId: 'a', parameters: [{ name: 'id', in: 'query', value: '$steps.nested.outputs.order' }] },
+    ],
+    { outputs: { direct: '$workflows.inner.outputs.id', asked: '$workflows.inner.inputs.sku' } },
+  )
+
+  it('passes inputs in and outputs out, and lists the steps under the one invoking them', async () => {
+    // Act
+    const { result, steps } = await run([main, inner], { inputs: { wanted: 'A' }, answers: { b: answer(200, { id: 9 }) } })
+
+    // Assert
+    expect(result).toEqual({ status: 'succeeded', outputs: { direct: 9, asked: 'A' }, error: undefined })
+    expect(calls.map((call) => call.parameters.map((parameter) => parameter.value))).toEqual([[], ['A'], [], [9]])
+    expect(steps.map((step) => [step.path, step.workflowId, step.depth, step.label])).toEqual([
+      ['before', 'main', 0, 'GET /a'],
+      ['nested', 'main', 0, 'inner'],
+      ['nested/one', 'inner', 1, 'GET /b'],
+      ['nested/two', 'inner', 1, 'GET /c'],
+      ['after', 'main', 0, 'GET /a'],
+    ])
+  })
+
+  it('fails the step when the workflow fails, and skips the rest of both', async () => {
+    // Act
+    const { result, steps } = await run([main, inner], { answers: { b: answer(500) } })
+
+    // Assert
+    expect(result.error).toBe('Step nested failed: Step one failed: HTTP 500')
+    expect(statuses(steps)).toEqual({ before: 'succeeded', nested: 'failed', 'nested/one': 'failed', 'nested/two': 'skipped', after: 'skipped' })
+  })
+
+  it('lists the steps of a workflow that runs again once', async () => {
+    // Arrange
+    const again = workflow([{ stepId: 'nested', workflowId: 'inner', onFailure: [{ name: 'again', type: 'retry' }] }])
+
+    // Act
+    const { result, steps } = await run([again, inner], { answers: { b: [answer(500), answer()] } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(statuses(steps)).toEqual({ nested: 'succeeded', 'nested/one': 'succeeded', 'nested/two': 'succeeded' })
+    expect(steps).toHaveLength(3)
+  })
+
+  it('fails a step whose workflow is not loaded', async () => {
+    // Act
+    const { steps } = await run([workflow([{ stepId: 'x', workflowId: 'gone' }])])
+
+    // Assert
+    expect(steps[0]).toMatchObject({ status: 'failed', error: 'Workflow gone is not loaded' })
+  })
+
+  it('runs a workflow of another loaded document, whose targets resolve there', async () => {
+    // Arrange
+    const other = { ...documentOf([{ workflowId: 'remote', steps: [{ stepId: 'far', operationId: 'getOrder' }] }]), 'x-scalar-original-source-url': 'https://docs.test/other.json' }
+    const document = documentOf([workflow([{ stepId: 'x', workflowId: '$sourceDescriptions.other.remote' }])])
+    document.sourceDescriptions!.push({ name: 'other', url: 'https://docs.test/other.json', type: 'arazzo' })
+
+    // Act
+    const { result, steps } = await run(document.workflows!, { document, documents: { ...documents, other } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(statuses(steps)).toEqual({ x: 'succeeded', 'x/far': 'succeeded' })
+  })
+})
+
+describe('runWorkflow: time', () => {
+  it('fails a step that takes longer than its timeout', async () => {
+    // Arrange
+    const running = start([workflow([{ stepId: 'a', operationId: 'a', timeout: 1500 }])], { http: forever })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1499)
+    const before = running.steps[0]!.status
+    await vi.advanceTimersByTimeAsync(1)
+    const result = await running.done
+
+    // Assert
+    expect(before).toBe('running')
+    expect(result).toMatchObject({ status: 'failed', error: 'Step a failed: No answer within 1.5 s' })
+    expect(running.steps[0]!.durationMs).toBe(1500)
+  })
+
+  it.each([
+    [250, 250],
+    [undefined, DEFAULT_RECEIVE_TIMEOUT],
+  ])('waits for a message for a timeout of %s ms', async (timeout, expected) => {
+    // Arrange
+    const running = start([workflow([{ stepId: 'wait', operationId: 'onOrderPlaced', timeout, onFailure: [{ name: 'late', type: 'goto', stepId: 'after' }] }, { stepId: 'after', operationId: 'a' }])])
+
+    // Act
+    await vi.advanceTimersByTimeAsync(expected - 1)
+    const before = running.steps[0]!.status
+    await vi.advanceTimersByTimeAsync(1)
+    const result = await running.done
+
+    // Assert
+    expect(before).toBe('waiting')
+    expect(running.steps[0]).toMatchObject({ status: 'failed', error: `No matching message within ${expected / 1000} s` })
+    expect(result.status).toBe('succeeded')
+  })
+
+  it('applies the timeout of a step to the workflow it invokes, and lets its actions deal with it', async () => {
+    // Arrange
+    const main = workflow([
+      { stepId: 'nested', workflowId: 'inner', timeout: 1000, onFailure: [{ name: 'recover', type: 'goto', stepId: 'after' }] },
+      { stepId: 'after', operationId: 'b' },
+    ])
+    const inner: ArazzoWorkflow = { workflowId: 'inner', steps: [{ stepId: 'slow', operationId: 'a' }, { stepId: 'never', operationId: 'c' }] }
+    const running = start([main, inner], { answers: { a: forever } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1000)
+    const result = running.result()
+    running.controller.abort(new Error('clean up'))
+    await running.done
+
+    // Assert
+    expect(result).toMatchObject({ status: 'succeeded' })
+    expect(running.steps[0]!.error).toBe('No answer within 1 s')
+    expect(statuses(running.steps)).toEqual({ nested: 'failed', 'nested/slow': 'failed', 'nested/never': 'skipped', after: 'succeeded' })
+  })
+
+  it('applies it to a retry the invoked workflow waits for as well', async () => {
+    // Arrange
+    const main = workflow([{ stepId: 'nested', workflowId: 'inner', timeout: 1000 }])
+    const inner: ArazzoWorkflow = { workflowId: 'inner', steps: [{ stepId: 'slow', operationId: 'a', onFailure: [{ name: 'again', type: 'retry', retryAfter: 60 }] }] }
+    const running = start([main, inner], { answers: { a: answer(500) } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1000)
+    const result = running.result()
+    running.controller.abort(new Error('clean up'))
+    await running.done
+
+    // Assert
+    expect(result).toMatchObject({ status: 'failed', error: 'Step nested failed: No answer within 1 s' })
+    expect(statuses(running.steps)).toEqual({ nested: 'failed', 'nested/slow': 'failed' })
+    expect(running.steps[1]!.activity).toBeUndefined()
+  })
+})
+
+describe('runWorkflow: stopping', () => {
+  const stop = async (workflows: ArazzoWorkflow[], options: Parameters<typeof start>[1] = {}) => {
+    const running = start(workflows, options)
+    await vi.advanceTimersByTimeAsync(100)
+    const active = running.steps.filter((step) => step.status !== 'pending').map((step) => step.status)
+    running.controller.abort(new Error('by the user'))
+    const result = await running.done
+    return { active, result, steps: running.steps }
+  }
+
+  it('leaves no step waiting for a message', async () => {
+    // Act
+    const { active, result, steps } = await stop([workflow([{ stepId: 'wait', operationId: 'onOrderPlaced' }, { stepId: 'b', operationId: 'b' }])])
+
+    // Assert
+    expect(active).toEqual(['waiting'])
+    expect(result).toEqual({ status: 'stopped', outputs: {}, error: 'Stopped' })
+    expect(statuses(steps)).toEqual({ wait: 'failed', b: 'skipped' })
+    expect(steps[0]).toMatchObject({ error: 'Stopped', activity: undefined })
+  })
+
+  it('leaves no step waiting for a retry', async () => {
+    // Act
+    const { active, result, steps } = await stop([workflow([{ stepId: 'a', operationId: 'a', onFailure: [{ name: 'again', type: 'retry', retryAfter: 60 }] }])], { answers: { a: answer(500) } })
+
+    // Assert
+    expect(active).toEqual(['waiting'])
+    expect(result.status).toBe('stopped')
+    expect(steps[0]).toMatchObject({ status: 'failed', error: 'Stopped', activity: undefined })
+    expect(log).toEqual(['a'])
+  })
+
+  it('leaves no nested step running, nor the one that invoked it, and runs no action', async () => {
+    // Act
+    const { active, result, steps } = await stop(
+      [workflow([{ stepId: 'nested', workflowId: 'inner', onFailure: [{ name: 'on', type: 'goto', stepId: 'b' }] }, { stepId: 'b', operationId: 'b' }]), { workflowId: 'inner', steps: [{ stepId: 'slow', operationId: 'a' }] }],
+      { http: forever },
+    )
+
+    // Assert
+    expect(active).toEqual(['running', 'running'])
+    expect(result.status).toBe('stopped')
+    expect(statuses(steps)).toEqual({ nested: 'failed', 'nested/slow': 'failed', b: 'skipped' })
+  })
+
+  it('calls and opens nothing when it is stopped already', async () => {
+    // Arrange
+    const { channels } = channelsWith()
+
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'a', operationId: 'a' }, { stepId: 'wait', operationId: 'onOrderPlaced' }])], { channels, signal: AbortSignal.abort() })
+
+    // Assert
+    expect(result.status).toBe('stopped')
+    expect(log).toEqual([])
+    expect(statuses(steps)).toEqual({ a: 'skipped', wait: 'skipped' })
+  })
+
+  it('stops while it opens its channels', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: (_target, _root, signal) => aborted(signal) })
+
+    // Act
+    const { result, steps } = await stop([workflow([{ stepId: 'wait', operationId: 'onOrderPlaced' }])], { channels })
+
+    // Assert
+    expect(result.status).toBe('stopped')
+    expect(statuses(steps)).toEqual({ wait: 'skipped' })
+  })
+})
+
+describe('runWorkflow: request bodies', () => {
+  const bodyOf = async (requestBody: ArazzoStep['requestBody'], inputs: Record<string, unknown> = {}) => {
+    const { steps } = await run([workflow([{ stepId: 'a', operationId: 'a', requestBody }])], { inputs })
+    return { body: calls.at(-1)?.body, step: steps[0]! }
+  }
+
+  it('replaces values by JSON Pointer and by JSONPath', async () => {
+    // Arrange
+    const payload = { id: null, 'a/b': { c: 1 }, items: [{ sku: 'A', qty: 1 }, { sku: 'B', qty: 1 }] }
+
+    // Act
+    const { body } = await bodyOf(
+      {
+        payload,
+        replacements: [
+          { target: '/id', value: '$inputs.id' },
+          { target: '/a~1b/c', value: { nested: '$inputs.id' } },
+          { target: '/items/0/qty', value: 10 },
+          { target: "$.items[?(@.sku=='B')].qty", targetSelectorType: { type: 'jsonpath', version: 'rfc9535' }, value: 20 },
+        ],
+      },
+      { id: 7 },
+    )
+
+    // Assert
+    expect(body).toEqual({ id: 7, 'a/b': { c: { nested: 7 } }, items: [{ sku: 'A', qty: 10 }, { sku: 'B', qty: 20 }] })
+    expect(payload.id).toBeNull()
+  })
+
+  it('leaves the value of an earlier step as it was', async () => {
+    // Arrange
+    const steps: ArazzoStep[] = [
+      { stepId: 'a', operationId: 'a', outputs: { order: '$response.body' } },
+      { stepId: 'b', operationId: 'b', requestBody: { payload: '$steps.a.outputs.order', replacements: [{ target: '/status', value: 'new' }] } },
+    ]
+
+    // Act
+    const { steps: records } = await run([workflow(steps)], { answers: { a: answer(200, { status: 'old' }) } })
+
+    // Assert
+    expect(calls[1]!.body).toEqual({ status: 'new' })
+    expect(records[0]!.outputs).toEqual({ order: { status: 'old' } })
+  })
+
+  it('replaces the whole payload with an empty pointer', async () => {
+    // Act
+    const { body } = await bodyOf({ payload: {}, replacements: [{ target: '', value: '$inputs.all' }] }, { all: [1, 2] })
+
+    // Assert
+    expect(body).toEqual([1, 2])
+  })
+
+  it.each([
+    ['points outside the payload', { target: '/gone/deeper', value: 1 }, 'points outside the payload'],
+    ['names no item of a list', { target: '/items/-', value: 1 }, 'points outside the payload'],
+    ['is not a JSON Pointer', { target: 'a', value: 1 }, 'is not a JSON Pointer'],
+    ['matches nothing', { target: '$.gone[*]', targetSelectorType: 'jsonpath', value: 1 }, 'matches nothing'],
+    ['is XPath', { target: '/a/b', targetSelectorType: 'xpath', value: 1 }, 'cannot apply xpath'],
+  ])('fails when a replacement %s', async (_, replacement, message) => {
+    // Act
+    const { step } = await bodyOf({ payload: { a: 1, items: [] }, replacements: [replacement] })
+
+    // Assert
+    expect(step.status).toBe('failed')
+    expect(step.error).toContain(message)
+    expect(calls).toEqual([])
+  })
+
+  it('does not change the input a replacement puts in the payload', async () => {
+    // Arrange
+    const inputs = { order: { status: 'old' } }
+
+    // Act
+    const { body } = await bodyOf({ payload: {}, replacements: [{ target: '/order', value: '$inputs.order' }, { target: '/order/status', value: 'new' }] }, inputs)
+
+    // Assert
+    expect(body).toEqual({ order: { status: 'new' } })
+    expect(inputs).toEqual({ order: { status: 'old' } })
+  })
+
+  it('never writes to the object prototype', async () => {
+    // Act
+    const { step } = await bodyOf({ payload: {}, replacements: [{ target: '/__proto__/polluted', value: true }] })
+    const polluted = ({} as AnyRecord).polluted
+    delete (Object.prototype as AnyRecord).polluted
+
+    // Assert
+    expect(polluted).toBeUndefined()
+    expect(step.status).toBe('failed')
+  })
+
+  it('reads a JSON payload written as a template', async () => {
+    // Arrange: the spec's own example of a templated JSON body.
+    const payload = '{\n  "petId": "{$inputs.id}",\n  "complete": false\n}'
+
+    // Act
+    const { body } = await bodyOf({ contentType: 'application/json', payload, replacements: [{ target: '/complete', value: true }] }, { id: 'p1' })
+
+    // Assert
+    expect(body).toEqual({ petId: 'p1', complete: true })
+  })
+
+  it('leaves other text payloads as text', async () => {
+    // Act
+    const bodies = [
+      (await bodyOf({ contentType: 'application/xml', payload: '<id>{$inputs.id}</id>' }, { id: 5 })).body,
+      (await bodyOf({ contentType: 'text/plain', payload: '{"a":1}' })).body,
+      (await bodyOf({ contentType: 'application/json', payload: '$inputs.id' }, { id: '123' })).body,
+    ]
+
+    // Assert
+    expect(bodies).toEqual(['<id>5</id>', '{"a":1}', '123'])
+  })
+})
+
+describe('runWorkflow: with Vue', () => {
+  it('runs documents behind readonly reactive proxies, as the plugin gets them', async () => {
+    // Arrange
+    const { channels, waiting } = channelsWith()
+    const document = documentOf([
+      workflow(
+        [
+          { stepId: 'wait', operationId: 'onOrderPlaced', correlationId: '$steps.order.outputs.id', dependsOn: ['order'], outputs: { all: '$message.payload' } },
+          {
+            stepId: 'order',
+            operationId: 'placeOrder',
+            requestBody: { payload: { lines: [{ sku: 'A', qty: 1 }] }, replacements: [{ target: '$.lines[*].qty', targetSelectorType: 'jsonpath', value: 3 }] },
+            successCriteria: [{ context: '$response.body', condition: '$.id', type: 'jsonpath' }],
+            outputs: { id: '$response.body#/id' },
+          },
+          { stepId: 'nested', workflowId: 'inner', dependsOn: ['wait'] },
+        ],
+        { outputs: { status: '$steps.wait.outputs.all#/status' } },
+      ),
+      { workflowId: 'inner', steps: [{ stepId: 'a', operationId: 'a' }] },
+    ])
+    const before = JSON.stringify(document)
+    const running = start(document.workflows!, {
+      document: readonly(reactive(document)) as ArazzoDocument,
+      documents: readonly(reactive(structuredClone(documents))) as Record<string, unknown>,
+      inputs: readonly(reactive({})),
+      steps: reactive<StepRun[]>([]),
+      channels,
+      answers: { placeOrder: answer(201, { id: 'o1' }) },
+    })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(0)
+    waiting[0]!.resolve({ header: {}, payload: { id: 'o1', status: 'Placed' } })
+    const result = await running.done
+
+    // Assert
+    expect(result).toEqual({ status: 'succeeded', outputs: { status: 'Placed' }, error: undefined })
+    expect(log).toEqual(['open orderPlaced', 'placeOrder', 'receive orderPlaced', 'a'])
+    expect(calls[0]!.body).toEqual({ lines: [{ sku: 'A', qty: 3 }] })
+    expect(statuses(running.steps)).toEqual({ order: 'succeeded', wait: 'succeeded', nested: 'succeeded', 'nested/a': 'succeeded' })
+    expect(JSON.stringify(document)).toBe(before)
+  })
+
+  /** Every change a watcher of the records sees, as the progress view does. */
+  const watched = () => {
+    const steps = reactive<StepRun[]>([])
+    const seen: string[] = []
+    const last: Record<string, string> = {}
+    const stop = watch(
+      () => steps.map((step) => [step.path, step.status] as const),
+      (now) => {
+        for (const [path, status] of now) {
+          if (last[path] !== status) {
+            last[path] = status
+            seen.push(`${path}: ${status}`)
+          }
+        }
+      },
+      { flush: 'sync' },
+    )
+    return { steps, seen, stop }
+  }
+
+  it('shows every change of status as it happens', async () => {
+    // Arrange
+    const { steps, seen, stop } = watched()
+    const { channels, waiting } = channelsWith()
+    const main = workflow([
+      { stepId: 'order', operationId: 'placeOrder', onFailure: [{ name: 'again', type: 'retry', retryAfter: 1 }] },
+      { stepId: 'nested', workflowId: 'inner' },
+      { stepId: 'check', operationId: 'b' },
+      { stepId: 'never', operationId: 'c' },
+    ])
+    const inner: ArazzoWorkflow = { workflowId: 'inner', steps: [{ stepId: 'placed', operationId: 'onOrderPlaced', timeout: 5000 }] }
+    const running = start([main, inner], { steps, channels, answers: { placeOrder: [answer(503), answer(201)], b: answer(500) } })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(1000)
+    waiting[0]!.resolve({ header: {}, payload: {} })
+    await running.done
+    stop()
+
+    // Assert
+    expect(seen).toEqual([
+      'order: pending',
+      'nested: pending',
+      'check: pending',
+      'never: pending',
+      'order: running',
+      'order: failed',
+      'order: waiting',
+      'order: running',
+      'order: succeeded',
+      'nested: running',
+      'nested/placed: pending',
+      'nested/placed: running',
+      'nested/placed: waiting',
+      'nested/placed: running',
+      'nested/placed: succeeded',
+      'nested: succeeded',
+      'check: running',
+      'check: failed',
+      'never: skipped',
+    ])
+  })
+
+  it('shows the failure of a channel, and the steps left when it is stopped', async () => {
+    // Arrange
+    const failing = watched()
+    const stopping = watched()
+    const steps = [workflow([{ stepId: 'wait', operationId: 'onOrderPlaced' }, { stepId: 'after', operationId: 'a' }])]
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No bridge')) })
+
+    // Act
+    await run(steps, { steps: failing.steps, channels })
+    const running = start(steps, { steps: stopping.steps })
+    await vi.advanceTimersByTimeAsync(0)
+    running.controller.abort()
+    await running.done
+    failing.stop()
+    stopping.stop()
+
+    // Assert
+    expect(failing.seen).toEqual(['wait: pending', 'after: pending', 'wait: running', 'wait: failed', 'after: skipped'])
+    expect(stopping.seen.at(-1)).toBe('after: skipped')
+    expect(stopping.seen).toContain('wait: failed')
+  })
+})

@@ -1,0 +1,196 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ArazzoAuthentication from '../src/ArazzoAuthentication.vue'
+import { createWorkflowAuth, workflowAuth } from '../src/workflow-auth'
+import { scalarCredentials, type AuthState } from '../src/credentials'
+import { brokerTransport, httpTransport } from '../src/transports'
+
+const operation = (security?: unknown) => ({ operationId: 'open', ...(security ? { security } : {}) })
+const shop: Record<string, any> = {
+  openapi: '3.1.0',
+  'x-scalar-navigation': { name: 'shop' },
+  'x-scalar-original-source-url': 'http://shop.test/openapi.json',
+  security: [{ basic: [] }, { bearer: [] }],
+  components: {
+    securitySchemes: {
+      basic: { type: 'http', scheme: 'basic' },
+      bearer: { type: 'http', scheme: 'bearer' },
+      key: { type: 'apiKey', in: 'query', name: 'api_key' },
+      session: { type: 'apiKey', in: 'cookie', name: 'session' },
+    },
+  },
+}
+const basic = { type: 'http', 'x-scalar-secret-username': 'zoë', 'x-scalar-secret-password': 'pw', 'x-scalar-secret-token': '' }
+const bearer = { type: 'http', 'x-scalar-secret-username': '', 'x-scalar-secret-password': '', 'x-scalar-secret-token': 't0k' }
+
+/** Scalar's auth state, holding `secrets` for the shop document. */
+const stateOf = (secrets: Record<string, unknown>, selected?: unknown, document = 'shop'): AuthState => ({
+  getAuthSecrets: (documentName, scheme) => (documentName === document ? secrets[scheme] : undefined),
+  getAuthSelectedSchemas: ({ documentName }) => (documentName === document ? selected : undefined),
+})
+
+describe('scalarCredentials', () => {
+  it('sends the scheme that was filled in, in UTF-8', () => {
+    // Act
+    const result = scalarCredentials(stateOf({ basic }))(shop, operation())
+
+    // Assert
+    expect(result).toEqual({ header: { Authorization: `Basic ${btoa('zo\u00c3\u00ab:pw')}` }, query: {}, schemes: ['basic'] })
+  })
+
+  it('prefers the scheme selected in Scalar', () => {
+    // Arrange
+    const selected = { selectedIndex: 0, selectedSchemes: [{ bearer: [] }] }
+
+    // Act + Assert
+    expect(scalarCredentials(stateOf({ basic, bearer }, selected))(shop, operation()).header).toEqual({ Authorization: 'Bearer t0k' })
+  })
+
+  it('takes another scheme of the operation when the preselected one is empty', () => {
+    // Act + Assert
+    expect(scalarCredentials(stateOf({ bearer }))(shop, operation()).schemes).toEqual(['bearer'])
+  })
+
+  it.each(['oauth2', 'openIdConnect'])('sends the token an %s sign-in got', (type) => {
+    // Arrange: an OpenID Connect scheme declares no flows; Scalar keeps the discovered ones with the secrets.
+    const flow = { authorizationUrl: 'https://sso.test/authorize', tokenUrl: 'https://sso.test/token', scopes: {} }
+    const scheme = type === 'oauth2' ? { type, flows: { authorizationCode: flow } } : { type, openIdConnectUrl: 'https://sso.test/.well-known/openid-configuration' }
+    const secured = { ...shop, security: [{ sso: [] }], components: { securitySchemes: { sso: scheme } } }
+    const sso = { type, authorizationCode: { ...flow, 'x-scalar-secret-client-id': 'docs', 'x-scalar-secret-token': 's5o' } }
+
+    // Act
+    const signedIn = scalarCredentials(stateOf({ sso }))(secured, operation())
+    const signedOut = scalarCredentials(stateOf({}))(secured, operation())
+
+    // Assert
+    expect(signedIn).toEqual({ header: { Authorization: 'Bearer s5o' }, query: {}, schemes: ['sso'] })
+    expect(signedOut.missing).toEqual(['sso'])
+  })
+
+  it('sends nothing to an operation that asks for nothing', () => {
+    // Act + Assert
+    expect(scalarCredentials(stateOf({ basic }))(shop, operation([]))).toEqual({ header: {}, query: {}, schemes: [] })
+  })
+
+  it('never uses the credentials of another document, or of a scheme the operation does not take', () => {
+    // Act
+    const otherDocument = scalarCredentials(stateOf({ basic }, undefined, 'other'))(shop, operation())
+    const otherScheme = scalarCredentials(stateOf({ basic }))(shop, operation([{ key: [] }]))
+
+    // Assert
+    expect(otherDocument).toEqual({ header: {}, query: {}, schemes: [], missing: ['basic', 'bearer'] })
+    expect(otherScheme).toEqual({ header: {}, query: {}, schemes: [], missing: ['key'] })
+  })
+
+  it('reads what the page configures', () => {
+    // Act
+    const result = scalarCredentials(stateOf({}), { authentication: { securitySchemes: { bearer: { token: 'configured' } } } })(shop, operation([{ bearer: [] }]))
+
+    // Assert
+    expect(result.header).toEqual({ Authorization: 'Bearer configured' })
+  })
+
+  it('leaves optional security out quietly', () => {
+    // Act + Assert
+    expect(scalarCredentials(stateOf({}))(shop, operation([{}, { basic: [] }])).missing).toBeUndefined()
+  })
+})
+
+describe('the transports', () => {
+  const fetchMock = vi.fn()
+  beforeEach(() => {
+    fetchMock.mockReset().mockImplementation(async () => new Response('[{"name":"kafka","protocol":"kafka"}]', { headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const target = { kind: 'operation', path: '/page', method: 'get', operation: operation() } as any
+  const signal = new AbortController().signal
+
+  it('adds the credentials to a call, and says which parts are secret', async () => {
+    // Act
+    const exchange = await httpTransport(scalarCredentials(stateOf({ bearer })))({ target, root: shop, parameters: [], signal })
+
+    // Assert
+    expect(fetchMock.mock.calls[0]![1].headers).toEqual({ Authorization: 'Bearer t0k' })
+    expect(exchange.auth).toEqual({ schemes: ['bearer'], missing: undefined, secrets: ['Authorization'] })
+  })
+
+  it('lets the header a step sets win, however it is spelled', async () => {
+    // Act
+    const exchange = await httpTransport(scalarCredentials(stateOf({ bearer })))({ target, root: shop, parameters: [{ name: 'authorization', in: 'header', value: 'Bearer own' }], signal })
+
+    // Assert
+    expect(fetchMock.mock.calls[0]![1].headers).toEqual({ authorization: 'Bearer own' })
+    expect(exchange.auth).toBeUndefined()
+  })
+
+  it('puts an API key in the query', async () => {
+    // Arrange
+    const key = { type: 'apiKey', 'x-scalar-secret-token': 'k&y' }
+
+    // Act
+    await httpTransport(scalarCredentials(stateOf({ key })))({ target: { ...target, operation: operation([{ key: [] }]) }, root: shop, parameters: [], signal })
+
+    // Assert
+    expect(fetchMock.mock.calls[0]![0]).toBe('http://shop.test/page?api_key=k%26y')
+  })
+
+  it('calls the broker bridge with the credentials of the AsyncAPI document', async () => {
+    // Arrange
+    const events = {
+      asyncapi: '3.0.0',
+      'x-scalar-navigation': { name: 'shop' },
+      servers: { kafka: { host: 'x', protocol: 'kafka', security: [{ $ref: '#/components/securitySchemes/bearer', '$ref-value': { type: 'http', scheme: 'bearer' } }] } },
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    }
+    const channel = { kind: 'channel', channelName: 'page.opened', channel: { address: 'page.opened' } } as any
+
+    // Act
+    await brokerTransport('/bridge', scalarCredentials(stateOf({ bearer }))).send(channel, events, { header: {}, payload: 1 }, signal)
+
+    // Assert
+    expect(fetchMock.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(['Bearer t0k', 'Bearer t0k'])
+    expect(fetchMock.mock.calls[1]![1].headers['Content-Type']).toBe('application/json')
+  })
+})
+
+describe('the Authentication section', () => {
+  it('starts with what Scalar holds, saves over it, and does not bring back what was cleared', () => {
+    // Arrange
+    const { auth } = createWorkflowAuth(() => stateOf({ bearer }))
+
+    // Act
+    const before = auth.getAuthSecrets('shop', 'bearer') as any
+    auth.setAuthSecrets('shop', 'bearer', { ...bearer, 'x-scalar-secret-token': 'mine' } as any)
+    const after = auth.getAuthSecrets('shop', 'bearer') as any
+    auth.clearAuthSecrets('shop', 'bearer')
+
+    // Assert
+    expect(before['x-scalar-secret-token']).toBe('t0k')
+    expect(after['x-scalar-secret-token']).toBe('mine')
+    expect(auth.getAuthSecrets('shop', 'bearer')).toBeUndefined()
+  })
+
+  it("is Scalar's own, once per source that declares security, and feeds the runs", async () => {
+    // Arrange
+    const wrapper = mount(ArazzoAuthentication, {
+      attachTo: document.body,
+      props: {
+        document: { arazzo: '1.1.0', sourceDescriptions: [{ name: 'shop', url: 'http://shop.test/openapi.json', type: 'openapi' }, { name: 'open', url: 'http://open.test/openapi.json', type: 'openapi' }], workflows: [] } as any,
+        documents: { shop, open: { openapi: '3.1.0', 'x-scalar-original-source-url': 'http://open.test/openapi.json', paths: {} } },
+      },
+    })
+    await flushPromises()
+
+    // Act: what the section emits when a field changes.
+    workflowAuth.eventBusFor(shop).emit('auth:update:security-scheme-secrets' as any, { name: 'basic', payload: { type: 'http', 'x-scalar-secret-username': 'demo', 'x-scalar-secret-password': 'demo' } } as any)
+    await flushPromises()
+
+    // Assert
+    expect(wrapper.findAll('[data-source]').map((section) => section.attributes('data-source'))).toEqual(['shop'])
+    expect(wrapper.text()).toContain('Authentication · shop')
+    expect(scalarCredentials(workflowAuth.auth)(shop, operation()).header).toEqual({ Authorization: `Basic ${btoa('demo:demo')}` })
+    wrapper.unmount()
+  })
+})

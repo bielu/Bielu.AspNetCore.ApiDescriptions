@@ -29,7 +29,7 @@ Browse JSON-RPC methods and call them over HTTP or WebSocket.
 
 Show the steps and calls in an API workflow.
 
-[Arazzo for JavaScript or CDN](scalar-arazzo.md) · [Arazzo for ASP.NET Core](../arazzo/scalar.md)
+[Arazzo for JavaScript or CDN](scalar-arazzo.md) · [Arazzo for ASP.NET Core](../arazzo/scalar.md) · [Run workflows](../arazzo/scalar.md#running-workflows)
 
 </div>
 
@@ -74,6 +74,7 @@ The packages don't all ship the same entry points. These are the ones a package 
 | Package | ES module import | `<script>` bundle | Standalone bundle | `pluginUrls` module |
 |---------|------------------|-------------------|-------------------|---------------------|
 | `@bielu/scalar-arazzo` | `import { createArazzoPlugin } from '@bielu/scalar-arazzo'` (1.1.0 or later) | `dist/plugin.js` | — | `dist/scalar-plugin.mjs` |
+| `@bielu/scalar-arazzo-runner` | `import { createArazzoRunnerPlugin } from '@bielu/scalar-arazzo-runner'` | `dist/plugin.js` | — | `dist/scalar-plugin.mjs` |
 | `@bielu/scalar-likec4` | `import { createLikeC4Plugin } from '@bielu/scalar-likec4'` | `dist/plugin.js` | — | `dist/scalar-plugin.mjs` |
 | `@bielu/scalar-openrpc` | `import { createOpenRpcPlugin } from '@bielu/scalar-openrpc'` | `dist/plugin.js` | — | `dist/scalar-plugin.mjs` |
 | `@bielu/scalar-signalr` | — (the package root is the `<script>` bundle) | `dist/plugin.js` | `dist/standalone.js` | `dist/scalar-plugin.mjs` |
