@@ -5,7 +5,7 @@ using Bielu.AspNetCore.Arazzo.Services;
 
 namespace ArazzoRunner;
 
-/// <summary>The workflows to run from Scalar. Their inputs have defaults, so they run without typing anything.</summary>
+/// <summary>The workflows to run from Scalar. Their inputs are filled in, so they run without typing anything.</summary>
 internal static class Workflows
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -126,4 +126,5 @@ internal static class Workflows
 
 internal sealed record ViewReportInputs(string UserName = "demo", string Password = "demo");
 
-internal sealed record RequestReportInputs(string VisitId = "3f2a7c1e-5b4d-4e8a-9c60-1d2e3f4a5b6c");
+// Without a default: the form fills in a new one for each run, which its reply is matched on.
+internal sealed record RequestReportInputs(Guid VisitId);

@@ -70,7 +70,8 @@ internal static class SingleSignOn
 
             var session = NewCode();
             sessions[session] = "demo";
-            request.HttpContext.Response.Cookies.Append(SessionCookie, session, new CookieOptions { HttpOnly = true, Path = Path, SameSite = SameSiteMode.Lax });
+            // Browsers keep a Secure cookie from http://localhost too.
+            request.HttpContext.Response.Cookies.Append(SessionCookie, session, new CookieOptions { HttpOnly = true, Secure = true, Path = Path, SameSite = SameSiteMode.Lax });
             return Return(request, "demo");
         });
 
