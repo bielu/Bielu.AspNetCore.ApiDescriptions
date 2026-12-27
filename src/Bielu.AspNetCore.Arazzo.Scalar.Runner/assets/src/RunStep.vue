@@ -167,14 +167,14 @@ const hasDetails = computed(
     <p
       v-if="step.activity"
       class="bar-activity m-0 mt-1 ml-7.5 text-xs text-c-2">
-      {{ step.activity }}
+      {{ mask(step.activity) }}
     </p>
     <!-- What the run waits for the reader to say, after this step. -->
     <slot />
     <p
       v-if="step.error"
       class="bar-error m-0 mt-1 ml-7.5 text-xs text-red">
-      {{ step.error }}
+      {{ mask(step.error) }}
     </p>
     <p
       v-if="step.exchange?.auth?.missing && step.status === 'failed'"
@@ -200,7 +200,7 @@ const hasDetails = computed(
           :class="criterion.met ? 'text-green' : 'text-red'">
           {{ criterion.met ? '✓' : '✕' }}
           <code class="font-code">{{ criterion.condition }}</code>
-          <template v-if="criterion.error"> ({{ criterion.error }})</template>
+          <template v-if="criterion.error"> ({{ mask(criterion.error) }})</template>
         </li>
       </ul>
       <p

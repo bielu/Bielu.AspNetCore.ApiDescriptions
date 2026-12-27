@@ -6,6 +6,8 @@ import { defineComponent, h, resolveDynamicComponent } from 'vue'
 import ArazzoDocument from '../../../Bielu.AspNetCore.Arazzo.Scalar/assets/src/components/ArazzoDocument.vue'
 import { WORKFLOW_ACTIONS_VIEW } from '@bielu/scalar-arazzo/helpers/plugin-actions'
 import ArazzoRunner from '../src/ArazzoRunner.vue'
+import RunStep from '../src/RunStep.vue'
+import { maskUrl, maskValue } from '../src/secrets'
 import { createArazzoRunnerPlugin, RUNNER_ELEMENT_SPEC } from '../src/plugin'
 
 const workflow = {
@@ -217,6 +219,51 @@ describe('the runner plugin', () => {
     expect(details).toContain('/sign-in?pw=••••••&page=2')
     expect(details).toContain('"password": "••••••"')
     expect(details).not.toMatch(/sted|c0de/)
+  })
+
+  it('hides a password that is sent under another name, inside a text, or repeated by the server', async () => {
+    // Arrange
+    fetchMock.mockImplementation(async () => json({ echo: 'You sent hunter22' }, 400))
+    const renamed = {
+      ...workflow,
+      inputs: { type: 'object', properties: { pin: { type: 'string', format: 'password', default: 'hunter22' } } },
+      steps: [
+        { stepId: 'signIn', operationId: 'signIn', requestBody: { payload: { code: '$inputs.pin', note: 'code={$inputs.pin}' } }, successCriteria: [{ condition: '$statusCode == 400' }] },
+      ],
+      outputs: { pin: 'It was {$inputs.pin}' },
+    }
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: renamed, document: { ...arazzo, workflows: [renamed] } }))
+    await flushPromises()
+
+    // Act
+    await run(document)
+    document.querySelector<HTMLButtonElement>('.bar-step-toggle')!.click()
+    await flushPromises()
+
+    // Assert
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ code: 'hunter22', note: 'code=hunter22' })
+    const shown = document.querySelector('.bar-progress-list')!.textContent
+    expect(shown).toContain('"code": "••••••"')
+    expect(shown).toContain('"note": "code=••••••"')
+    expect(shown).toContain('You sent ••••••')
+    expect(shown).toContain('It was ••••••')
+    expect(shown).not.toContain('hunter22')
+  })
+
+  it('hides a password in what a step waits for and in why it failed', async () => {
+    // Arrange
+    const criteria = [{ condition: '$statusCode == 200', met: false, error: 'hunter22 is no number' }]
+    const step = { path: 'a', workflowId: 'main', stepId: 'a', depth: 0, kind: undefined, label: 'a', status: 'waiting' as const, activity: 'Waiting for hunter22', attempt: 1, criteria, missing: [], error: 'No hunter22' }
+
+    // Act
+    wrapper = mount(RunStep, { props: { step, now: 0, mask: (value: unknown) => maskValue(value, ['hunter22']), maskUrl: (url: string) => maskUrl(url, ['hunter22']) } })
+    await wrapper.get('.bar-step-toggle').trigger('click')
+
+    // Assert
+    expect(wrapper.text()).toContain('Waiting for ••••••')
+    expect(wrapper.text()).toContain('No ••••••')
+    expect(wrapper.text()).toContain('(•••••• is no number)')
+    expect(wrapper.text()).not.toContain('hunter22')
   })
 
   it('fills in a new UUID for every run, unless one was typed', async () => {
