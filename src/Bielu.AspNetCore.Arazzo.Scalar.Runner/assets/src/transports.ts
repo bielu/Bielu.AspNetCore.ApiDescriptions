@@ -1,6 +1,7 @@
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { CredentialsProvider } from './credentials'
 import type { Exchange } from './evaluate'
+import { untilStopped } from './until-stopped'
 
 type AnyRecord = Record<string, any>
 
@@ -290,6 +291,12 @@ async function* events(response: Response): AsyncGenerator<Bridged> {
   }
 }
 
+/** The connections of the bridge, and its clock when the run began. */
+type Connections = { list: { name: string; protocol: string }[]; since: number }
+
+/** The one request for them, which every step that needs them waits for. */
+type Discovery = { answer: Promise<Connections>; waiting: number; request: AbortController }
+
 type Listener = { ready: Promise<void>; messages: ChannelMessage[]; failure?: Error; wake: Set<() => void> }
 
 /**
@@ -303,7 +310,7 @@ type Listener = { ready: Promise<void>; messages: ChannelMessage[]; failure?: Er
 export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: CredentialsProvider): ChannelTransport => {
   const base = new URL(basePath, location.href).href.replace(/\/+$/, '')
   const listeners = new Map<string, Listener>()
-  let connections: Promise<{ list: { name: string; protocol: string }[]; since: number }> | undefined
+  let discovery: Discovery | undefined
 
   /** Calls the bridge as the broker console does: with the credentials entered for the AsyncAPI document. */
   const call = (path: string, root: AnyRecord, init: RequestInit) => {
@@ -313,22 +320,41 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     return send(url.href, Object.keys(header).length ? { ...init, headers: { ...header, ...init.headers } } : init)
   }
 
-  const connect = (root: AnyRecord, signal: AbortSignal) => {
+  const askConnections = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
     const asked = Date.now()
-    return (connections ??= call('connections', root, { signal }).then(async (response) => {
-      if (!response.ok) {
-        throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
+    const response = await call('connections', root, { signal })
+    if (!response.ok) {
+      throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
+    }
+    const answered = Date.now()
+    // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
+    const date = Date.parse(response.headers.get('date') ?? '')
+    // What was sent while the bridge took its time belongs to the run as well.
+    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
+  }
+
+  /** The bridge's connections, asked for once. Each step waits for no longer than its own `signal` lets it. */
+  const connect = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
+    if (!discovery) {
+      const request = new AbortController()
+      discovery = { answer: askConnections(root, request.signal), waiting: 0, request }
+    }
+    const shared = discovery
+    let settled = false
+    shared.waiting++
+    try {
+      return await untilStopped(shared.answer.finally(() => (settled = true)), signal)
+    } catch (error) {
+      // Asked again the next time, rather than failing for good; but not while another step still waits for this one.
+      if (discovery === shared && (settled || shared.waiting === 1)) {
+        discovery = undefined
       }
-      const answered = Date.now()
-      // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
-      const date = Date.parse(response.headers.get('date') ?? '')
-      // What was sent while the bridge took its time belongs to the run as well.
-      return { list: (await response.json()) as { name: string; protocol: string }[], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
-    }).catch((error: unknown) => {
-      // Asked again the next time, rather than failing for good.
-      connections = undefined
       throw error
-    }))
+    } finally {
+      if (!--shared.waiting && !settled) {
+        shared.request.abort(signal.reason)
+      }
+    }
   }
 
   const locate = async (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => {
