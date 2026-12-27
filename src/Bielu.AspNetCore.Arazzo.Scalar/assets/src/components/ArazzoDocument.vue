@@ -295,7 +295,11 @@ onMounted(() => {
   observeSections()
   documentsWatch = watchDocuments({
     check: refreshDocuments,
-    isComplete: allSourcesLoaded,
+    isComplete: () => {
+      // They may have loaded since they were last read, and nothing looks again once they all have.
+      refreshDocuments()
+      return allSourcesLoaded()
+    },
     isHidden: () =>
       typeof document !== 'undefined' && document.visibilityState === 'hidden',
   })

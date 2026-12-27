@@ -2,6 +2,7 @@
 import { installScalarPluginHook } from '@bielu/scalar-core'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
 import ArazzoDocument from '../src/components/ArazzoDocument.vue'
 import { DOCUMENT_AUTHENTICATION_VIEW, WORKFLOW_ACTIONS_VIEW } from '../src/helpers/plugin-actions'
 import { runProgressEvent } from '../src/helpers/run-progress'
@@ -19,10 +20,10 @@ afterEach(() => {
   wrapper?.unmount()
   vi.restoreAllMocks()
 })
-const mountView = async (plugins: unknown[]) => {
+const mountView = async (plugins: unknown[], loaded: Record<string, unknown> = documents) => {
   wrapper = mount(ArazzoDocument, {
     attachTo: document.body,
-    props: { document: arazzo, documentName: 'reports', documents, navigation: [{ id: 'reports/workflow/viewReport', title: 'View a report', kind: 'workflow', children: [] }], options: { plugins } },
+    props: { document: arazzo, documentName: 'reports', documents: loaded, navigation: [{ id: 'reports/workflow/viewReport', title: 'View a report', kind: 'workflow', children: [] }], options: { plugins } },
   })
   await flushPromises()
   return wrapper
@@ -78,6 +79,25 @@ describe('the views plugins contribute', () => {
     expect(view.find('test-action').attributes()).toMatchObject({ 'data-instance': '1', 'data-ready': 'yes' })
     expect(view.find('test-auth').attributes()).toMatchObject({ 'data-instance': '1', 'data-ready': 'yes' })
     expect(created).toBe(2)
+  })
+
+  it('get the source documents that loaded while the view was being set up', async () => {
+    // Arrange: Scalar adds them to the same object, here between the view's setup and its mount.
+    const loading: Record<string, unknown> = {}
+    const Action = defineComponent({
+      props: ['documents'],
+      setup: (props) => {
+        loading.shop = documents.shop
+        return () => Object.keys(props.documents).join()
+      },
+    })
+    const plugin = () => ({ name: 'other', extensions: [], views: { [WORKFLOW_ACTIONS_VIEW]: [{ component: Action }] } })
+
+    // Act
+    const view = await mountView([plugin], loading)
+
+    // Assert
+    expect(view.find('.ba-workflow-actions').text()).toContain('shop')
   })
 
   it('are absent without such a plugin, and one that throws does no harm', async () => {
