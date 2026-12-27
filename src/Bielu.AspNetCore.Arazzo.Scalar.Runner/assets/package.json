@@ -1,6 +1,6 @@
 {
   "name": "@bielu/scalar-arazzo-runner",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Runs Arazzo workflows from the Scalar API Reference: a Run button with live progress, over HTTP and message brokers, and Scalar's Authentication section for all workflows. Needs @bielu/scalar-arazzo.",
   "license": "MIT",
   "author": "Arkadiusz Biel",
