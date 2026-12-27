@@ -1,3 +1,6 @@
+import { restoreOriginalHeaders } from '@scalar/helpers/http/restore-original-headers'
+import { X_SCALAR_COOKIE, X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
+import { redirectToProxy, shouldUseProxy } from '@scalar/helpers/url/redirect-to-proxy'
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { CredentialsProvider } from './credentials'
 import type { Exchange } from './evaluate'
@@ -57,7 +60,7 @@ const declaredContentType = (root: AnyRecord, target: OperationTarget): string |
 }
 
 /** Fetches. `shown` is the URL an error may show: without the query, which may hold an API key, or a value filled in. */
-const send = async (input: string, init: RequestInit, shown: string): Promise<Response> => {
+const send = async (input: string, init: RequestInit, shown: string, proxied = false): Promise<Response> => {
   try {
     return await fetch(input, init)
   } catch {
@@ -65,7 +68,7 @@ const send = async (input: string, init: RequestInit, shown: string): Promise<Re
       throw init.signal.reason
     }
     // The browser says no more than "Failed to fetch", whichever it was.
-    throw new Error(`No response from ${shown}: the server is not reachable, or does not allow calls from this page (CORS)`)
+    throw new Error(proxied ? `No response for ${shown} from Scalar's proxy: it is not reachable, or does not allow calls from this page (CORS)` : `No response from ${shown}: the server is not reachable, or does not allow calls from this page (CORS)`)
   }
 }
 
@@ -104,18 +107,26 @@ const encodeBody = (body: unknown, contentType: string): BodyInit => {
   return typeof body === 'string' && !/json/i.test(contentType) ? body : JSON.stringify(body)
 }
 
+/** The headers a browser doesn't let a page set, and the names Scalar's proxy takes them under. */
+const PROXIED_HEADERS = new Map([['cookie', X_SCALAR_COOKIE], ['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
+
 /**
- * Calls an operation with `fetch`, from the page, as Scalar's own API client does without a proxy. It is sent the
- * `credentials` found for it, except where the step sets that header or parameter itself.
+ * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
+ * when there is one and Scalar would use it for that server. It is sent the `credentials` found for it, except where
+ * the step sets that header or parameter itself.
  */
-export const httpTransport = (credentials?: CredentialsProvider): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
+export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
   if (!target.path || !target.method) {
     throw new Error('Only operations under paths can be called')
   }
+  const server = serverOfOperation(root, target).replace(/\/+$/, '')
+  // By its server alone, which is known before the parameters are: only a call through the proxy can carry cookies.
+  const proxied = shouldUseProxy(proxyUrl, server)
   const declared = operationParameters(root, target)
   const headers: Record<string, string> = {}
   const path: Record<string, unknown> = {}
   const query: Record<string, unknown> = {}
+  const cookies: Record<string, string> = {}
   const search = new URLSearchParams()
   for (const parameter of parameters) {
     const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
@@ -131,12 +142,30 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
       for (const item of Array.isArray(parameter.value) ? parameter.value : [parameter.value]) {
         search.append(parameter.name, asField(item))
       }
+    } else if (location === 'cookie' && proxied) {
+      cookies[parameter.name] = asSimple(parameter.value)
     } else {
-      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”`)
+      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”${location === 'cookie' ? ", only Scalar's proxy can, and this call does not go through one" : ''}`)
     }
   }
-  const granted = credentials?.(root, target.operation as AnyRecord)
+  const granted = credentials?.(root, target.operation as AnyRecord, proxied)
   const secrets: string[] = []
+  for (const [name, value] of Object.entries(granted?.cookie ?? {})) {
+    if (cookies[name] === undefined) {
+      cookies[name] = value
+      // One header holds them all.
+      secrets.push('Cookie')
+    }
+  }
+  if (Object.keys(cookies).length) {
+    // With those of a `Cookie` header the step sets itself, in one: a request has no more.
+    const own = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+    const text = [own && headers[own], ...Object.entries(cookies).map(([name, value]) => `${name}=${value}`)].filter(Boolean).join('; ')
+    if (own) {
+      delete headers[own]
+    }
+    headers.Cookie = text
+  }
   for (const [name, value] of Object.entries(granted?.header ?? {})) {
     if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
       headers[name] = value
@@ -155,7 +184,6 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
     }
     return asSimple(path[name], encodeURIComponent)
   })
-  const server = serverOfOperation(root, target).replace(/\/+$/, '')
   const url = `${server}${pathname}${search.size ? `?${search}` : ''}`
   // Without the user and password a server's URL may have.
   const { origin, pathname: basePath } = new URL(server)
@@ -169,7 +197,13 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
   if (type && !/multipart\/form-data/i.test(type)) {
     headers['Content-Type'] = type
   }
-  const response = await send(url, { method, headers, signal, ...(type ? { body: encodeBody(body, type) } : {}) }, `${origin}${basePath.replace(/\/+$/, '')}${target.path}`)
+  const sent = proxied ? Object.fromEntries(Object.entries(headers).map(([name, value]) => [PROXIED_HEADERS.get(name.toLowerCase()) ?? name, value])) : headers
+  const response = await send(
+    proxied ? redirectToProxy(proxyUrl, url) : url,
+    { method, headers: sent, signal, ...(type ? { body: encodeBody(body, type) } : {}) },
+    `${origin}${basePath.replace(/\/+$/, '')}${target.path}`,
+    proxied,
+  )
   // An Authorization the step sets is its own way in, and leaves nothing missing.
   const missing = Object.keys(headers).some((name) => name.toLowerCase() === 'authorization') ? undefined : granted?.missing
   return {
@@ -179,7 +213,8 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
     statusCode: response.status,
     request: { header: headers, path, query, body },
     response: {
-      header: Object.fromEntries(response.headers.entries()),
+      // As the API sent them: the proxy replaces some.
+      header: Object.fromEntries((proxied ? restoreOriginalHeaders(response.headers) : response.headers).entries()),
       body: parseBody(await response.text(), response.headers.get('content-type')),
     },
   }
@@ -215,6 +250,59 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   const binding = (bindings[protocol] ?? {}) as AnyRecord
   const named = protocol === 'kafka' ? binding.topic : protocol === 'amqp' ? (binding.queue?.name ?? binding.exchange?.name) : undefined
   return { protocol, address: named || target.channel?.address || target.channelName! }
+}
+
+const PLACEHOLDER = /\{([^{}]+)\}/g
+
+/** The parameters a channel declares for its address, by name. */
+const channelParameters = (target: ChannelTarget, root: AnyRecord): Record<string, AnyRecord | undefined> =>
+  Object.fromEntries(Object.entries((target.channel?.parameters ?? {}) as AnyRecord).map(([name, parameter]) => [name, deref(root, parameter) as AnyRecord | undefined]))
+
+/** The parameters in a channel's address (or topic, or queue) that have no value yet: the broker would take `{id}` as it is. */
+export const missingParameters = (target: ChannelTarget, root: AnyRecord): string[] => {
+  const declared = Object.keys(channelParameters(target, root))
+  return [...(brokerChannel(target, root)?.address ?? '').matchAll(PLACEHOLDER)].map((match) => match[1]!).filter((name) => declared.includes(name))
+}
+
+/**
+ * A channel with the values of its parameters in its address, and in the topic or queue its bindings name: those
+ * `given`, else the ones `located` finds in the message by a parameter's `location`, else their defaults.
+ */
+export const withParameters = (target: ChannelTarget, root: AnyRecord, given: ParameterValue[], located: (expression: string) => unknown = () => undefined): ChannelTarget => {
+  const declared = channelParameters(target, root)
+  if (!Object.keys(declared).length) {
+    return target
+  }
+  const values = Object.fromEntries(
+    Object.entries(declared).map(([name, parameter]) => [
+      name,
+      // Arazzo has no location for them; `path` is the one that comes closest.
+      [
+        given.find((candidate) => candidate.name === name && (candidate.in === undefined || candidate.in === 'path'))?.value,
+        typeof parameter?.location === 'string' ? located(parameter.location) : undefined,
+        parameter?.default,
+      ].find((value) => value !== undefined && value !== null && value !== ''),
+    ]),
+  )
+  const fill = <T>(text: T): T => (typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : asField(values[name]))) as T) : text)
+  const bindings = deref(root, target.channel!.bindings) as AnyRecord | undefined
+  const { kafka, amqp } = bindings ?? {}
+  return {
+    ...target,
+    channel: {
+      ...target.channel,
+      address: fill(target.channel!.address),
+      ...(bindings
+        ? {
+            bindings: {
+              ...bindings,
+              ...(kafka ? { kafka: { ...kafka, topic: fill(kafka.topic) } } : {}),
+              ...(amqp ? { amqp: { ...amqp, queue: amqp.queue && { ...amqp.queue, name: fill(amqp.queue.name) }, exchange: amqp.exchange && { ...amqp.exchange, name: fill(amqp.exchange.name) } } } : {}),
+            },
+          }
+        : {}),
+    },
+  }
 }
 
 /** What a value says, however it is written: with its references resolved, and whatever the order of its properties. */
@@ -393,6 +481,10 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const channel = brokerChannel(target, root)
     if (!channel) {
       throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not on a Kafka, MQTT or AMQP broker`)
+    }
+    const missing = missingParameters(target, root)
+    if (missing.length) {
+      throw new Error(`The address of channel “${target.channelName ?? target.identifier}” has no value for ${missing.join(', ')}`)
     }
     const { list, since } = await connect(root, signal)
     return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }

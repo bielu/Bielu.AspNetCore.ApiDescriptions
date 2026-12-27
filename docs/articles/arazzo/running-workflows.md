@@ -52,7 +52,13 @@ the steps, and the workflow overview colors them.
 
 ## HTTP and Kafka steps
 
-- **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS.
+- **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS. With Scalar's
+  [`proxyUrl`](https://scalar.com/products/api-references/configuration) set (`WithProxy`), they go through that proxy instead,
+  under the same conditions as Scalar's own Test Request: a proxy on another host isn't used for a local server. The steps show
+  the URL of the API, not the proxy's.
+- **Cookies** (`in: cookie` parameters, and API keys in a cookie) are only sent through that proxy, as a page can't set them.
+  Without it, a step with a cookie parameter fails, and one with an API key in a cookie says that it is missing. Cookies the
+  browser itself has for the page's own origin are sent either way.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
   driver. A channel is reached over the bridge connection with the name and the protocol of its AsyncAPI server; one that
@@ -61,6 +67,11 @@ the steps, and the workflow overview colors them.
 - **Receiving:** the bridge must read from the start of a topic, or a step can miss a message published just before it:
   set `AutoOffsetReset.Earliest` in `ConfigureConsumer`. A run waits up to 5 seconds for the bridge before its first step.
   After that, a channel that isn't open yet only holds up the step that receives from it.
+- **Channel addresses with parameters** (`orders.{orderId}`) are filled in from the step's parameters of the same names, with
+  `in: path` or no `in`. One the step doesn't give is taken from where its `location` points in the message a step sends, or
+  is its `default`; a step whose address still lacks one fails. A channel is listened to as soon as its address is known, so
+  one that takes the output of an earlier step only gets the messages before that with `AutoOffsetReset.Earliest`.
+  `AllowChannels` takes whole names, so list every address or leave it out.
 
 ## Signing in
 
@@ -77,9 +88,14 @@ workflow doesn't get itself, as from a sign-in step.
 A workflow can stop after a step and ask for a decision, such as approving a case once its details have arrived. See
 [Asking the reader](extensions-ask.md).
 
-## Limits
+## XML
 
-Not supported yet: XPath conditions, channel address parameters, cookie credentials and Scalar's proxy setting.
+Success criteria, selectors and payload replacements of type `xpath` read XML that is text: a response, a message or a payload.
+They are evaluated as XPath 3.1, Arazzo's default, also when a document names an older version. A prefix stands for the
+namespace the XML itself declares for it. As in any XPath, a name without one means no namespace, so in XML with a default
+namespace write `*:order`. A replacement sets the text of the elements or attributes it selects.
+
+## Limits
 
 The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a
 call, unless they succeeded earlier in the same run, as steps of the workflow that invokes it.
