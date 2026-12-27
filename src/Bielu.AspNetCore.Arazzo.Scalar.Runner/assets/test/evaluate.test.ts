@@ -75,6 +75,17 @@ describe('evaluateExpression', () => {
     expect(result).toBe(expected)
   })
 
+  it('reads a name that ends in a dot, also in a condition', () => {
+    // Arrange
+    const scope = scopeWith({ inputs: { 'decision.': 'reject' } })
+
+    // Act
+    const results = [value('$inputs.decision.', scope), met("$inputs.decision. == 'reject'", scope).met]
+
+    // Assert
+    expect(results).toEqual(['reject', true])
+  })
+
   it('reads a property path and an index into a value, which conditions may use', () => {
     // Act
     const results = ['$inputs.nested.list[1].sku', '$response.body.count', '$response.body.items[0].id', '$message.payload.lines[0].sku'].map((expression) => value(expression))
