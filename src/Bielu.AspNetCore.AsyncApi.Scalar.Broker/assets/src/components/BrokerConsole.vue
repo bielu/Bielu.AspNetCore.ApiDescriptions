@@ -10,6 +10,7 @@ import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
 import { cva } from '@scalar/use-hooks/useBindCx'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+
 import { getAuthState, resolveBrokerAuth } from '../auth'
 import type { BrokerDocumentModel } from '../broker-bindings'
 import { loadBrokerDocuments } from '../broker-bindings'
@@ -20,7 +21,6 @@ import type {
   BrokerChannelModel,
   BrokerConnection,
   BrokerDocumentRef,
-  BrokerTailMessage,
 } from '../types'
 
 // `options` is the Scalar configuration Scalar binds to the element; `documents` is an optional
@@ -32,50 +32,63 @@ const props = defineProps<{
   pageDocuments?: BrokerDocumentRef[]
 }>()
 
-type LogEntry = { time: string; dir: 'in' | 'out' | 'sys'; text: string }
+/** A message received while listening, or one published from here. */
+type LogEntry = {
+  id: number
+  time: string
+  dir: 'in' | 'out'
+  key?: string
+  position: string
+  /** The payload on one line, for the list. */
+  preview: string
+  /** The payload as shown when opened: indented when it is JSON. */
+  payload: string
+  headers: [string, string][]
+}
+
+/** What the console keeps per channel, so looking at another one and back loses nothing. */
+type ChannelState = {
+  payload: string
+  key: string
+  log: LogEntry[]
+  error?: string
+  published?: string
+}
 
 const rootEl = ref<HTMLElement | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
+/** The documents it is about where it is, the one Scalar shows first. */
 const models = ref<BrokerDocumentModel[]>([])
 const failures = ref<FailedDocument[]>([])
 const connections = ref<BrokerConnection[]>([])
-const selectedDocumentName = ref<string | null>(null)
+const selectedChannelKey = ref<string | null>(null)
 const selectedConnection = ref<string | null>(null)
-const selectedChannelId = ref<string | null>(null)
 const publishing = ref(false)
-const tailing = ref(false)
-const refreshingConnections = ref(false)
-const log = reactive<LogEntry[]>([])
+/** The channel being listened to. */
+const listeningTo = ref<string | null>(null)
+const states = reactive<Record<string, ChannelState>>({})
 
-// Per-channel editor state, so switching channels and back does not lose what was typed.
-const payloads = reactive<Record<string, string>>({})
-const keys = reactive<Record<string, string>>({})
+let controller: AbortController | null = null
+let nextId = 0
 
-// The proxy is served by the app hosting Scalar, so same-origin is the right default. An override
-// exists for the case where Scalar renders a document belonging to a different app.
-const baseUrlOverride = ref('')
+const channelKey = (channel: BrokerChannelModel) =>
+  `${channel.documentName}:${channel.id}`
 
-let tailController: AbortController | null = null
-
-const documentNames = computed(() => models.value.map((model) => model.name))
-
-const activeModel = computed(
+const channels = computed(() => models.value.flatMap((model) => model.channels))
+const channel = computed<BrokerChannelModel | null>(
   () =>
-    models.value.find((model) => model.name === selectedDocumentName.value) ??
-    models.value[0] ??
-    null,
-)
-
-const channels = computed<BrokerChannelModel[]>(
-  () => activeModel.value?.channels ?? [],
-)
-
-const selectedChannel = computed<BrokerChannelModel | null>(
-  () =>
-    channels.value.find((channel) => channel.id === selectedChannelId.value) ??
+    channels.value.find(
+      (candidate) => channelKey(candidate) === selectedChannelKey.value,
+    ) ??
     channels.value[0] ??
     null,
+)
+const state = computed(() =>
+  channel.value ? states[channelKey(channel.value)] : undefined,
+)
+const listening = computed(
+  () => !!channel.value && listeningTo.value === channelKey(channel.value),
 )
 
 /**
@@ -83,30 +96,52 @@ const selectedChannel = computed<BrokerChannelModel | null>(
  * fallback to the other connections: the bridge addresses whatever channel it is handed, so offering
  * a Kafka connection for an MQTT channel would publish to a Kafka topic named after the MQTT topic.
  */
-const usableConnections = computed(() => {
-  const protocol = selectedChannel.value?.protocol
-  if (!protocol) {
-    return connections.value
-  }
-  return connections.value.filter(
-    (connection) => connection.protocol === protocol,
-  )
-})
+const usableConnections = computed(() =>
+  connections.value.filter(
+    (connection) => connection.protocol === channel.value?.protocol,
+  ),
+)
+const connection = computed(
+  () =>
+    usableConnections.value.find(
+      ({ name }) => name === selectedConnection.value,
+    ) ??
+    usableConnections.value[0] ??
+    null,
+)
 
-const channelKey = (channel: BrokerChannelModel) =>
-  `${channel.documentName}:${channel.id}`
-
-// A cva recipe, like Scalar's components. Class names are written out in full, so Tailwind finds them
+// cva recipes, like Scalar's components. Class names are written out in full, so Tailwind finds them
 // when it scans this file for the utilities to generate.
-const logEntry = cva({
-  base: 'grid grid-cols-[6rem_1fr] gap-2 border-l-3 pl-2',
+const channelItem = cva({
+  base: 'flex w-full cursor-pointer items-center gap-2 rounded border-0 px-2.5 py-1.5 text-left hover:bg-b-2',
   variants: {
-    dir: { in: 'border-l-green', out: 'border-l-blue', sys: 'border-l-red' },
+    selected: {
+      true: 'bg-b-2 text-c-1',
+      false: 'bg-transparent text-c-2',
+    },
+  },
+})
+const statusPill = cva({
+  base: 'bielu-pill',
+  variants: {
+    connected: {
+      true: 'bg-green/16 text-green',
+      false: 'bg-orange/16 text-orange',
+    },
+  },
+})
+const directionTag = cva({
+  base: 'bielu-tag',
+  variants: {
+    dir: { in: 'bg-green/16 text-green', out: 'bg-blue/16 text-blue' },
   },
 })
 
-function currentAuth() {
-  const model = activeModel.value
+const messageOf = (cause: unknown) =>
+  cause instanceof Error ? cause.message : String(cause)
+
+function authOf(target: BrokerChannelModel | null) {
+  const model = models.value.find(({ name }) => name === target?.documentName)
   // The name Scalar keeps the credentials for this document under, if they are for it.
   const authName =
     model &&
@@ -123,137 +158,140 @@ function currentAuth() {
   )
 }
 
-function append(dir: LogEntry['dir'], text: string): void {
-  log.unshift({ time: new Date().toLocaleTimeString(), dir, text })
-  // A busy topic would grow this without bound; the console is a tail, not an archive.
-  if (log.length > 200) {
-    log.splice(200)
-  }
-}
+const positionOf = (message: {
+  partition?: number | null
+  offset?: number | null
+}) =>
+  message.partition != null
+    ? `partition ${message.partition} · offset ${message.offset}`
+    : ''
 
-async function refreshConnections(): Promise<void> {
-  // ScalarButton's `disabled` only sets aria-disabled, so a click still lands here mid-refresh.
-  if (refreshingConnections.value) {
-    return
-  }
-  refreshingConnections.value = true
+function addToLog(
+  target: ChannelState,
+  dir: LogEntry['dir'],
+  message: {
+    payload: string
+    timestamp?: string
+    key?: string | null
+    headers?: Record<string, string>
+    partition?: number | null
+    offset?: number | null
+  },
+): void {
+  let payload = message.payload
+  let preview = message.payload
   try {
-    connections.value = await loadConnections(
-      baseUrlOverride.value,
-      currentAuth(),
-    )
-    if (!selectedConnection.value && connections.value.length > 0) {
-      selectedConnection.value = connections.value[0].name
-    }
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    refreshingConnections.value = false
+    const value: unknown = JSON.parse(message.payload)
+    payload = JSON.stringify(value, null, 2)
+    preview = JSON.stringify(value)
+  } catch {
+    // Not JSON: shown as it came.
   }
+  const sent = message.timestamp ? new Date(message.timestamp) : new Date()
+  target.log.unshift({
+    id: nextId++,
+    time: (Number.isNaN(sent.getTime())
+      ? new Date()
+      : sent
+    ).toLocaleTimeString(),
+    dir,
+    key: message.key || undefined,
+    position: positionOf(message),
+    preview,
+    payload,
+    headers: Object.entries(message.headers ?? {}),
+  })
+  // A busy topic would grow this without bound; the console is a tail, not an archive.
+  target.log.splice(200)
 }
 
 async function onPublish(): Promise<void> {
-  const channel = selectedChannel.value
-  const connection = selectedConnection.value
-  if (!channel || !connection || publishing.value) {
+  const target = channel.value
+  const current = state.value
+  // ScalarButton's `disabled` only sets aria-disabled, so a click still lands here.
+  if (!target || !current || !connection.value || publishing.value) {
     return
   }
   publishing.value = true
+  current.error = undefined
+  current.published = undefined
+  const { payload, key } = current
   try {
-    const key = channelKey(channel)
     const receipt = await publish(
-      baseUrlOverride.value,
-      currentAuth(),
-      connection,
-      channel.address,
-      payloads[key] ?? '',
-      keys[key] || undefined,
+      '',
+      authOf(target),
+      connection.value.name,
+      target.address,
+      payload,
+      key || undefined,
     )
-    const position =
-      receipt.partition != null
-        ? ` (partition ${receipt.partition}, offset ${receipt.offset})`
-        : ''
-    append('out', `Published to ${receipt.channel}${position}`)
+    current.published = ['Published', positionOf(receipt)]
+      .filter(Boolean)
+      .join(' · ')
+    // While listening, the message comes back from the broker by itself.
+    if (listeningTo.value !== channelKey(target)) {
+      addToLog(current, 'out', { ...receipt, payload, key })
+    }
   } catch (cause) {
-    append('sys', cause instanceof Error ? cause.message : String(cause))
+    current.error = messageOf(cause)
   } finally {
     publishing.value = false
   }
 }
 
-function stopTail(): void {
-  tailController?.abort()
-  tailController = null
-  tailing.value = false
+function stopListening(): void {
+  controller?.abort()
+  controller = null
+  listeningTo.value = null
 }
 
-async function startTail(): Promise<void> {
-  const channel = selectedChannel.value
-  const connection = selectedConnection.value
-  if (!channel || !connection) {
+async function listen(): Promise<void> {
+  const target = channel.value
+  const current = state.value
+  if (!target || !current || !connection.value) {
     return
   }
-  stopTail()
-  const controller = new AbortController()
-  tailController = controller
-  tailing.value = true
-  append('sys', `Tailing ${channel.address} on ${connection}`)
+  stopListening()
+  const own = new AbortController()
+  controller = own
+  listeningTo.value = channelKey(target)
+  current.error = undefined
   try {
     for await (const message of tail(
-      baseUrlOverride.value,
-      currentAuth(),
-      connection,
-      channel.address,
-      controller.signal,
+      '',
+      authOf(target),
+      connection.value.name,
+      target.address,
+      own.signal,
     )) {
-      appendMessage(message)
+      addToLog(current, 'in', message)
     }
   } catch (cause) {
-    if (!controller.signal.aborted) {
-      append('sys', cause instanceof Error ? cause.message : String(cause))
+    if (!own.signal.aborted) {
+      current.error = messageOf(cause)
     }
   } finally {
-    if (tailController === controller) {
-      tailing.value = false
-      tailController = null
+    if (controller === own) {
+      stopListening()
     }
   }
 }
 
-function appendMessage(message: BrokerTailMessage): void {
-  const label = message.key ? `[${message.key}] ` : ''
-  append('in', `${label}${message.payload}`)
+function resetPayload(): void {
+  if (channel.value && state.value) {
+    state.value.payload = channel.value.example ?? ''
+  }
 }
 
-// The usable set narrows when the selected channel's protocol changes, and shrinks on every
-// refresh; a name that has fallen out of it would otherwise still reach onPublish/startTail.
-watch(usableConnections, (list) => {
-  if (
-    selectedConnection.value &&
-    !list.some((connection) => connection.name === selectedConnection.value)
-  ) {
-    selectedConnection.value = list[0]?.name ?? null
-  }
-})
-
-watch(selectedChannel, (channel) => {
-  if (!channel) {
-    return
-  }
-  const key = channelKey(channel)
-  // Seed the editor from the payload schema the first time a channel is opened.
-  if (payloads[key] === undefined) {
-    payloads[key] = channel.example ?? ''
-  }
-})
-
-onMounted(async () => {
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = null
   try {
-    const refs = resolveDocuments(props.options, props.documents)
+    const documents = resolveDocuments(props.options, props.documents)
     const failed: FailedDocument[] = []
-    const loaded = await loadBrokerDocuments(refs, failed)
+    const loaded = await loadBrokerDocuments(documents, failed)
     const scope = scopeConsole(BROKER_PLUGIN_NAME, rootEl.value, {
-      documents: refs,
+      documents,
       found: loaded.map(({ name }) => name),
       failed,
       pageDocuments: props.pageDocuments,
@@ -263,181 +301,304 @@ onMounted(async () => {
       scope.documentNames?.flatMap((name) =>
         loaded.filter((model) => model.name === name),
       ) ?? loaded
-    if (!scope.visible) {
-      return
+    for (const item of models.value.flatMap((model) => model.channels)) {
+      states[channelKey(item)] ??= {
+        payload: item.example ?? '',
+        key: '',
+        log: [],
+      }
     }
-    selectedDocumentName.value = models.value[0]?.name ?? null
-    selectedChannelId.value = models.value[0]?.channels[0]?.id ?? null
-    await refreshConnections()
+    // Hidden, there is nobody to list the connections for.
+    if (scope.visible) {
+      connections.value = await loadConnections('', authOf(channel.value))
+    }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    error.value = messageOf(cause)
     scopeConsole(BROKER_PLUGIN_NAME, rootEl.value)
   } finally {
     loading.value = false
   }
-})
+}
 
-// A tail holds an open HTTP response; leaving it running after the console unmounts would leak both
+// Listening is to one channel on one connection: showing another one ends it.
+watch(
+  () => [channel.value && channelKey(channel.value), connection.value?.name],
+  () => stopListening(),
+)
+
+onMounted(() => void load())
+// Listening holds an open HTTP response; leaving it running after the console unmounts would leak both
 // the request and the broker consumer behind it.
-onBeforeUnmount(stopTail)
+onBeforeUnmount(stopListening)
 </script>
 
 <template>
   <section
     ref="rootEl"
-    class="bielu-broker mx-auto mt-8 flex max-w-[calc(var(--refs-content-max-width,1540px)+120px)] flex-col gap-3 px-[24px] pt-10 pb-12 text-sm min-[1000px]:px-[60px]">
-    <p v-if="loading">Loading broker channels…</p>
+    class="bielu-broker mx-auto mt-8 max-w-[calc(var(--refs-content-max-width,1540px)+120px)] px-[24px] pt-10 pb-12 font-sans text-base text-c-1 min-[1000px]:px-[60px]">
+    <header class="mb-5 flex flex-wrap items-center gap-3">
+      <h2 class="m-0 text-[24px] font-[600]">Broker</h2>
+      <template v-if="channel && !loading && !error">
+        <label
+          v-if="usableConnections.length > 1"
+          class="flex items-center gap-2">
+          <span class="bielu-caption">Connection</span>
+          <select
+            class="bielu-select text-sm"
+            :value="connection?.name"
+            @change="
+              selectedConnection = ($event.target as HTMLSelectElement).value
+            ">
+            <option
+              v-for="item in usableConnections"
+              :key="item.name"
+              :value="item.name">
+              {{ item.name }} · {{ item.endpoint }}
+            </option>
+          </select>
+        </label>
+        <template v-else>
+          <span :class="statusPill({ connected: !!connection })">{{
+            connection?.name ?? `no ${channel.protocol} connection`
+          }}</span>
+          <code
+            v-if="connection"
+            class="font-code text-xs text-c-3"
+            >{{ connection.endpoint }}</code
+          >
+        </template>
+      </template>
+    </header>
+
+    <div
+      v-if="!loading && !error && failures.length > 0"
+      class="mb-3.5 flex flex-wrap items-center gap-3 bielu-card">
+      <div class="flex-1 text-sm text-red">
+        <p
+          v-for="failure in failures"
+          :key="failure.name"
+          class="m-0">
+          Could not load {{ failure.name }}: {{ failure.reason }}.
+        </p>
+      </div>
+      <ScalarButton
+        size="sm"
+        variant="outlined"
+        @click="load"
+        >Try again</ScalarButton
+      >
+    </div>
     <p
+      v-if="loading"
+      class="text-c-3">
+      Loading broker channels…
+    </p>
+    <div
       v-else-if="error"
-      class="text-red">
-      {{ error }}
-    </p>
+      class="flex flex-wrap items-center gap-3 bielu-card">
+      <p class="m-0 flex-1 text-sm text-red">{{ error }}</p>
+      <ScalarButton
+        size="sm"
+        variant="outlined"
+        @click="load"
+        >Try again</ScalarButton
+      >
+    </div>
     <p
-      v-for="failure in failures"
-      :key="failure.name"
-      class="m-0 text-red">
-      Could not load {{ failure.name }}: {{ failure.reason }}.
-    </p>
-    <p
-      v-if="
-        !loading && !error && failures.length === 0 && channels.length === 0
-      ">
+      v-else-if="(!channel || !state) && failures.length === 0"
+      class="text-c-3">
       No channels with <code>kafka</code>, <code>mqtt</code> or
       <code>amqp</code> bindings were found in the AsyncAPI document(s).
     </p>
 
-    <template v-if="!loading && !error && channels.length > 0">
-      <header class="flex flex-wrap items-end gap-3">
-        <label
-          v-if="documentNames.length > 1"
-          class="flex flex-col gap-1">
-          Document
-          <select
-            class="bielu-select"
-            v-model="selectedDocumentName">
-            <option
-              v-for="name in documentNames"
-              :key="name"
-              :value="name">
-              {{ name }}
-            </option>
-          </select>
-        </label>
+    <div
+      v-else-if="channel && state"
+      class="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-b-1 min-[60rem]:grid-cols-[14rem_1fr]">
+      <nav
+        aria-label="Channels"
+        class="max-h-48 overflow-y-auto border-b border-b-border p-2 min-[60rem]:max-h-[36rem] min-[60rem]:border-r min-[60rem]:border-b-0 min-[60rem]:border-r-border">
+        <button
+          v-for="item in channels"
+          :key="channelKey(item)"
+          :aria-current="item === channel || undefined"
+          :class="channelItem({ selected: item === channel })"
+          type="button"
+          @click="selectedChannelKey = channelKey(item)">
+          <span class="min-w-0 flex-1 font-code text-xs wrap-anywhere">{{
+            item.address
+          }}</span>
+          <span
+            v-if="listeningTo === channelKey(item)"
+            aria-label="Listening"
+            class="h-1.5 w-1.5 shrink-0 rounded-full bg-green"
+            role="img" />
+          <span class="bielu-tag bg-b-3 text-c-3 uppercase">{{
+            item.protocol
+          }}</span>
+        </button>
+      </nav>
 
-        <label class="flex flex-col gap-1">
-          Channel
-          <select
-            class="bielu-select"
-            v-model="selectedChannelId">
-            <option
-              v-for="channel in channels"
-              :key="channel.id"
-              :value="channel.id">
-              {{ channel.address }} ({{ channel.protocol }})
-            </option>
-          </select>
-        </label>
+      <div class="min-w-0">
+        <div class="border-b border-b-border px-4 py-3">
+          <div class="font-code text-sm font-medium wrap-anywhere">
+            {{ channel.address }}
+          </div>
+          <p
+            v-if="channel.description"
+            class="mt-1 mb-0 text-sm text-c-2">
+            {{ channel.description }}
+          </p>
+          <p
+            v-if="!connection"
+            class="mt-2 mb-0 text-sm text-orange">
+            The server has no <code>{{ channel.protocol }}</code> connection, so
+            this channel can't be used from here. Add one with
+            <code>AddScalarBrokerBridge</code>; only Kafka has a ready-made
+            driver.
+          </p>
+        </div>
 
-        <label class="flex flex-col gap-1">
-          Connection
-          <select
-            class="bielu-select"
-            v-model="selectedConnection">
-            <option
-              v-for="connection in usableConnections"
-              :key="connection.name"
-              :value="connection.name">
-              {{ connection.name }} — {{ connection.endpoint }}
-            </option>
-          </select>
-        </label>
+        <div class="grid grid-cols-1 min-[80rem]:grid-cols-2">
+          <!-- Publish -->
+          <form
+            class="flex min-w-0 flex-col gap-3 border-b border-b-border p-4 min-[80rem]:border-r min-[80rem]:border-b-0 min-[80rem]:border-r-border"
+            @submit.prevent="onPublish">
+            <div class="flex h-7 items-center justify-between">
+              <h3 class="m-0 text-sm font-medium">Publish a message</h3>
+              <button
+                v-if="channel.example && state.payload !== channel.example"
+                class="cursor-pointer border-0 bg-transparent p-0 text-xs text-c-3 hover:text-c-1"
+                type="button"
+                @click="resetPayload">
+                Reset to example
+              </button>
+            </div>
+            <label class="flex flex-col gap-1">
+              <span class="bielu-caption">Key</span>
+              <ScalarTextInput
+                v-model="state.key"
+                class="px-2 py-1.5 font-code text-xs"
+                placeholder="Optional" />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="bielu-caption">Payload</span>
+              <ScalarTextArea
+                v-model="state.payload"
+                class="p-2.5 font-code text-xs"
+                rows="12"
+                spellcheck="false" />
+            </label>
+            <div class="flex flex-wrap items-center gap-3">
+              <ScalarButton
+                :disabled="publishing || !connection"
+                size="sm"
+                type="submit">
+                {{ publishing ? 'Publishing…' : 'Publish' }}
+              </ScalarButton>
+              <span
+                v-if="state.published"
+                class="text-xs text-green"
+                role="status"
+                >{{ state.published }}</span
+              >
+            </div>
+          </form>
 
-        <ScalarButton
-          size="sm"
-          variant="outlined"
-          :disabled="refreshingConnections"
-          @click="refreshConnections">
-          Refresh
-        </ScalarButton>
-      </header>
-
-      <p
-        v-if="connections.length === 0"
-        class="text-red">
-        The server reported no broker connections. Register one with
-        <code>AddScalarBrokerBridge(o =&gt; o.AddKafkaConnection(…))</code>.
-      </p>
-      <p
-        v-else-if="selectedChannel && usableConnections.length === 0"
-        class="text-red">
-        The server has no <code>{{ selectedChannel.protocol }}</code> connection
-        for this channel. Only a Kafka driver ships today; an MQTT or AMQP
-        channel needs a driver that implements <code>IBrokerBridge</code>.
-      </p>
-
-      <p
-        v-if="selectedChannel?.description"
-        class="m-0 opacity-80">
-        {{ selectedChannel.description }}
-      </p>
-
-      <div
-        v-if="selectedChannel"
-        class="flex flex-col gap-2">
-        <label class="flex flex-col gap-1">
-          Key
-          <ScalarTextInput
-            v-model="keys[channelKey(selectedChannel)]"
-            class="px-2 py-1.5 text-sm"
-            placeholder="(optional)" />
-        </label>
-        <label class="flex flex-col gap-1">
-          Payload
-          <ScalarTextArea
-            v-model="payloads[channelKey(selectedChannel)]"
-            rows="8"
-            spellcheck="false"
-            class="p-2.5 font-code text-sm" />
-        </label>
-        <div class="flex gap-2">
-          <!-- ScalarButton marks itself aria-disabled but still clicks; the handlers check the same state. -->
-          <ScalarButton
-            size="sm"
-            :disabled="publishing || !selectedConnection"
-            @click="onPublish">
-            {{ publishing ? 'Publishing…' : 'Publish' }}
-          </ScalarButton>
-          <ScalarButton
-            v-if="!tailing"
-            size="sm"
-            variant="outlined"
-            :disabled="!selectedConnection"
-            @click="startTail">
-            Tail
-          </ScalarButton>
-          <ScalarButton
-            v-else
-            size="sm"
-            variant="outlined"
-            @click="stopTail"
-            >Stop tail</ScalarButton
-          >
+          <!-- Messages -->
+          <div class="flex min-w-0 flex-col gap-3 p-4">
+            <div class="flex h-7 items-center gap-3">
+              <h3 class="m-0 flex-1 text-sm font-medium">
+                Messages
+                <span
+                  v-if="state.log.length"
+                  class="font-normal text-c-3"
+                  >{{ state.log.length }}</span
+                >
+              </h3>
+              <button
+                v-if="state.log.length"
+                class="cursor-pointer border-0 bg-transparent p-0 text-xs text-c-3 hover:text-c-1"
+                type="button"
+                @click="state.log = []">
+                Clear
+              </button>
+              <ScalarButton
+                :disabled="!connection"
+                size="sm"
+                variant="outlined"
+                @click="listening ? stopListening() : listen()">
+                <span
+                  v-if="listening"
+                  aria-hidden="true"
+                  class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-green" />
+                {{ listening ? 'Stop listening' : 'Listen' }}
+              </ScalarButton>
+            </div>
+            <p
+              v-if="state.error"
+              class="m-0 text-sm wrap-anywhere text-red"
+              role="alert">
+              {{ state.error }}
+            </p>
+            <p
+              v-if="!state.log.length"
+              class="m-0 flex flex-1 items-center justify-center rounded border border-dashed border-border px-4 py-12 text-center text-sm text-c-3">
+              {{
+                listening
+                  ? 'Listening. Messages show up here as they arrive.'
+                  : 'Listen to see messages as they arrive.'
+              }}
+            </p>
+            <ol
+              v-else
+              class="m-0 max-h-[26rem] list-none overflow-y-auto rounded border border-border p-0">
+              <li
+                v-for="entry in state.log"
+                :key="entry.id"
+                class="border-b border-b-border last:border-b-0">
+                <details>
+                  <summary
+                    class="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs hover:bg-b-2">
+                    <span class="shrink-0 text-c-3 tabular-nums">{{
+                      entry.time
+                    }}</span>
+                    <span :class="directionTag({ dir: entry.dir })">{{
+                      entry.dir === 'in' ? 'RECEIVED' : 'SENT'
+                    }}</span>
+                    <span class="min-w-0 flex-1 truncate font-code text-c-2">{{
+                      entry.preview
+                    }}</span>
+                  </summary>
+                  <div class="px-2.5 pb-2.5">
+                    <p
+                      v-if="entry.key || entry.position"
+                      class="mt-1 mb-2 text-xs text-c-3">
+                      <template v-if="entry.key">
+                        key
+                        <code class="font-code text-c-2">{{ entry.key }}</code>
+                      </template>
+                      <template v-if="entry.key && entry.position">
+                        ·
+                      </template>
+                      {{ entry.position }}
+                    </p>
+                    <p
+                      v-for="[name, value] in entry.headers"
+                      :key="name"
+                      class="my-1 font-code text-xs wrap-anywhere text-c-3">
+                      {{ name }}: {{ value }}
+                    </p>
+                    <pre
+                      class="m-0 rounded bg-b-2 p-2.5 font-code text-xs wrap-anywhere whitespace-pre-wrap"
+                      >{{ entry.payload }}</pre>
+                  </div>
+                </details>
+              </li>
+            </ol>
+          </div>
         </div>
       </div>
-
-      <ol
-        class="m-0 flex max-h-80 list-none flex-col gap-1 overflow-y-auto p-0">
-        <li
-          v-for="(entry, index) in log"
-          :key="index"
-          :class="logEntry({ dir: entry.dir })">
-          <span class="tabular-nums opacity-60">{{ entry.time }}</span>
-          <pre class="m-0 wrap-break-word whitespace-pre-wrap">{{
-            entry.text
-          }}</pre>
-        </li>
-      </ol>
-    </template>
+    </div>
   </section>
 </template>
 

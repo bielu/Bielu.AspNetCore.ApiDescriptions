@@ -169,6 +169,12 @@ builder.Services.AddScalarBrokerBridge(broker => broker
 Names are compared exactly, as the console sends them: the channel's address, or the topic its binding
 names.
 
+### Publishing and listening
+
+Pick a channel on the left. **Publish** sends the payload, filled in from the message's schema, with an
+optional key. **Listen** shows messages as they arrive; open one for its key, partition, offset, headers
+and formatted payload.
+
 ### Tailing does not disturb your cluster
 
 Each tail uses a throwaway consumer group starting at the newest offset, and never commits. Opening a
