@@ -8,6 +8,7 @@ import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoReques
 import { askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
 import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
+import { untilStopped } from './until-stopped'
 
 import type { StepStatus } from '@bielu/scalar-arazzo/helpers/run-progress'
 
@@ -92,17 +93,6 @@ const sleep = (milliseconds: number, signal: AbortSignal): Promise<void> =>
       resolve()
     }, Math.min(milliseconds, MAX_DELAY))
     signal.addEventListener('abort', stop, { once: true })
-  })
-
-/** What a promise comes to, unless the run is stopped first. */
-const untilStopped = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =>
-  new Promise((resolve, reject) => {
-    const stop = () => reject(signal.reason)
-    signal.addEventListener('abort', stop, { once: true })
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
-    if (signal.aborted) {
-      stop()
-    }
   })
 
 /** A time limit that can be put on hold. Runs from the start. */

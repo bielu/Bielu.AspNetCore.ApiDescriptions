@@ -770,6 +770,70 @@ describe('brokerTransport', () => {
     expect(published).toHaveLength(1)
   })
 
+  describe('while the bridge has not said which connections it has', () => {
+    /** Answers the first request for them when told to, or not at all; the ones after it right away. */
+    const slowBridge = () => {
+      const { published } = bridge()
+      const rest = fetchMock.getMockImplementation()!
+      let arrive!: () => void
+      const requests: AbortSignal[] = []
+      fetchMock.mockImplementation(async (url, init) => {
+        if (url.endsWith('/connections')) {
+          requests.push(init.signal!)
+          if (requests.length === 1) {
+            await new Promise<void>((resolve, reject) => {
+              arrive = resolve
+              init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+            })
+          }
+        }
+        return rest(url, init)
+      })
+      return { published, requests, arrive: () => arrive() }
+    }
+
+    it('stops waiting when a step’s own time is up, and lets the others wait on', async () => {
+      // Arrange
+      const { published, requests, arrive } = slowBridge()
+      const transport = brokerTransport()
+      const opening = transport.open(target, root, signal())
+      const step = new AbortController()
+      const sending = transport.send(target, root, { header: {}, payload: {} }, step.signal)
+
+      // Act
+      step.abort(new Error('No answer within 0.05 s'))
+      await expect(sending).rejects.toThrow('No answer within 0.05 s')
+      const kept = !requests[0]!.aborted
+      arrive()
+      await opening
+      await transport.send(target, root, { header: {}, payload: { id: 1 } }, signal())
+
+      // Assert
+      expect(kept).toBe(true)
+      expect(requests).toHaveLength(1)
+      expect(published).toMatchObject([{ payload: '{"id":1}' }])
+    })
+
+    it('ends the request with the last step waiting for it, and asks again for the next', async () => {
+      // Arrange
+      const { published, requests } = slowBridge()
+      const transport = brokerTransport()
+      const step = new AbortController()
+      const sending = transport.send(target, root, { header: {}, payload: {} }, step.signal)
+
+      // Act
+      step.abort(new Error('Stopped'))
+      await expect(sending).rejects.toThrow('Stopped')
+      const ended = requests[0]!.aborted
+      await transport.send(target, root, { header: {}, payload: { id: 2 } }, signal())
+
+      // Assert
+      expect(ended).toBe(true)
+      expect(published).toMatchObject([{ payload: '{"id":2}' }])
+      expect(requests).toHaveLength(2)
+    })
+  })
+
   it('publishes a message through the bridge', async () => {
     // Arrange
     const { published } = bridge()
