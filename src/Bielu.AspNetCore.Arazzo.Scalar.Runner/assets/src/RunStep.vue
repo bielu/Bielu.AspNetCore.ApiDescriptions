@@ -200,7 +200,9 @@ const hasDetails = computed(
           :class="criterion.met ? 'text-green' : 'text-red'">
           {{ criterion.met ? '✓' : '✕' }}
           <code class="font-code">{{ criterion.condition }}</code>
-          <template v-if="criterion.error"> ({{ mask(criterion.error) }})</template>
+          <template v-if="criterion.error">
+            ({{ mask(criterion.error) }})</template
+          >
         </li>
       </ul>
       <p
