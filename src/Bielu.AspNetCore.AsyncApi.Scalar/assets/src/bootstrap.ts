@@ -51,6 +51,20 @@ export type ScalarPluginHookSpec = {
 export type ScalarPluginFactory = (config: Record<string, any>) => ApiReferencePlugin
 
 /**
+ * A plugin that is created once, however often it is asked for. Scalar creates each plugin and calls its hooks; what
+ * reads a plugin's views from the configuration (the Arazzo document view) gets that very instance, not a second one
+ * nobody initialised.
+ */
+function createdOnce(plugin: unknown): unknown {
+  if (typeof plugin !== 'function') {
+    return plugin
+  }
+  let instance: unknown
+  // Along with what the factory is tagged with (`pluginName`).
+  return Object.assign(() => (instance ??= plugin()), plugin)
+}
+
+/**
  * Adds a plugin to a Scalar configuration without mutating the caller's object. The factory gets
  * the very config Scalar is about to render, so a plugin can derive its inputs (e.g. the AsyncAPI
  * documents a console drives) from it instead of relying on Scalar re-binding its config later.
@@ -63,11 +77,10 @@ function withPlugin(
   const plugins = Array.isArray(config.plugins) ? config.plugins.slice() : []
   // Don't register a second time if the consumer already added the plugin (e.g. they both load the
   // auto-registering bundle and call the plugin factory themselves).
-  if (plugins.some((plugin) => (plugin as { pluginName?: string })?.pluginName === spec.pluginName)) {
-    return config
+  if (!plugins.some((plugin) => (plugin as { pluginName?: string })?.pluginName === spec.pluginName)) {
+    plugins.push(createPlugin(config))
   }
-  plugins.push(createPlugin(config))
-  return { ...config, plugins }
+  return { ...config, plugins: plugins.map(createdOnce) }
 }
 
 /** Wrap `Scalar.createApiReference` so every call registers the plugin. */

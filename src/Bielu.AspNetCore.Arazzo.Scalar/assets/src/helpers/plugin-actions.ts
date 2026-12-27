@@ -11,6 +11,9 @@ export type ActionViewComponent = { component: unknown; renderer?: unknown; prop
  * What the page's plugins contribute for a view, in registration order: what Scalar's plugin manager
  * does in `getActionComponents` (scalar/scalar#11558). Scalar hands this view its configuration but not its plugin
  * manager, so the plugins are read from there. Goes away when Scalar renders Arazzo itself.
+ *
+ * Asking a plugin's factory again gives the instance Scalar initialised where the page-level hook installed the plugins
+ * (`installScalarPluginHook`). A page that passes `plugins` to Scalar itself needs a factory that returns one instance.
  */
 export const pluginActions = (options: Record<string, unknown> | undefined, viewName: string): ActionViewComponent[] => {
   const plugins = Array.isArray(options?.plugins) ? (options.plugins as unknown[]) : []

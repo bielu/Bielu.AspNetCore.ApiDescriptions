@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { installScalarPluginHook } from '@bielu/scalar-core'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ArazzoDocument from '../src/components/ArazzoDocument.vue'
@@ -42,6 +43,41 @@ describe('the views plugins contribute', () => {
     expect(action.exists()).toBe(true)
     expect(view.findAll('test-auth')).toHaveLength(1)
     expect(view.find('.ba-overview [data-node-id="open"]').attributes('data-run-status')).toBe('running')
+  })
+
+  it('come from the instance Scalar initialised, in both slots', async () => {
+    // Arrange: a plugin that knows something only since `onInit`, on a page with the hook the bundles install.
+    let created = 0
+    const plugin = Object.assign(
+      () => {
+        const props: Record<string, unknown> = { 'data-instance': ++created }
+        return {
+          name: 'other',
+          extensions: [],
+          hooks: { onInit: () => void (props['data-ready'] = 'yes') },
+          views: { [WORKFLOW_ACTIONS_VIEW]: [{ component: 'test-action', props }], [DOCUMENT_AUTHENTICATION_VIEW]: [{ component: 'test-auth', props }] },
+        }
+      },
+      { pluginName: 'other' },
+    )
+    const configurations: { plugins: (() => { name: string; hooks?: { onInit?: () => void } })[] }[] = []
+    const page = window as unknown as { Scalar?: { createApiReference: (element: unknown, config: unknown) => void } }
+    page.Scalar = { createApiReference: (_, config) => void configurations.push(config as never) }
+    installScalarPluginHook({ pluginName: 'hooked', wrappedFlag: '__hooked' }, () => () => ({ name: 'hooked', extensions: [] }))
+    installScalarPluginHook({ pluginName: 'other', wrappedFlag: '__other' }, () => () => ({ name: 'other', extensions: [] }))
+
+    // Act: Scalar creates the plugins of two references and calls their hooks.
+    page.Scalar!.createApiReference('#one', { plugins: [plugin] })
+    page.Scalar!.createApiReference('#two', { plugins: [plugin] })
+    const names = configurations.map(({ plugins }) => plugins.map((create) => create()).map((instance) => (instance.hooks?.onInit?.(), instance.name)))
+    const view = await mountView(configurations[0]!.plugins)
+    delete page.Scalar
+
+    // Assert
+    expect(names).toEqual([['other', 'hooked'], ['other', 'hooked']])
+    expect(view.find('test-action').attributes()).toMatchObject({ 'data-instance': '1', 'data-ready': 'yes' })
+    expect(view.find('test-auth').attributes()).toMatchObject({ 'data-instance': '1', 'data-ready': 'yes' })
+    expect(created).toBe(2)
   })
 
   it('are absent without such a plugin, and one that throws does no harm', async () => {
