@@ -482,3 +482,29 @@ describe('numbers in a condition', () => {
     expect(checkCriterion({ condition }, scopeWith())).toEqual({ condition, met: true })
   })
 })
+
+describe('a condition of any length', () => {
+  it.each([
+    ['spaces', `${' '.repeat(200_000)}x`],
+    ['quotes', `'${"''".repeat(100_000)}x`],
+    ['open brackets', `$${'['.repeat(200_000)}`],
+    ['expressions', `${'$url '.repeat(40_000)}x`],
+    ['brackets', `$${'[a]'.repeat(70_000)} x`],
+  ])('is read or refused at once: %s', (_, condition) => {
+    // Act
+    const started = performance.now()
+    const result = checkCriterion({ condition }, scopeWith())
+
+    // Assert: a second is plenty, where quadratic time takes many.
+    expect(result.met).toBe(false)
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it("keeps what is quoted or in brackets together: it''s", () => {
+    // Arrange
+    const scope = scopeWith({ inputs: { text: "it's == (1)", list: [{ a: 1 }] } })
+
+    // Assert
+    expect(checkCriterion({ condition: "$inputs.text=='it''s == (1)'&&$inputs.list[0].a==1" }, scope).met).toBe(true)
+  })
+})

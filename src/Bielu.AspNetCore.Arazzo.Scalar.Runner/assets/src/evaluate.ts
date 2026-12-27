@@ -219,40 +219,84 @@ export const checkCriterion = (criterion: ArazzoCriterion, scope: RunScope): Cri
 
 const truthy = (value: unknown): boolean => value !== undefined && value !== null && value !== false && value !== '' && value !== 0
 
-const TOKEN = /\s*(?:(\|\||&&|==|!=|<=|>=|[<>!()])|'((?:[^']|'')*)'|(\$(?:\[[^\]]*\]|[^\s()=!<>&|,'"])+)|(-?\d(?:[\w.]|(?<=[eE])[+-])*)|(true|false|null)\b)/y
-
-/** What the tokenizer takes for a number, all of it, has to be one: `1x` and `1.2.3` are not. */
+const OPERATOR = /\|\||&&|==|!=|<=|>=|[<>!()]/y
+/** All of what looks like a number has to be one: `1x` and `1.2.3` are not. */
 const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/
+const LITERALS = new Map<string, unknown>([['true', true], ['false', false], ['null', null]])
 
 type Token = { operator: string } | { operand: unknown }
 
+/** Where the characters from `start` that `accepts` takes end. */
+const skip = (text: string, start: number, accepts: (character: string, index: number) => boolean): number => {
+  let end = start
+  while (end < text.length && accepts(text[end]!, end)) {
+    end++
+  }
+  return end
+}
+
+/** Where the text quoted from `start` ends, after its closing quote; `''` is a quote in it. -1 when it isn't closed. */
+const endOfText = (condition: string, start: number): number => {
+  let quote = condition.indexOf("'", start + 1)
+  while (quote >= 0 && condition[quote + 1] === "'") {
+    quote = condition.indexOf("'", quote + 2)
+  }
+  return quote < 0 ? -1 : quote + 1
+}
+
+/** Where the expression from `start` ends: at a space or an operator, unless it is between `[` and `]`, the last of which is at `lastBracket`. */
+const endOfExpression = (condition: string, start: number, lastBracket: number): number => {
+  let end = start
+  while (end < condition.length && !/[\s()=!<>&|,'"]/.test(condition[end]!)) {
+    end = condition[end] === '[' && end < lastBracket ? condition.indexOf(']', end) + 1 : end + 1
+  }
+  return end
+}
+
+/**
+ * Reads a condition character by character rather than with one regular expression, which takes too long on some
+ * conditions nobody would write.
+ */
 const tokenize = (condition: string, scope: RunScope): Token[] => {
   const tokens: Token[] = []
-  TOKEN.lastIndex = 0
-  while (condition.slice(TOKEN.lastIndex).trim()) {
-    const start = TOKEN.lastIndex
-    const match = TOKEN.exec(condition)
-    if (!match || (match[4] !== undefined && !NUMBER.test(match[4]))) {
-      throw new Error(`Cannot read the condition at “${condition.slice(start).trim()}”`)
+  const space = (from: number) => skip(condition, from, (character) => /\s/.test(character))
+  const lastBracket = condition.lastIndexOf(']')
+  let end: number
+  for (let start = space(0); start < condition.length; start = space(end)) {
+    const unreadable = () => new Error(`Cannot read the condition at “${condition.slice(start).trim()}”`)
+    OPERATOR.lastIndex = start
+    const operator = OPERATOR.exec(condition)?.[0]
+    if (operator) {
+      end = start + operator.length
+      tokens.push({ operator })
+    } else if (condition[start] === "'") {
+      end = endOfText(condition, start)
+      if (end < 0) {
+        throw unreadable()
+      }
+      tokens.push({ operand: condition.slice(start + 1, end - 1).replace(/''/g, "'") })
+    } else if (condition[start] === '$') {
+      end = endOfExpression(condition, start, lastBracket)
+      const expression = condition.slice(start, end)
+      if (end === start + 1) {
+        throw unreadable()
+      }
+      if (!splitExpressions(expression)[0]?.expression) {
+        throw new Error(`${expression} is not a Runtime Expression`)
+      }
+      tokens.push({ operand: evaluateExpression(expression, scope) })
+    } else {
+      // The sign of an exponent belongs to the number.
+      end = skip(condition, start, (character, index) => /[\w.]/.test(character) || (/[+-]/.test(character) && (index === start || /[eE]/.test(condition[index - 1]!))))
+      const word = condition.slice(start, end)
+      if (LITERALS.has(word)) {
+        tokens.push({ operand: LITERALS.get(word) })
+      } else if (NUMBER.test(word)) {
+        tokens.push({ operand: Number(word) })
+      } else {
+        throw unreadable()
+      }
     }
-    const [, operator, text, expression, number, literal] = match
-    if (expression !== undefined && !splitExpressions(expression)[0]?.expression) {
-      throw new Error(`${expression} is not a Runtime Expression`)
-    }
-    tokens.push(
-      operator !== undefined
-        ? { operator }
-        : {
-            operand:
-              text !== undefined
-                ? text.replace(/''/g, "'")
-                : expression !== undefined
-                  ? evaluateExpression(expression, scope)
-                  : number !== undefined
-                    ? Number(number)
-                    : JSON.parse(literal!),
-          },
-    )
   }
   return tokens
 }
