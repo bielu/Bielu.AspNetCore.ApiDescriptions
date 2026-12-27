@@ -480,6 +480,10 @@ the steps, and the workflow overview colors them.
 Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
 credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
 
+The [`ArazzoRunner` example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/ArazzoRunner)
+signs in, opens a page, waits for the Kafka messages that follow and gets the finished report. It needs a
+broker on `localhost:9092`: `docker run -p 127.0.0.1:9092:9092 apache/kafka`.
+
 ## .NET Aspire
 
 `Bielu.AspNetCore.Arazzo.Scalar.Aspire` does the same for the Scalar resource of a .NET Aspire AppHost

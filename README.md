@@ -276,6 +276,7 @@ The [`src/examples`](src/examples) folder has runnable samples:
 | [`SignalRChat`](src/examples/SignalRChat) | SignalR hub with the interactive Scalar console |
 | [`GrpcGreeter`](src/examples/GrpcGreeter) | gRPC service with the interactive gRPC-Web console |
 | [`ArazzoScalar`](src/examples/ArazzoScalar) | Arazzo workflows in Scalar, next to the OpenAPI and AsyncAPI documents their steps call |
+| [`ArazzoRunner`](src/examples/ArazzoRunner) | Arazzo workflows run from Scalar with real HTTP calls and Kafka messages, signed in with SSO |
 | [`JsonRpcCalculator`](src/examples/JsonRpcCalculator) | StreamJsonRpc server on a WebSocket, its OpenRPC document, and the document in Scalar with a Try it console |
 | [`aspire`](src/examples/aspire) | .NET Aspire microservices behind a YARP gateway that merges their AsyncAPI documents |
 | [`OverlayDemo`](src/examples/OverlayDemo) | Overlays applied to an AsyncAPI and an Arazzo document |
