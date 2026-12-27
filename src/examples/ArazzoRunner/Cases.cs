@@ -18,6 +18,8 @@ internal sealed record CasePriorityChoice(string Priority);
 
 internal sealed record CaseRejection(string? Reason);
 
+internal sealed record CaseResolutionChoice(string Resolution);
+
 internal sealed record CaseCreated(Guid CaseId, string Subject, DateTimeOffset CreatedAt);
 
 internal sealed record CaseDetailsAdded(Guid CaseId, string Customer, decimal Amount, string Risk, DateTimeOffset AddedAt);
@@ -44,7 +46,7 @@ internal sealed class CaseEvents
     {
     }
 
-    [Channel(Topics.CaseClosed, Description = "Cases approved or rejected.", Servers = ["kafka"])]
+    [Channel(Topics.CaseClosed, Description = "Cases approved, rejected or resolved.", Servers = ["kafka"])]
     [Message(typeof(CaseClosed), Title = "Case closed", ContentType = "application/json", CorrelationIdLocation = CaseId)]
     [ReceiveOperation(typeof(CaseClosed), OperationId = "onCaseClosed")]
     public void CaseClosedEvent()
@@ -164,6 +166,21 @@ internal static class Cases
             .Produces<Case>()
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status409Conflict);
+
+        cases.MapPost("/{caseId:guid}/resolution", async (Guid caseId, CaseResolutionChoice request, CaseStore store, IProducer<string, string> producer, CancellationToken cancellationToken) =>
+                request.Resolution switch
+                {
+                    "refund" => await CloseAsync(caseId, "Refunded", null, store, producer, cancellationToken),
+                    "replacement" => await CloseAsync(caseId, "Replaced", null, store, producer, cancellationToken),
+                    "voucher" => await CloseAsync(caseId, "Compensated", null, store, producer, cancellationToken),
+                    _ => Results.BadRequest(),
+                })
+            .WithName("resolveCase")
+            .WithSummary("Resolve a case with a refund, a replacement or a voucher, which publishes case.closed")
+            .Produces<Case>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status409Conflict);
     }
 
     // 409 before the details are in, and for a second decision.
@@ -189,21 +206,7 @@ internal static class Cases
             .WithInputs<ReviewCaseInputs>(Json)
             .Step("signIn", Workflows.SignIn)
             .Step("createCase", CreateCase)
-            .Step("detailsAdded", step => step
-                .Channel("events", Topics.CaseDetailsAdded, ArazzoStepAction.Receive)
-                .WithDescription("Wait for the case's details, then ask for a decision.")
-                .WithCorrelationId("$steps.createCase.outputs.caseId")
-                .WithTimeout(20_000)
-                .Output("customer", "$message.payload#/customer")
-                .Output("amount", "$message.payload#/amount")
-                .Output("risk", "$message.payload#/risk")
-                .WithExtension("x-ask", Ask(
-                    """
-                    New details for “{$inputs.subject}”:
-                    {$steps.detailsAdded.outputs.customer} asks for {$steps.detailsAdded.outputs.amount} EUR. Risk: {$steps.detailsAdded.outputs.risk}.
-                    """,
-                    "decision",
-                    "reason"))
+            .Step("detailsAdded", step => DetailsAdded(step, "decision", "reason")
                 .OnSuccess(GoTo("approved", "approveCase", "$inputs.decision == 'approve'"))
                 .OnSuccess(GoTo("rejected", "rejectCase", "$inputs.decision == 'reject'")))
             .Step("approveCase", step => step
@@ -253,8 +256,43 @@ internal static class Cases
             .Output("caseId", "$steps.createCase.outputs.caseId")
             .Output("priority", "$steps.setPriority.outputs.priority"));
 
+        options.AddWorkflow("resolveCase", workflow => workflow
+            .WithSummary("Resolve a case")
+            .WithDescription(
+                "Opens a case over HTTP, waits for its details to arrive over Kafka, and asks how to resolve it. The button you click is sent with one HTTP call.")
+            .WithInputs<ResolveCaseInputs>(Json)
+            .Step("signIn", Workflows.SignIn)
+            .Step("createCase", CreateCase)
+            .Step("detailsAdded", step => DetailsAdded(step, "resolution"))
+            .Step("resolve", step => step
+                .Operation("resolveCase")
+                .WithDescription("Send the resolution you picked.")
+                .Parameter("caseId", "$steps.createCase.outputs.caseId", ArazzoParameterLocation.Path)
+                .Parameter("Authorization", "Bearer {$steps.signIn.outputs.token}", ArazzoParameterLocation.Header)
+                .Payload(new JsonObject { ["resolution"] = null }, "application/json")
+                .Replacement("/resolution", "$inputs.resolution")
+                .SuccessCriteria("$statusCode == 200")
+                .Output("status", "$response.body#/status"))
+            .Output("caseId", "$steps.createCase.outputs.caseId")
+            .Output("status", "$steps.resolve.outputs.status"));
+
         return options;
     }
+
+    private static ArazzoStepBuilder DetailsAdded(ArazzoStepBuilder step, params string[] askFor) => step
+        .Channel("events", Topics.CaseDetailsAdded, ArazzoStepAction.Receive)
+        .WithDescription("Wait for the case's details, then ask for a decision.")
+        .WithCorrelationId("$steps.createCase.outputs.caseId")
+        .WithTimeout(20_000)
+        .Output("customer", "$message.payload#/customer")
+        .Output("amount", "$message.payload#/amount")
+        .Output("risk", "$message.payload#/risk")
+        .WithExtension("x-ask", Ask(
+            """
+            New details for “{$inputs.subject}”:
+            {$steps.detailsAdded.outputs.customer} asks for {$steps.detailsAdded.outputs.amount} EUR. Risk: {$steps.detailsAdded.outputs.risk}.
+            """,
+            askFor));
 
     private static void CreateCase(ArazzoStepBuilder step) => step
         .Operation("createCase")
@@ -304,9 +342,25 @@ internal enum CasePriority
     Urgent,
 }
 
-// Decision and Priority have no default, so a runner has to ask for them.
+[JsonConverter(typeof(JsonStringEnumConverter<CaseResolution>))]
+internal enum CaseResolution
+{
+    [JsonStringEnumMemberName("refund")]
+    Refund,
+
+    [JsonStringEnumMemberName("replacement")]
+    Replacement,
+
+    [JsonStringEnumMemberName("voucher")]
+    Voucher,
+}
+
+// Decision, Priority and Resolution have no default, so a runner has to ask for them.
 internal sealed record ReviewCaseInputs(
     CaseDecision Decision, string? Reason = null, string Subject = "Refund for order 1042", string UserName = "demo", string Password = "demo");
 
 internal sealed record PrioritizeCaseInputs(
     CasePriority Priority, string Subject = "Broken login page", string UserName = "demo", string Password = "demo");
+
+internal sealed record ResolveCaseInputs(
+    CaseResolution Resolution, string Subject = "Damaged parcel", string UserName = "demo", string Password = "demo");

@@ -520,9 +520,9 @@ Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address p
 credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
 
 The [`ArazzoRunner` example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/ArazzoRunner)
-signs in, opens a page, waits for the Kafka messages that follow and gets the finished report. Two more of its
-workflows ask the reader: one to approve or reject a case once its details have arrived over Kafka, one to pick one of
-three priorities, which the next HTTP call sends. It needs a
+signs in, opens a page, waits for the Kafka messages that follow and gets the finished report. Three more of its
+workflows ask the reader: to approve or reject a case once its details have arrived over Kafka, to pick one of three
+priorities, which the next HTTP call sends, and to pick one of three resolutions after the details have arrived. It needs a
 broker on `localhost:9092`: `docker run -p 127.0.0.1:9092:9092 apache/kafka`.
 
 ## .NET Aspire
