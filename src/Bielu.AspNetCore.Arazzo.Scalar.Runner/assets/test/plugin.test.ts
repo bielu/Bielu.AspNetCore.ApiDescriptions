@@ -300,6 +300,18 @@ describe('the runner plugin', () => {
       expect(document.querySelector('[role=progressbar]')!.getAttribute('aria-valuenow')).toBe('100')
     })
 
+    it('with only the answers to a yes or no question that the schema allows, sent as a boolean', async () => {
+      // Act
+      await begin(review({ approval: { type: 'boolean', enum: [true] } }, ['approval']))
+      const offered = buttons().map((button) => button.textContent!.trim())
+      buttons()[0]!.click()
+      await ended()
+
+      // Assert
+      expect(offered).toEqual(['True'])
+      expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ approval: true })
+    })
+
     it('with fields, and only goes on once the required ones are filled in', async () => {
       // Act
       await begin(review({ amount: { type: 'integer' }, pin: { type: 'string', format: 'password' } }, ['amount', 'pin']))

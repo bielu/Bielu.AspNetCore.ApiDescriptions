@@ -32,7 +32,7 @@ export const fieldsOf = (schema: InputsSchema | undefined): Field[] | undefined 
       case 'number':
         return [{ ...field, type: 'number' }]
       case 'boolean':
-        return [{ ...field, type: 'boolean', options: ['true', 'false'] }]
+        return [{ ...field, type: 'boolean', options: field.options ?? ['true', 'false'] }]
       default:
         return []
     }

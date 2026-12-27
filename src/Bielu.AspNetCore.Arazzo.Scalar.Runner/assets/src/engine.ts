@@ -102,6 +102,23 @@ const untilStopped = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =
     }
   })
 
+/** A time limit that can be put on hold. Runs from the start. */
+const deadline = (milliseconds: number, passed: () => void) => {
+  let left = Math.min(milliseconds, MAX_DELAY)
+  let since = 0
+  let timer: ReturnType<typeof setTimeout>
+  const resume = () => {
+    since = Date.now()
+    timer = setTimeout(passed, left)
+  }
+  const pause = () => {
+    clearTimeout(timer)
+    left = Math.max(0, left - (Date.now() - since))
+  }
+  resume()
+  return { pause, resume }
+}
+
 /** The seconds a `Retry-After` header asks to wait (RFC 9110: a number of them, or a date), if it says so. */
 const retryAfterOf = (value: unknown): number | undefined => {
   if (typeof value !== 'string' || !value.trim()) {
@@ -233,6 +250,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     })
   }
 
+  /** The time limits of the steps under way: a step that invokes a workflow, and those that workflow is in turn at. */
+  const deadlines = new Set<ReturnType<typeof deadline>>()
+
   /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
   const opening = new Map<string, Promise<void>>()
   const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
@@ -276,6 +296,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       }
       const message = question.message === undefined ? undefined : fillIn(question.message, scope, record.missing)
       Object.assign(record, { status: 'waiting', activity: 'Waiting for your answer' })
+      // The reader's time is nobody's: not of the steps that invoked this workflow either.
+      deadlines.forEach((limit) => limit.pause())
       const answers = await untilStopped(
         options.ask({
           path: record.path,
@@ -283,7 +305,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           schema: pickInputs(schema, (name) => names.includes(name)),
         }),
         until,
-      )
+      ).finally(() => deadlines.forEach((limit) => limit.resume()))
       // One left out this time has no value, whatever it had the last time round.
       scope.inputs = { ...scope.inputs, ...Object.fromEntries(names.map((name) => [name, answers[name]])) }
       Object.assign(record, { status: 'succeeded', activity: undefined })
@@ -417,7 +439,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     const stop = () => controller.abort(until.reason)
     until.addEventListener('abort', stop)
     let awaited = receiving ? 'No matching message' : 'No answer'
-    const timer = limit === undefined ? undefined : setTimeout(() => controller.abort(new Error(`${awaited} within ${limit / 1000} s`)), Math.min(limit, MAX_DELAY))
+    const timer = limit === undefined ? undefined : deadline(limit, () => controller.abort(new Error(`${awaited} within ${limit / 1000} s`)))
+    if (timer) {
+      deadlines.add(timer)
+    }
     try {
       const parameters: ParameterValue[] = parametersOf(document, workflow, step).map((parameter) => ({
         name: parameter.name,
@@ -496,7 +521,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       }
       return false
     } finally {
-      clearTimeout(timer)
+      if (timer) {
+        timer.pause()
+        deadlines.delete(timer)
+      }
       until.removeEventListener('abort', stop)
       record.exchange ??= scope.exchange
       record.missing = [...new Set(missing)]

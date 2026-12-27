@@ -1262,6 +1262,38 @@ describe('runWorkflow: asking the reader', () => {
     expect(result.status).toBe('stopped')
   })
 
+  it('puts the time limit of the steps invoking the workflow on hold as well, and no longer than that', async () => {
+    // Arrange: the outer limits have 400 ms left when the reader is asked, and what follows takes longer.
+    const after = (milliseconds: number): HttpTransport => () => new Promise((resolve) => setTimeout(() => resolve(answer(200, { amount: 250 })), milliseconds))
+    const main = workflow([{ stepId: 'nested', workflowId: 'middle', timeout: 1000 }])
+    const middle: ArazzoWorkflow = { workflowId: 'middle', steps: [{ stepId: 'inner', workflowId: 'review', timeout: 1000 }] }
+    const begin = (rest: number) => {
+      const ask = vi.fn(() => new Promise<AnyRecord>((resolve) => setTimeout(() => resolve({ decision: 'approve' }), 60_000)))
+      return run([main, middle, { ...review, workflowId: 'review' }], { answers: { a: after(600), b: after(rest) }, ask })
+    }
+
+    // Act
+    const [inTime, late] = [await begin(300), await begin(500)]
+
+    // Assert
+    expect(inTime.result.status).toBe('succeeded')
+    expect(late.result).toMatchObject({ status: 'failed', error: 'Step nested failed: No answer within 1 s' })
+  })
+
+  it('stops while a nested workflow asks, and leaves no time limit behind', async () => {
+    // Arrange
+    const main = workflow([{ stepId: 'nested', workflowId: 'review', timeout: 1000 }])
+    const { steps, controller, done } = start([main, { ...review, workflowId: 'review' }], { answers, ask: () => new Promise(() => undefined) })
+    await vi.advanceTimersByTimeAsync(600_000)
+
+    // Act
+    controller.abort(new Error('Stopped'))
+
+    // Assert
+    expect((await done).status).toBe('stopped')
+    expect(statuses(steps)).toEqual({ nested: 'failed', 'nested/details': 'failed', 'nested/approve': 'skipped', 'nested/reject': 'skipped' })
+  })
+
   it('does not ask for what the run was started with', async () => {
     // Arrange
     const ask = vi.fn(async () => ({}))
