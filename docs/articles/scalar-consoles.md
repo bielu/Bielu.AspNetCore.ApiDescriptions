@@ -19,8 +19,11 @@ app.MapScalarApiReference(options =>
 ```
 
 The consoles are shown at the end of an AsyncAPI document, with an entry in the sidebar, and only in a
-document that has something for them: a hub, a gRPC service or a broker channel. A console whose documents you name
-yourself, and that aren't on the page, is shown in every document.
+document that has something for them: a hub, a gRPC service or a broker channel. A document that fails to load shows
+them too, with what went wrong.
+
+Documents you name yourself for a console may be missing from the page. The console then offers them next to the
+document it is shown in, or, when none of its documents are on the page, in every document.
 
 ## SignalR Console
 

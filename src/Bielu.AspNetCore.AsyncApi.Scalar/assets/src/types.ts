@@ -6,7 +6,12 @@ export type DocumentRef = {
   url?: string
   /** An inline, already-parsed document object (from a Scalar source's `content`). */
   doc?: Record<string, any>
+  /** Found in Scalar's configuration rather than named for the console, so it may not be an AsyncAPI document at all. */
+  discovered?: boolean
 }
+
+/** A document that could not be loaded, so nobody knows whether it has something for the console. */
+export type FailedDocument = { name: string; reason: string }
 
 /** A minimal representation of an AsyncAPI security scheme, extracted at document-parse time. */
 export type SecuritySchemeModel = {

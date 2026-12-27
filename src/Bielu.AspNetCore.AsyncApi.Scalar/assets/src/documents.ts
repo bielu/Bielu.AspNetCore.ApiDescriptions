@@ -1,4 +1,4 @@
-import type { DocumentRef, SecuritySchemeModel } from './types'
+import type { DocumentRef, FailedDocument, SecuritySchemeModel } from './types'
 
 // Cap each AsyncAPI document fetch so a hung endpoint can't keep a console panel loading forever.
 const DOC_FETCH_TIMEOUT_MS = 10000
@@ -123,7 +123,7 @@ export function extractSecuritySchemes(doc: AnyRecord): Record<string, SecurityS
  * leading slash stripped (e.g. `asyncapi/signalr.json`), so they must resolve against the origin —
  * not the current page path (`/scalar/...`), which would 404.
  */
-function resolveDocUrl(url: string): string {
+export function resolveDocUrl(url: string): string {
   if (typeof window === 'undefined' || !window.location?.origin) {
     return url
   }
@@ -134,6 +134,10 @@ function resolveDocUrl(url: string): string {
   }
 }
 
+/** Whether a document is on another origin, where Scalar may get at it through its proxy when this page can't. */
+const isCrossOrigin = (url: string | undefined): boolean =>
+  !!url && typeof window !== 'undefined' && !resolveDocUrl(url).startsWith(`${window.location.origin}/`)
+
 /** A named, parsed AsyncAPI document. */
 export type LoadedDocument = { name: string; doc: AnyRecord }
 
@@ -141,24 +145,33 @@ export type LoadedDocument = { name: string; doc: AnyRecord }
  * Resolve the configured documents (inline object or URL) to parsed AsyncAPI documents. Only
  * documents that are actually AsyncAPI (have an `asyncapi` version field) are returned, so OpenAPI
  * sources in the same Scalar configuration are ignored. Individual document failures (including
- * fetch timeouts) are skipped so a console still renders the rest.
+ * fetch timeouts) are skipped so a console still renders the rest, and added to `failed`.
+ *
+ * What was answered but isn't JSON is no failure: it is a YAML document, which the consoles don't read.
  */
-export async function loadAsyncApiDocuments(documents: DocumentRef[]): Promise<LoadedDocument[]> {
+export async function loadAsyncApiDocuments(documents: DocumentRef[], failed: FailedDocument[] = []): Promise<LoadedDocument[]> {
   const all: LoadedDocument[] = []
   for (const ref of documents) {
+    let answered = false
+    let timedOut = false
     try {
       let doc = ref.doc
       if (!doc && ref.url) {
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), DOC_FETCH_TIMEOUT_MS)
+        const timer = setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, DOC_FETCH_TIMEOUT_MS)
         try {
           const response = await fetch(resolveDocUrl(ref.url), {
             headers: { accept: 'application/json' },
             signal: controller.signal,
           })
           if (!response.ok) {
+            failed.push({ name: ref.name, reason: `HTTP ${response.status}` })
             continue
           }
+          answered = true
           doc = await response.json()
         } finally {
           clearTimeout(timer)
@@ -169,7 +182,11 @@ export async function loadAsyncApiDocuments(documents: DocumentRef[]): Promise<L
       }
       all.push({ name: ref.name, doc })
     } catch {
-      // Ignore individual document failures so the console still renders the rest.
+      if (timedOut) {
+        failed.push({ name: ref.name, reason: 'no answer in time' })
+      } else if (!answered && !(ref.discovered && isCrossOrigin(ref.url))) {
+        failed.push({ name: ref.name, reason: 'not reachable from this page' })
+      }
     }
   }
   return all

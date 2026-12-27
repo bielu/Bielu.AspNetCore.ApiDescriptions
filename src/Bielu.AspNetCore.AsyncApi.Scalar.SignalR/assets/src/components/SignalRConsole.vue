@@ -7,7 +7,12 @@ import {
   HubConnectionState,
   LogLevel,
 } from '@microsoft/signalr'
-import { scopeConsole } from '@bielu/scalar-core'
+import {
+  authDocumentName,
+  documentSlugOf,
+  scopeConsole,
+  type FailedDocument,
+} from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
@@ -40,8 +45,9 @@ const loading = ref(true)
 const hubs = ref<SignalRHubModel[]>([])
 // The console's own root element, used to discover which Scalar document it is rendered under.
 const rootEl = ref<HTMLElement | null>(null)
-// Scalar's active document slug (null on stock Scalar / standalone use, where the picker is shown).
-const activeDocumentSlug = ref<string | null>(null)
+// The documents this console is about where it is, the one Scalar shows first; null for all of them.
+const scopedDocuments = ref<string[] | null>(null)
+const failures = ref<FailedDocument[]>([])
 const selectedDocumentName = ref<string | null>(null)
 const selectedKey = ref<string | null>(null)
 const baseUrlOverride = ref('')
@@ -75,24 +81,24 @@ const uniqueDocuments = computed(() => {
   }
   return docs
 })
+const documentNames = computed(
+  () =>
+    scopedDocuments.value?.filter((name) =>
+      uniqueDocuments.value.includes(name),
+    ) ?? uniqueDocuments.value,
+)
 
-// Scope the visible hubs to Scalar's active document when known (so the console reflects the
-// document the user is viewing), otherwise to the manually picked document. Falls back to all hubs
-// only when neither is set.
+// The hubs of the picked document, which to begin with is the one Scalar shows.
 const scopedDocumentName = computed(
-  () => activeDocumentSlug.value ?? selectedDocumentName.value,
+  () =>
+    documentNames.value.find((name) => name === selectedDocumentName.value) ??
+    documentNames.value[0],
 )
 const filteredHubs = computed(() =>
-  scopedDocumentName.value
-    ? hubs.value.filter((h) => h.documentName === scopedDocumentName.value)
-    : hubs.value,
+  hubs.value.filter((h) => h.documentName === scopedDocumentName.value),
 )
 
-// The document picker only makes sense when the console spans several documents itself. Once it is
-// scoped to Scalar's active document, the active document is authoritative, so the picker is hidden.
-const showDocumentPicker = computed(
-  () => !activeDocumentSlug.value && uniqueDocuments.value.length > 1,
-)
+const showDocumentPicker = computed(() => documentNames.value.length > 1)
 
 const selectedHub = computed(
   () =>
@@ -211,6 +217,16 @@ async function disconnect() {
   state.value = HubConnectionState.Disconnected
 }
 
+/** The name Scalar keeps the credentials for a document under, if they are for that document. */
+function authNameOf(documentName: string): string | undefined {
+  return authDocumentName(
+    documentName,
+    resolveDocuments(props.options, props.documents),
+    props.pageDocuments,
+    documentSlugOf(rootEl.value),
+  )
+}
+
 async function connect() {
   const hub = selectedHub.value
   if (!hub) {
@@ -220,9 +236,10 @@ async function connect() {
 
   // Resolve Scalar's current auth state → no-op on stock Scalar or when no scheme is selected.
   const authState = getAuthState()
+  const authName = authNameOf(hub.documentName)
   const authResult = resolveSignalRAuth(
-    hub.documentName,
-    hub.securitySchemes,
+    authName ?? '',
+    authName ? hub.securitySchemes : undefined,
     authState,
   )
   for (const warn of authResult.warnings) {
@@ -438,19 +455,16 @@ watch(selectedMethod, (op) => {
 async function init() {
   loading.value = true
   const documents = resolveDocuments(props.options, props.documents)
-  hubs.value = await loadSignalRHubs(documents)
-  activeDocumentSlug.value = scopeConsole(
-    SIGNALR_PLUGIN_NAME,
-    rootEl.value,
-    documents.length > 0
-      ? documents.filter(({ name }) => uniqueDocuments.value.includes(name))
-      : undefined,
-    props.pageDocuments,
-  ).documentName
-  // Seed a default document for the picker; the active-document scope (when detected) overrides it.
-  if (hubs.value.length > 0 && !selectedDocumentName.value) {
-    selectedDocumentName.value = hubs.value[0].documentName
-  }
+  const failed: FailedDocument[] = []
+  hubs.value = await loadSignalRHubs(documents, failed)
+  const scope = scopeConsole(SIGNALR_PLUGIN_NAME, rootEl.value, {
+    documents,
+    found: uniqueDocuments.value,
+    failed,
+    pageDocuments: props.pageDocuments,
+  })
+  scopedDocuments.value = scope.documentNames
+  failures.value = scope.failures
   loading.value = false
 }
 
@@ -476,13 +490,19 @@ onBeforeUnmount(() => void disconnect())
       Loading SignalR hubs…
     </p>
     <p
-      v-else-if="filteredHubs.length === 0"
+      v-for="failure in failures"
+      :key="failure.name"
+      class="mt-0 text-sm text-red">
+      Could not load {{ failure.name }}: {{ failure.reason }}.
+    </p>
+    <p
+      v-if="!loading && failures.length === 0 && filteredHubs.length === 0"
       class="text-c-3">
       No SignalR hubs found in
-      {{ activeDocumentSlug ? 'this document' : 'the AsyncAPI document(s)' }}.
+      {{ scopedDocuments ? 'this document' : 'the AsyncAPI document(s)' }}.
     </p>
 
-    <template v-else>
+    <template v-if="filteredHubs.length > 0">
       <!-- Connection bar -->
       <div class="mb-3.5 bielu-card">
         <div class="flex flex-wrap items-end gap-3">
@@ -492,9 +512,13 @@ onBeforeUnmount(() => void disconnect())
             <span class="bielu-caption">Document</span>
             <select
               class="bielu-select"
-              v-model="selectedDocumentName">
+              :value="scopedDocumentName"
+              @change="
+                selectedDocumentName = ($event.target as HTMLSelectElement)
+                  .value
+              ">
               <option
-                v-for="doc in uniqueDocuments"
+                v-for="doc in documentNames"
                 :key="doc"
                 :value="doc">
                 {{ doc }}
