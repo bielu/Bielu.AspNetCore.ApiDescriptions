@@ -460,6 +460,57 @@ describe('runWorkflow: what stops it before it starts', () => {
   })
 })
 
+describe('runWorkflow: channels with parameters in their address', () => {
+  const channel = { address: 'jobs.{id}', parameters: { id: { location: '$message.payload#/job/id' } }, bindings: { kafka: {} } }
+  const events = {
+    asyncapi: '3.0.0',
+    'x-scalar-original-source-url': 'https://docs.test/asyncapi.json',
+    channels: { jobs: channel },
+    operations: { onJob: { action: 'receive', channel: { $ref: '#/channels/jobs' } }, startJob: { action: 'send', channel: { $ref: '#/channels/jobs' } } },
+  }
+  const withJobs = { documents: { ...documents, events } }
+  const byAddress = () =>
+    channelsWith({
+      open: vi.fn(async (target) => void log.push(`open ${target.channel!.address}`)),
+      send: vi.fn(async (target) => void log.push(`send ${target.channel!.address}`)),
+      receive: vi.fn(async (target) => (log.push(`receive ${target.channel!.address}`), { header: {}, payload: {} })),
+    }).channels
+  const receive = (value: string): ArazzoStep => ({ stepId: 'wait', operationId: 'onJob', parameters: [{ name: 'id', in: 'path', value }] })
+
+  it('open as soon as the address is known, before the step that may have the message sent', async () => {
+    // Arrange
+    const create = { stepId: 'create', operationId: 'a', outputs: { id: '$response.body#/id' } }
+
+    // Act
+    const { result } = await run([workflow([create, { stepId: 'begin', operationId: 'b' }, receive('$steps.create.outputs.id')])], { ...withJobs, channels: byAddress(), answers: { a: answer(200, { id: 7 }) } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['a', 'open jobs.7', 'b', 'receive jobs.7'])
+  })
+
+  it('open before the first step when the inputs say it, and again for another address', async () => {
+    // Arrange: goes around twice, with the id the call returns each time.
+    const again = { name: 'again', type: 'goto', stepId: 'next', criteria: [{ condition: '$steps.next.outputs.id == 1' }] }
+    const loop = workflow([{ ...receive('$inputs.id'), stepId: 'first' }, { stepId: 'next', operationId: 'a', outputs: { id: '$response.body#/id' } }, { ...receive('$steps.next.outputs.id'), onSuccess: [again] as ArazzoStep['onSuccess'] }])
+
+    // Act
+    const { result } = await run([loop], { ...withJobs, inputs: { id: 0 }, channels: byAddress(), answers: { a: [answer(200, { id: 1 }), answer(200, { id: 2 })] } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['open jobs.0', 'receive jobs.0', 'a', 'open jobs.1', 'receive jobs.1', 'a', 'open jobs.2', 'receive jobs.2'])
+  })
+
+  it('are sent to where the message itself says', async () => {
+    // Act
+    await run([workflow([{ stepId: 'begin', operationId: 'startJob', requestBody: { payload: { job: { id: 'x' } } } }])], { ...withJobs, channels: byAddress() })
+
+    // Assert
+    expect(log).toEqual(['send jobs.x'])
+  })
+})
+
 describe('runWorkflow: failure', () => {
   const three = (second: Partial<ArazzoStep>, details: Partial<ArazzoWorkflow> = {}) =>
     workflow([{ stepId: 'first', operationId: 'a' }, { stepId: 'second', operationId: 'b', ...second }, { stepId: 'third', operationId: 'c' }], details)

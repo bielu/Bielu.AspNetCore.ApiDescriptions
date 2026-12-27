@@ -55,6 +55,11 @@ the steps, and the workflow overview colors them.
 - **Receiving:** the bridge must read from the start of a topic, or a step can miss a message published just before it:
   set `AutoOffsetReset.Earliest` in `ConfigureConsumer`. A run waits up to 5 seconds for the bridge before its first step.
   After that, a channel that isn't open yet only holds up the step that receives from it.
+- **Channel addresses with parameters** (`orders.{orderId}`) are filled in from the step's parameters of the same names, with
+  `in: path` or no `in`. One the step doesn't give is taken from where its `location` points in the message a step sends, or
+  is its `default`; a step whose address still lacks one fails. A channel is listened to as soon as its address is known, so
+  one that takes the output of an earlier step only gets the messages before that with `AutoOffsetReset.Earliest`.
+  `AllowChannels` takes whole names, so list every address or leave it out.
 
 ## Signing in
 
@@ -86,8 +91,7 @@ A workflow can stop after a step and ask for a decision, such as approving a cas
 
 ## Limits
 
-Not supported yet: XPath conditions and channel address parameters. There is
-no `.Aspire` package for the runner.
+Not supported yet: XPath conditions. There is no `.Aspire` package for the runner.
 
 When a `retry` action names a step or workflow to run first and that fails or isn't found, the run fails without trying the
 step again. It doesn't try again either when the named step now chooses another action than before: the run follows that one.
