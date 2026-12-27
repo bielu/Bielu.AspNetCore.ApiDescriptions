@@ -506,6 +506,37 @@ describe('the runner plugin', () => {
       expect(document.body.textContent).not.toContain('4711')
     })
 
+    it('for the inputs of a workflow that runs first, filled in as far as they are known', async () => {
+      // Arrange: its document says what the inputs are somewhere else.
+      const first = {
+        workflowId: 'first',
+        inputs: { $ref: '#/components/inputs/first' },
+        steps: [{ stepId: 'login', operationId: 'signIn', requestBody: { payload: { user: '$inputs.user', pin: '$inputs.pin' } } }],
+      }
+      const inputs = { first: { type: 'object', properties: { user: { type: 'string', default: 'Ada' }, pin: { type: 'string', format: 'password' } }, required: ['user', 'pin'] } }
+      const main = { ...workflow, dependsOn: ['first'] }
+      document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { document: { ...arazzo, workflows: [main, first], components: { inputs } }, workflow: main }))
+      await flushPromises()
+
+      // Act
+      document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-run')!.click()
+      await vi.waitFor(() => expect(document.querySelector('.bar-question')).not.toBeNull())
+      const asked = { message: document.querySelector('.bar-question-message')!.textContent!.trim(), calls: fetchMock.mock.calls.length }
+      await type('pin', '4711')
+      document.querySelector<HTMLButtonElement>('.bar-answer')!.click()
+      await ended()
+      document.querySelectorAll<HTMLButtonElement>('.bar-step-toggle').forEach((toggle) => toggle.click())
+      await flushPromises()
+
+      // Assert
+      expect(asked).toEqual({ message: 'viewReport depends on first, which runs first with these inputs.', calls: 0 })
+      expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ user: 'Ada', pin: '4711' })
+      expect(statuses()).toEqual(['←first/login succeeded', 'signIn succeeded', 'open succeeded'])
+      expect(document.body.textContent).not.toContain('4711')
+    })
+
     it('until the run is stopped', async () => {
       // Act
       await begin(review({ priority: { type: 'string', enum: ['low', 'urgent'] } }, ['priority']))
