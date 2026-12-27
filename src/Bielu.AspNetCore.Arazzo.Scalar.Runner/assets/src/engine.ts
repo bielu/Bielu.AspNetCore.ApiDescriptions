@@ -54,6 +54,9 @@ export type RunOptions = {
   signal: AbortSignal
 }
 
+/** How long the first step waits for the channels to open. One that takes longer only holds up the step receiving from it. */
+export const OPENING_LIMIT = 5000
+
 /** A loop of `goto`s ends here rather than calling the API forever. */
 const MAX_STEPS = 200
 /** How long a `receive` step without a `timeout` waits. */
@@ -81,6 +84,17 @@ const sleep = (milliseconds: number, signal: AbortSignal): Promise<void> =>
       resolve()
     }, Math.min(milliseconds, MAX_DELAY))
     signal.addEventListener('abort', stop, { once: true })
+  })
+
+/** What a promise comes to, unless the run is stopped first. */
+const untilStopped = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+    if (signal.aborted) {
+      stop()
+    }
   })
 
 /** The seconds a `Retry-After` header asks to wait (RFC 9110: a number of them, or a date), if it says so. */
@@ -214,8 +228,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     })
   }
 
-  /** Why a channel cannot be received from. Only a step that gets there fails with it: the run may never do. */
-  const unavailable = new Map<string, unknown>()
+  /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
+  const opening = new Map<string, Promise<void>>()
   const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
 
   /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
@@ -353,7 +367,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     const controller = new AbortController()
     const stop = () => controller.abort(until.reason)
     until.addEventListener('abort', stop)
-    const timer = limit === undefined ? undefined : setTimeout(() => controller.abort(new Error(`${receiving ? 'No matching message' : 'No answer'} within ${limit / 1000} s`)), Math.min(limit, MAX_DELAY))
+    let awaited = receiving ? 'No matching message' : 'No answer'
+    const timer = limit === undefined ? undefined : setTimeout(() => controller.abort(new Error(`${awaited} within ${limit / 1000} s`)), Math.min(limit, MAX_DELAY))
     try {
       const parameters: ParameterValue[] = parametersOf(document, workflow, step).map((parameter) => ({
         name: parameter.name,
@@ -386,9 +401,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           if (step.correlationId !== undefined && (correlation === undefined || correlation === null || correlation === '')) {
             throw new Error(`The correlation id ${step.correlationId} has no value, so no message can be matched`)
           }
-          if (unavailable.has(channelKey(target))) {
-            throw unavailable.get(channelKey(target))
-          }
+          awaited = 'The broker bridge did not answer'
+          record.activity = 'Waiting for the broker bridge'
+          await untilStopped(opening.get(channelKey(target)) ?? Promise.resolve(), controller.signal)
+          awaited = 'No matching message'
           record.status = 'waiting'
           record.activity = `Waiting for a message${correlation === undefined ? '' : ` about ${correlation}`}, up to ${limit! / 1000} s`
           const message = await channels.receive(target, root, correlation, controller.signal)
@@ -455,20 +471,20 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     list(start.document, start.workflow, '', 0)
     signal.throwIfAborted()
     // Listen first: a message may be sent as soon as the first step's call is made.
-    await Promise.all(
-      receives(start.document, start.workflow).map(async (target) => {
-        const root = target.documentName ? (documents[target.documentName] as AnyRecord) : undefined
-        try {
-          // Without its document, the step says so itself.
-          if (root) {
-            await channels.open(target, root, listening.signal)
-          }
-        } catch (error) {
-          unavailable.set(channelKey(target), error)
-        }
-      }),
-    )
-    signal.throwIfAborted()
+    for (const target of receives(start.document, start.workflow)) {
+      const root = target.documentName ? (documents[target.documentName] as AnyRecord) : undefined
+      // Without its document, the step says so itself.
+      if (root && !opening.has(channelKey(target))) {
+        opening.set(channelKey(target), channels.open(target, root, listening.signal))
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, OPENING_LIMIT)))
+    try {
+      await untilStopped(Promise.race([Promise.allSettled(opening.values()), enough]), signal)
+    } finally {
+      clearTimeout(timer)
+    }
     return await invokeRoot()
   } catch (error) {
     return signal.aborted ? { status: 'stopped', outputs: {}, error: 'Stopped' } : { status: 'failed', outputs: {}, error: messageOf(error) }

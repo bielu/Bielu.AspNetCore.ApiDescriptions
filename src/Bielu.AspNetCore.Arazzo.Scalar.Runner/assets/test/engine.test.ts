@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, readonly, watch } from 'vue'
-import { DEFAULT_RECEIVE_TIMEOUT, type RunOptions, type RunResult, runWorkflow, type StepRun } from '../src/engine'
+import { DEFAULT_RECEIVE_TIMEOUT, OPENING_LIMIT, type RunOptions, type RunResult, runWorkflow, type StepRun } from '../src/engine'
 import type { Exchange } from '../src/evaluate'
 import type { ChannelMessage, ChannelTransport, HttpCall, HttpTransport } from '../src/transports'
 import type { ArazzoDocument, ArazzoStep, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
@@ -341,6 +341,37 @@ describe('runWorkflow: what stops it before it starts', () => {
     // Assert
     expect(result.status).toBe('succeeded')
     expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'skipped' })
+  })
+
+  it('starts without a channel that takes too long to open, and finishes when no step receives from it', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: (_target, _root, signal) => aborted(signal) })
+    const early = workflow([{ stepId: 'call', operationId: 'a', onSuccess: [{ name: 'done', type: 'end' }] }, { stepId: 'wait', operationId: 'onOrderPlaced' }])
+    const { done } = start([early], { channels })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(OPENING_LIMIT - 1)
+    const before = [...log]
+    await vi.advanceTimersByTimeAsync(1)
+
+    // Assert
+    expect(before).toEqual([])
+    expect(log).toEqual(['a'])
+    expect((await done).status).toBe('succeeded')
+  })
+
+  it('receives from a channel that opened late, and says when one never does', async () => {
+    // Arrange
+    const late = channelsWith({ open: () => new Promise((resolve) => setTimeout(resolve, OPENING_LIMIT + 2000)), receive: async () => ({ payload: {} }) })
+    const never = channelsWith({ open: (_target, _root, signal) => aborted(signal) })
+    const receive = workflow([{ stepId: 'wait', operationId: 'onOrderPlaced', timeout: 3000 }])
+
+    // Act
+    const [first, second] = [await run([receive], { channels: late.channels }), await run([receive], { channels: never.channels })]
+
+    // Assert
+    expect(first.result.status).toBe('succeeded')
+    expect(second.steps[0]!.error).toBe('The broker bridge did not answer within 3 s')
   })
 
   it('lets the failure action of the step deal with a channel it cannot listen to', async () => {

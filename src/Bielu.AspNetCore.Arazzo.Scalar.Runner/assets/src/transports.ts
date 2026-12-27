@@ -204,12 +204,13 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   return { protocol, address: named || target.channel?.address || target.channelName! }
 }
 
-/** The names of the document's servers a channel is on, and whether it names them itself: one that doesn't is on all of them. */
-const channelServers = (target: ChannelTarget, root: AnyRecord): { explicit: boolean; names: string[] } => {
+/** The names of the document's servers a channel is on: all of them when it names none. `undefined` when there are none to be on. */
+const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | undefined => {
   const servers = (root.servers ?? {}) as Record<string, unknown>
   const own = target.channel?.servers as unknown[] | undefined
   if (!own?.length) {
-    return { explicit: false, names: Object.keys(servers) }
+    const all = Object.keys(servers)
+    return all.length ? all : undefined
   }
   const names = own.map((server) => {
     const ref = (server as { $ref?: unknown } | null)?.$ref
@@ -218,14 +219,17 @@ const channelServers = (target: ChannelTarget, root: AnyRecord): { explicit: boo
       : // Resolved already: the server it is a copy of.
         Object.keys(servers).find((name) => JSON.stringify(deref(root, servers[name])) === JSON.stringify(deref(root, server)))
   })
-  return { explicit: true, names: names.filter((name) => name !== undefined).map(String) }
+  return names.filter((name) => name !== undefined).map(String)
 }
 
-/** The bridge's connection to a broker the channel is on: the one named like its server. Rather none than another broker's. */
+/**
+ * The bridge's connection to a broker the channel is on: the one named like its server. Rather none than another
+ * broker's; only a document without servers leaves nothing to compare, and gets the one connection there is.
+ */
 const connectionFor = (target: ChannelTarget, root: AnyRecord, protocol: string, connections: { name: string; protocol: string }[]) => {
-  const { explicit, names } = channelServers(target, root)
+  const names = channelServers(target, root)
   const candidates = connections.filter((connection) => connection.protocol === protocol)
-  const matching = candidates.filter((connection) => names.includes(connection.name))
+  const matching = candidates.filter((connection) => names?.includes(connection.name))
   if (matching.length === 1) {
     return matching[0]!
   }
@@ -236,11 +240,11 @@ const connectionFor = (target: ChannelTarget, root: AnyRecord, protocol: string,
   if (matching.length) {
     throw new Error(`The broker bridge has several connections ${channel} may mean (${matching.map(({ name }) => name).join(', ')}): the channel has to name one server`)
   }
-  if (explicit) {
+  if (names) {
     throw new Error(`The broker bridge has no ${protocol} connection named like a server of ${channel} (${names.join(', ') || 'none found in the document'}), only ${candidates.map(({ name }) => name).join(', ')}`)
   }
   if (candidates.length > 1) {
-    throw new Error(`The broker bridge has several connections for ${protocol}, and none named like a server of the document`)
+    throw new Error(`The broker bridge has several connections for ${protocol}, and the document has no servers to tell which`)
   }
   return candidates[0]!
 }
@@ -309,19 +313,23 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     return send(url.href, Object.keys(header).length ? { ...init, headers: { ...header, ...init.headers } } : init)
   }
 
-  const connect = (root: AnyRecord, signal: AbortSignal) =>
-    (connections ??= call('connections', root, { signal }).then(async (response) => {
+  const connect = (root: AnyRecord, signal: AbortSignal) => {
+    const asked = Date.now()
+    return (connections ??= call('connections', root, { signal }).then(async (response) => {
       if (!response.ok) {
         throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
       }
+      const answered = Date.now()
       // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
       const date = Date.parse(response.headers.get('date') ?? '')
-      return { list: (await response.json()) as { name: string; protocol: string }[], since: Number.isNaN(date) ? Date.now() - 1000 : date }
+      // What was sent while the bridge took its time belongs to the run as well.
+      return { list: (await response.json()) as { name: string; protocol: string }[], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
     }).catch((error: unknown) => {
       // Asked again the next time, rather than failing for good.
       connections = undefined
       throw error
     }))
+  }
 
   const locate = async (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => {
     const channel = brokerChannel(target, root)

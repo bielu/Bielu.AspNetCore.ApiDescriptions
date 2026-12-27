@@ -396,7 +396,7 @@ describe('brokerTransport', () => {
   }
 
   /** The bridge of ScalarBrokerEndpointRouteBuilderExtensions: its connections, a stream per tail, and what is published. */
-  const bridge = ({ connections = [{ name: 'local', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined } = {}) => {
+  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined } = {}) => {
     const encoder = new TextEncoder()
     const streams: ReadableStreamDefaultController<Uint8Array>[] = []
     const published: AnyRecord[] = []
@@ -436,7 +436,7 @@ describe('brokerTransport', () => {
     await Promise.all([transport.open(target, root, signal()), transport.open(target, root, signal())])
 
     // Assert
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${base}/connections`, `${base}/tail?connection=local&channel=orders`])
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${base}/connections`, `${base}/tail?connection=main&channel=orders`])
   })
 
   it('does not report a channel as open before it is, to a second step on it either', async () => {
@@ -626,7 +626,7 @@ describe('brokerTransport', () => {
 
   it.each([
     ['no connection for its protocol', [{ name: 'm', protocol: 'mqtt' }], 'no connection for kafka'],
-    ['several, none named like a server', [{ name: 'a', protocol: 'kafka' }, { name: 'b', protocol: 'kafka' }], 'several connections for kafka'],
+    ['none named like the only server, though there is just one', [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced” (main), only west'],
   ])('says when the bridge has %s', async (_, connections, message) => {
     // Arrange
     bridge({ connections })
@@ -636,6 +636,21 @@ describe('brokerTransport', () => {
 
     // Assert
     await expect(act).rejects.toThrow(message)
+  })
+
+  it('uses the one connection there is for a document without servers, and refuses to pick from several', async () => {
+    // Arrange
+    const serverless = { asyncapi: '3.0.0' }
+    const { published } = bridge({ connections: [{ name: 'any', protocol: 'kafka' }] })
+    await brokerTransport().send(target, serverless, { header: {}, payload: {} }, signal())
+    bridge({ connections: [{ name: 'a', protocol: 'kafka' }, { name: 'b', protocol: 'kafka' }] })
+
+    // Act
+    const act = brokerTransport().send(target, serverless, { header: {}, payload: {} }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('several connections for kafka')
+    expect(published).toMatchObject([{ connection: 'any' }])
   })
 
   it('picks the connection named like a server of the document', async () => {
@@ -670,6 +685,7 @@ describe('brokerTransport', () => {
   it.each([
     ['its server has no connection, though there is just one', onServers(east), [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced” (east), only west'],
     ['it is on two servers with a connection', onServers(east, { $ref: '#/servers/west' }), [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }], 'several connections channel “orderPlaced” may mean (west, east)'],
+    ['it names no server and none of the document’s has a connection', target, [{ name: 'other', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced”'],
     ['it names no server and the document has two', target, [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }], 'the channel has to name one server'],
     ['its server is not in the document', onServers({ $ref: '#/servers/north' }), [{ name: 'west', protocol: 'kafka' }], '(north), only west'],
   ])('publishes nothing when %s', async (_, channel, connections, message) => {
@@ -730,13 +746,13 @@ describe('brokerTransport', () => {
 
     // Assert
     expect(fetchMock.mock.calls.at(-1)![0]).toBe(`${base}/publish`)
-    expect(published).toEqual([{ connection: 'local', channel: 'orders', payload: '{"id":1}', key: 'k', headers: { a: 'b' } }])
+    expect(published).toEqual([{ connection: 'main', channel: 'orders', payload: '{"id":1}', key: 'k', headers: { a: 'b' } }])
   })
 
   it('says why the bridge refuses a message', async () => {
     // Arrange
     fetchMock.mockImplementation(async (url) =>
-      url.endsWith('/connections') ? reply('[{"name":"local","protocol":"kafka"}]') : reply('{"title":"Bad Gateway","detail":"The broker rejected the publish: down"}', { status: 502 }),
+      url.endsWith('/connections') ? reply('[{"name":"main","protocol":"kafka"}]') : reply('{"title":"Bad Gateway","detail":"The broker rejected the publish: down"}', { status: 502 }),
     )
 
     // Act
