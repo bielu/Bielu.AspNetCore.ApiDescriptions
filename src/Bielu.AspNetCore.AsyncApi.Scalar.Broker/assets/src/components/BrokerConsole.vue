@@ -46,10 +46,11 @@ type LogEntry = {
   headers: [string, string][]
 }
 
-/** What the console keeps per channel, so looking at another one and back loses nothing. */
-type ChannelState = {
-  payload: string
-  key: string
+/** What was typed for a channel, kept so looking at another one and back loses nothing. */
+type Draft = { payload: string; key: string }
+
+/** What happened on a channel over one connection: another connection is another broker, with its own messages. */
+type Activity = {
   log: LogEntry[]
   error?: string
   published?: string
@@ -65,9 +66,10 @@ const connections = ref<BrokerConnection[]>([])
 const selectedChannelKey = ref<string | null>(null)
 const selectedConnection = ref<string | null>(null)
 const publishing = ref(false)
-/** The channel being listened to. */
+/** The channel and connection being listened to, as an {@link activityKey}. */
 const listeningTo = ref<string | null>(null)
-const states = reactive<Record<string, ChannelState>>({})
+const drafts = reactive<Record<string, Draft>>({})
+const activities = reactive<Record<string, Activity>>({})
 
 let controller: AbortController | null = null
 let nextId = 0
@@ -84,11 +86,8 @@ const channel = computed<BrokerChannelModel | null>(
     channels.value[0] ??
     null,
 )
-const state = computed(() =>
-  channel.value ? states[channelKey(channel.value)] : undefined,
-)
-const listening = computed(
-  () => !!channel.value && listeningTo.value === channelKey(channel.value),
+const draft = computed(() =>
+  channel.value ? drafts[channelKey(channel.value)] : undefined,
 )
 
 /**
@@ -108,6 +107,15 @@ const connection = computed(
     ) ??
     usableConnections.value[0] ??
     null,
+)
+
+const activityKey = (target: BrokerChannelModel) =>
+  `${channelKey(target)}\n${connection.value?.name ?? ''}`
+const activity = computed(() =>
+  channel.value ? activities[activityKey(channel.value)] : undefined,
+)
+const listening = computed(
+  () => !!channel.value && listeningTo.value === activityKey(channel.value),
 )
 
 // cva recipes, like Scalar's components. Class names are written out in full, so Tailwind finds them
@@ -167,7 +175,7 @@ const positionOf = (message: {
     : ''
 
 function addToLog(
-  target: ChannelState,
+  target: Activity,
   dir: LogEntry['dir'],
   message: {
     payload: string
@@ -207,15 +215,22 @@ function addToLog(
 
 async function onPublish(): Promise<void> {
   const target = channel.value
-  const current = state.value
+  const current = activity.value
   // ScalarButton's `disabled` only sets aria-disabled, so a click still lands here.
-  if (!target || !current || !connection.value || publishing.value) {
+  if (
+    !target ||
+    !current ||
+    !draft.value ||
+    !connection.value ||
+    publishing.value
+  ) {
     return
   }
   publishing.value = true
   current.error = undefined
   current.published = undefined
-  const { payload, key } = current
+  const { payload, key } = draft.value
+  const where = activityKey(target)
   try {
     const receipt = await publish(
       '',
@@ -229,7 +244,7 @@ async function onPublish(): Promise<void> {
       .filter(Boolean)
       .join(' · ')
     // While listening, the message comes back from the broker by itself.
-    if (listeningTo.value !== channelKey(target)) {
+    if (listeningTo.value !== where) {
       addToLog(current, 'out', { ...receipt, payload, key })
     }
   } catch (cause) {
@@ -247,14 +262,14 @@ function stopListening(): void {
 
 async function listen(): Promise<void> {
   const target = channel.value
-  const current = state.value
+  const current = activity.value
   if (!target || !current || !connection.value) {
     return
   }
   stopListening()
   const own = new AbortController()
   controller = own
-  listeningTo.value = channelKey(target)
+  listeningTo.value = activityKey(target)
   current.error = undefined
   try {
     for await (const message of tail(
@@ -278,8 +293,8 @@ async function listen(): Promise<void> {
 }
 
 function resetPayload(): void {
-  if (channel.value && state.value) {
-    state.value.payload = channel.value.example ?? ''
+  if (channel.value && draft.value) {
+    draft.value.payload = channel.value.example ?? ''
   }
 }
 
@@ -302,11 +317,7 @@ async function load(): Promise<void> {
         loaded.filter((model) => model.name === name),
       ) ?? loaded
     for (const item of models.value.flatMap((model) => model.channels)) {
-      states[channelKey(item)] ??= {
-        payload: item.example ?? '',
-        key: '',
-        log: [],
-      }
+      drafts[channelKey(item)] ??= { payload: item.example ?? '', key: '' }
     }
     // Hidden, there is nobody to list the connections for.
     if (scope.visible) {
@@ -322,8 +333,13 @@ async function load(): Promise<void> {
 
 // Listening is to one channel on one connection: showing another one ends it.
 watch(
-  () => [channel.value && channelKey(channel.value), connection.value?.name],
-  () => stopListening(),
+  () => channel.value && activityKey(channel.value),
+  (key) => {
+    stopListening()
+    if (key) {
+      activities[key] ??= { log: [] }
+    }
+  },
 )
 
 onMounted(() => void load())
@@ -405,14 +421,14 @@ onBeforeUnmount(stopListening)
       >
     </div>
     <p
-      v-else-if="(!channel || !state) && failures.length === 0"
+      v-else-if="!channel && failures.length === 0"
       class="text-c-3">
       No channels with <code>kafka</code>, <code>mqtt</code> or
       <code>amqp</code> bindings were found in the AsyncAPI document(s).
     </p>
 
     <div
-      v-else-if="channel && state"
+      v-else-if="channel && draft && activity"
       class="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-b-1 min-[60rem]:grid-cols-[14rem_1fr]">
       <nav
         aria-label="Channels"
@@ -428,7 +444,7 @@ onBeforeUnmount(stopListening)
             item.address
           }}</span>
           <span
-            v-if="listeningTo === channelKey(item)"
+            v-if="listeningTo === activityKey(item)"
             aria-label="Listening"
             class="h-1.5 w-1.5 shrink-0 rounded-full bg-green"
             role="img" />
@@ -466,7 +482,7 @@ onBeforeUnmount(stopListening)
             <div class="flex h-7 items-center justify-between">
               <h3 class="m-0 text-sm font-medium">Publish a message</h3>
               <button
-                v-if="channel.example && state.payload !== channel.example"
+                v-if="channel.example && draft.payload !== channel.example"
                 class="cursor-pointer border-0 bg-transparent p-0 text-xs text-c-3 hover:text-c-1"
                 type="button"
                 @click="resetPayload">
@@ -476,14 +492,14 @@ onBeforeUnmount(stopListening)
             <label class="flex flex-col gap-1">
               <span class="bielu-caption">Key</span>
               <ScalarTextInput
-                v-model="state.key"
+                v-model="draft.key"
                 class="px-2 py-1.5 font-code text-xs"
                 placeholder="Optional" />
             </label>
             <label class="flex flex-col gap-1">
               <span class="bielu-caption">Payload</span>
               <ScalarTextArea
-                v-model="state.payload"
+                v-model="draft.payload"
                 class="p-2.5 font-code text-xs"
                 rows="12"
                 spellcheck="false" />
@@ -496,10 +512,10 @@ onBeforeUnmount(stopListening)
                 {{ publishing ? 'Publishing…' : 'Publish' }}
               </ScalarButton>
               <span
-                v-if="state.published"
+                v-if="activity.published"
                 class="text-xs text-green"
                 role="status"
-                >{{ state.published }}</span
+                >{{ activity.published }}</span
               >
             </div>
           </form>
@@ -510,16 +526,16 @@ onBeforeUnmount(stopListening)
               <h3 class="m-0 flex-1 text-sm font-medium">
                 Messages
                 <span
-                  v-if="state.log.length"
+                  v-if="activity.log.length"
                   class="font-normal text-c-3"
-                  >{{ state.log.length }}</span
+                  >{{ activity.log.length }}</span
                 >
               </h3>
               <button
-                v-if="state.log.length"
+                v-if="activity.log.length"
                 class="cursor-pointer border-0 bg-transparent p-0 text-xs text-c-3 hover:text-c-1"
                 type="button"
-                @click="state.log = []">
+                @click="activity.log = []">
                 Clear
               </button>
               <ScalarButton
@@ -535,13 +551,13 @@ onBeforeUnmount(stopListening)
               </ScalarButton>
             </div>
             <p
-              v-if="state.error"
+              v-if="activity.error"
               class="m-0 text-sm wrap-anywhere text-red"
               role="alert">
-              {{ state.error }}
+              {{ activity.error }}
             </p>
             <p
-              v-if="!state.log.length"
+              v-if="!activity.log.length"
               class="m-0 flex flex-1 items-center justify-center rounded border border-dashed border-border px-4 py-12 text-center text-sm text-c-3">
               {{
                 listening
@@ -553,7 +569,7 @@ onBeforeUnmount(stopListening)
               v-else
               class="m-0 max-h-[26rem] list-none overflow-y-auto rounded border border-border p-0">
               <li
-                v-for="entry in state.log"
+                v-for="entry in activity.log"
                 :key="entry.id"
                 class="border-b border-b-border last:border-b-0">
                 <details>
