@@ -326,6 +326,50 @@ describe('fetchTransport', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('https://ada:pw@api.test/v1/reset/s%26cret')
   })
 
+  describe('with a proxy', () => {
+    const through = (proxyUrl: string, url = 'https://api.test/v1', parameters: HttpCall['parameters'] = []) =>
+      httpTransport(undefined, proxyUrl)({ target: operation('/orders'), root: { servers: [{ url }] }, parameters, signal: new AbortController().signal })
+
+    it.each([
+      ['another origin', 'https://proxy.example.com', 'https://api.shop.com/v1', 'https://proxy.example.com/?scalar_url=https%3A%2F%2Fapi.shop.com%2Fv1%2Forders'],
+      ['any server when the proxy is on this page', '/proxy', 'http://localhost:5000', '/proxy?scalar_url=http%3A%2F%2Flocalhost%3A5000%2Forders'],
+      ['not a local server, which a remote proxy cannot reach', 'https://proxy.example.com', 'http://localhost:5000', 'http://localhost:5000/orders'],
+      ['not a server on the proxy’s own origin', 'https://api.shop.com/proxy', 'https://api.shop.com', 'https://api.shop.com/orders'],
+      ['nothing when it is empty', '', 'https://api.shop.com', 'https://api.shop.com/orders'],
+    ])('calls %s through it, and shows the URL of the API', async (_, proxyUrl, url, expected) => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      const exchange = await through(proxyUrl, url)
+
+      // Assert
+      expect(sent().url).toBe(expected)
+      expect(exchange.url).toBe(`${url}/orders`)
+    })
+
+    it('hands it the headers a page cannot set, and shows those the API sent', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}', { headers: { 'x-scalar-modified-headers': 'content-security-policy', 'content-security-policy': 'sandbox', 'x-scalar-original-content-security-policy': "default-src 'self'" } }))
+
+      // Act
+      const exchange = await through('/proxy', undefined, [{ name: 'User-Agent', in: 'header', value: 'runner' }, { name: 'X-Trace', in: 'header', value: '1' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-user-agent': 'runner', 'X-Trace': '1' })
+      expect(exchange.request!.header).toEqual({ 'User-Agent': 'runner', 'X-Trace': '1' })
+      expect(exchange.response!.header).toEqual({ 'content-type': 'application/json', 'content-security-policy': "default-src 'self'" })
+    })
+
+    it('says that it is the proxy that did not answer', async () => {
+      // Arrange
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      // Act + Assert
+      await expect(through('/proxy')).rejects.toThrow("No response for https://api.test/v1/orders from Scalar's proxy: it is not reachable, or does not allow calls from this page (CORS)")
+    })
+  })
+
   it('passes on why it was stopped', async () => {
     // Arrange
     const controller = new AbortController()

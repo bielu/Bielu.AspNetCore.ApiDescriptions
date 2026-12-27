@@ -658,6 +658,19 @@ describe('the runner plugin', () => {
     await vi.waitFor(() => expect(document.querySelector('.bielu-arazzo-runner-modal #bielu-arazzo-runner-popups')?.textContent).toContain('login'))
   })
 
+  it('calls through the proxy of the Scalar configuration', async () => {
+    // Arrange
+    fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('sign-in') ? json({ accessToken: 't0k3n' }) : json({ ok: true })))
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { options: { proxyUrl: '/proxy' } }))
+    await flushPromises()
+
+    // Act
+    await run(document.body)
+
+    // Assert
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/^\/proxy\?scalar_url=http.*sign-in$/), expect.stringMatching(/^\/proxy\?scalar_url=http.*page$/)])
+  })
+
   it('offers nothing where the page hides Test Request', async () => {
     // Act
     document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { options: { hideTestRequestButton: true } }))
