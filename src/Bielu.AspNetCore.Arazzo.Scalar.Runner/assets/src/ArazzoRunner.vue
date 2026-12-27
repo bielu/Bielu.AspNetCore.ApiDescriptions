@@ -31,7 +31,7 @@ import InputTable from './InputTable.vue'
 import { runProgressEvent } from '@bielu/scalar-arazzo/helpers/run-progress'
 import RunQuestion from './RunQuestion.vue'
 import RunStep from './RunStep.vue'
-import { HIDDEN, maskUrl, passwordsIn, type Secret } from './secrets'
+import { maskUrl, maskValue, passwordsIn } from './secrets'
 import { brokerTransport, httpTransport } from './transports'
 import { workflowAuth } from './workflow-auth'
 
@@ -145,10 +145,10 @@ const question = shallowRef<
   Question & { answer: (inputs: Record<string, unknown>) => void }
 >()
 /**
- * The passwords this run was given, before it or when it asked, not to be shown: input name and value. Not read from
- * the form, which may have been edited since while the run is still shown.
+ * The passwords this run was given, before it or when it asked, not to be shown. Not read from the form, which
+ * may have been edited since while the run is still shown.
  */
-let secrets: Secret[] = []
+let secrets: string[] = []
 
 const ask = (asked: Question) =>
   new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -313,34 +313,7 @@ const stop = () => abort?.abort(new Error('Stopped'))
 onBeforeUnmount(stop)
 
 /** The run's passwords and the Authorization header, wherever they turn up in what is shown. */
-const mask = (value: unknown): unknown => {
-  const visit = (item: unknown, key?: string): unknown => {
-    if (typeof item === 'string') {
-      if (key?.toLowerCase() === 'authorization') {
-        return item.replace(/^(\S+\s+)?.+$/s, `$1${HIDDEN}`)
-      }
-      // By name as well: a password may be the same text as a user name.
-      return secrets.some(
-        ([name, value]) =>
-          value === item && (key === name || /pass|secret/i.test(key ?? '')),
-      )
-        ? HIDDEN
-        : item
-    }
-    if (Array.isArray(item)) {
-      return item.map((entry) => visit(entry, key))
-    }
-    return item && typeof item === 'object'
-      ? Object.fromEntries(
-          Object.entries(item).map(([name, entry]) => [
-            name,
-            visit(entry, name),
-          ]),
-        )
-      : item
-  }
-  return visit(value)
-}
+const mask = (value: unknown) => maskValue(value, secrets)
 
 /** The same for the URL of a request, where `names` are the parameters that hold credentials. */
 const maskSentUrl = (url: string, names: string[]) =>
@@ -537,7 +510,7 @@ const available = computed(
               <p
                 v-if="result?.error"
                 class="bar-result m-0 px-3 py-2 text-sm text-red">
-                {{ result.error }}
+                {{ mask(result.error) }}
               </p>
               <CollapsibleSection
                 v-if="result && Object.keys(outputs).length"
