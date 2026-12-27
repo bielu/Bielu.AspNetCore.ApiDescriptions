@@ -1,0 +1,76 @@
+/*
+ * The runner's styles, on Scalar's theme (see @bielu/scalar-core's tailwind.css). They are the runner's own, not the
+ * document view's: it has to look the same in a header someone else renders. Every rule is scoped to the element and
+ * to its modal, which renders in a portal at the end of <body>.
+ */
+@import "@bielu/scalar-core/tailwind.css";
+
+@source "../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarModal,ScalarTextArea,ScalarTextInput}/*.js";
+@source "../../../../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarModal,ScalarTextArea,ScalarTextInput}/*.js";
+@source "./*.vue";
+
+bielu-arazzo-runner,
+.bielu-arazzo-runner-modal {
+  @tailwind utilities source(none);
+}
+
+bielu-arazzo-runner {
+  display: inline-flex;
+}
+
+.bielu-arazzo-runner-modal .scalar-modal-body.bar-modal-body {
+  flex: none;
+  height: 84svh;
+  padding: 0;
+}
+
+/* ScalarModal's scoped styles, copied from @scalar/components 0.35.1 (as the document view's scalar-components.css does). */
+.bielu-arazzo-runner-modal .scalar-modal[data-v-b002945c] {
+  box-shadow: var(--scalar-shadow-2);
+}
+
+/* A step's mark: an outline while it is pending, a turning ring while it runs, a pulse while it waits. */
+.bielu-arazzo-runner-modal .bar-mark {
+  @apply flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-b-1 text-c-3;
+  font-size: 11px;
+  line-height: 1;
+}
+.bielu-arazzo-runner-modal .bar-mark-running {
+  border-color: var(--scalar-color-accent);
+  border-right-color: transparent;
+  border-width: 2px;
+  animation: bar-spin 0.8s linear infinite;
+}
+.bielu-arazzo-runner-modal .bar-mark-waiting {
+  border-color: var(--scalar-color-orange);
+  background: var(--scalar-color-orange);
+  animation: bar-pulse 1.2s ease-in-out infinite;
+}
+.bielu-arazzo-runner-modal .bar-mark-succeeded {
+  border-color: var(--scalar-color-green);
+  background: var(--scalar-color-green);
+  color: var(--scalar-background-1);
+}
+.bielu-arazzo-runner-modal .bar-mark-failed {
+  border-color: var(--scalar-color-red);
+  background: var(--scalar-color-red);
+  color: var(--scalar-background-1);
+}
+.bielu-arazzo-runner-modal .bar-mark-skipped {
+  border-style: dashed;
+}
+@keyframes bar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes bar-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bielu-arazzo-runner-modal .bar-mark {
+    animation: none;
+  }
+}

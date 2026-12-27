@@ -1,0 +1,689 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChannelTarget, OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, serverOf } from '../src/transports'
+
+type AnyRecord = Record<string, any>
+
+/** The parts of a `Response` the transports read, so the tests do not depend on the DOM's implementation of it. */
+const reply = (body: string, { status = 200, type = 'application/json', headers = {} as Record<string, string> } = {}) =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': type, ...headers }),
+    text: async () => body,
+    json: async () => JSON.parse(body),
+  }) as unknown as Response
+
+const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  vi.stubGlobal('fetch', fetchMock)
+  ;(window as AnyRecord).happyDOM.setURL('https://page.test/docs/index.html')
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('serverOf', () => {
+  it('uses the selected server, else the first', () => {
+    // Arrange
+    const servers = [{ url: 'https://one.test' }, { url: 'https://two.test/v2' }]
+
+    // Act
+    const results = [serverOf({ servers }), serverOf({ servers, 'x-scalar-selected-server': 'https://two.test/v2' }), serverOf({ servers, 'x-scalar-selected-server': 'https://gone.test' })]
+
+    // Assert
+    expect(results).toEqual(['https://one.test/', 'https://two.test/v2', 'https://one.test/'])
+  })
+
+  it('fills in the default of each server variable', () => {
+    // Act
+    const result = serverOf({ servers: [{ url: 'https://{region}.test/{version}', variables: { region: { default: 'eu' }, version: { default: 'v1' } } }] })
+
+    // Assert
+    expect(result).toBe('https://eu.test/v1')
+  })
+
+  it('resolves a relative server against where the document was loaded from', () => {
+    // Arrange
+    const source = 'https://api.test/specs/openapi.json'
+
+    // Act
+    const results = [
+      serverOf({ servers: [{ url: './v1' }], 'x-scalar-original-source-url': source }),
+      serverOf({ servers: [{ url: '/v1' }], 'x-scalar-original-source-url': source }),
+      serverOf({ 'x-scalar-original-source-url': source }),
+      serverOf({ servers: [{ url: '/v1' }], 'x-scalar-original-source-url': '/openapi/v1.json' }),
+      serverOf({ servers: [{ url: '/v1' }] }),
+      serverOf({}),
+    ]
+
+    // Assert
+    expect(results).toEqual(['https://api.test/specs/v1', 'https://api.test/v1', 'https://api.test/', 'https://page.test/v1', 'https://page.test/v1', 'https://page.test/'])
+  })
+})
+
+describe('fetchTransport', () => {
+  const operation = (path: string, method = 'get', details: AnyRecord = {}): OperationTarget => ({
+    kind: 'operation',
+    identifier: 'op',
+    sourceName: 'api',
+    documentName: 'api',
+    method,
+    path,
+    operation: details,
+  })
+
+  const call = (overrides: Partial<HttpCall> = {}) =>
+    fetchTransport({
+      target: operation('/orders'),
+      root: { openapi: '3.1.0', servers: [{ url: 'https://api.test/v1/' }] },
+      parameters: [],
+      signal: new AbortController().signal,
+      ...overrides,
+    })
+
+  const sent = () => {
+    const [url, init] = fetchMock.mock.calls.at(-1)!
+    return { url, init, headers: init.headers as Record<string, string> }
+  }
+
+  it('puts path, query and header parameters where they belong, encoded', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+
+    // Act
+    const exchange = await call({
+      target: operation('/orders/{id}/lines/{line}'),
+      parameters: [
+        { name: 'id', in: 'path', value: 'a/b c' },
+        { name: 'line', in: 'path', value: 0 },
+        { name: 'q', in: 'query', value: 'x&y=ż' },
+        { name: 'tag', in: 'query', value: ['one', 'two'] },
+        { name: 'X-Trace', in: 'header', value: 12 },
+        { name: 'absent', in: 'query', value: undefined },
+      ],
+    })
+
+    // Assert
+    expect(sent().url).toBe('https://api.test/v1/orders/a%2Fb%20c/lines/0?q=x%26y%3D%C5%BC&tag=one&tag=two')
+    expect(sent().init.method).toBe('GET')
+    expect(sent().headers).toEqual({ 'X-Trace': '12' })
+    expect(sent().init.body).toBeUndefined()
+    expect(exchange.request).toEqual({
+      header: { 'X-Trace': '12' },
+      path: { id: 'a/b c', line: 0 },
+      query: { q: 'x&y=ż', tag: ['one', 'two'] },
+      body: undefined,
+    })
+  })
+
+  it('takes the location of a parameter without one from the operation', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+    const target = operation('/orders/{id}', 'get', { parameters: [{ name: 'id', in: 'path' }, { $ref: '#/components/parameters/Trace' }] })
+    const root = { servers: [{ url: 'https://api.test' }], components: { parameters: { Trace: { name: 'trace', in: 'header' } } } }
+
+    // Act
+    await call({ target, root, parameters: [{ name: 'id', value: 5 }, { name: 'trace', value: 't' }, { name: 'page', value: 2 }] })
+
+    // Assert
+    expect(sent().url).toBe('https://api.test/orders/5?page=2')
+    expect(sent().headers).toEqual({ trace: 't' })
+  })
+
+  it('writes a list in the path or a header as OpenAPI does by default, with commas', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+
+    // Act
+    await call({ target: operation('/orders/{ids}'), parameters: [{ name: 'ids', in: 'path', value: [1, 'a,b'] }, { name: 'X-Tags', in: 'header', value: ['x', 'y'] }] })
+
+    // Assert
+    expect(sent().url).toBe('https://api.test/v1/orders/1,a%2Cb')
+    expect(sent().headers).toEqual({ 'X-Tags': 'x,y' })
+  })
+
+  it.each([undefined, null, ''])('refuses a path parameter whose value is %j', async (value) => {
+    // Act
+    const act = call({ target: operation('/orders/{id}'), parameters: [{ name: 'id', in: 'path', value }] })
+
+    // Assert
+    await expect(act).rejects.toThrow('“id” has no value')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a cookie, which a page cannot set, and a target that is not under paths', async () => {
+    // Act
+    const results = await Promise.allSettled([call({ parameters: [{ name: 'session', in: 'cookie', value: 's' }] }), call({ target: { ...operation('/x'), path: undefined, webhook: 'x' } })])
+
+    // Assert
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('calls the server of the operation, or of its path, over the one of the document', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+    const root = { servers: [{ url: 'https://api.test' }], paths: { '/orders': { servers: [{ url: 'https://path.test' }] } } }
+
+    // Act
+    await call({ root })
+    const ofPath = sent().url
+    await call({ root, target: operation('/orders', 'get', { servers: [{ url: 'https://operation.test/v3' }] }) })
+    const ofOperation = sent().url
+
+    // Assert
+    expect([ofPath, ofOperation]).toEqual(['https://path.test/orders', 'https://operation.test/v3/orders'])
+  })
+
+  it('sends a JSON body, and reads a JSON answer', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{"id":7}', { status: 201, type: 'application/problem+json; charset=utf-8', headers: { 'x-request-id': 'r1' } }))
+
+    // Act
+    const exchange = await call({ target: operation('/orders', 'post'), body: { sku: 'A' } })
+
+    // Assert
+    expect(sent().init).toMatchObject({ method: 'POST', body: '{"sku":"A"}', headers: { 'Content-Type': 'application/json' } })
+    expect(exchange).toEqual({
+      url: 'https://api.test/v1/orders',
+      method: 'POST',
+      statusCode: 201,
+      request: { header: { 'Content-Type': 'application/json' }, path: {}, query: {}, body: { sku: 'A' } },
+      response: { header: { 'content-type': 'application/problem+json; charset=utf-8', 'x-request-id': 'r1' }, body: { id: 7 } },
+    })
+  })
+
+  it('sends falsy JSON values and strings as JSON', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply(''))
+    const bodies: unknown[] = []
+
+    // Act
+    for (const body of [false, 0, null, 'text']) {
+      await call({ target: operation('/orders', 'put'), body })
+      bodies.push(sent().init.body)
+    }
+
+    // Assert
+    expect(bodies).toEqual(['false', '0', 'null', '"text"'])
+  })
+
+  it('sends a form body, without the fields that have no value', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+
+    // Act
+    await call({
+      target: operation('/token', 'post'),
+      contentType: 'application/x-www-form-urlencoded',
+      body: { grant_type: 'password', user: 'a&b', scope: ['read', 'write'], extra: { a: 1 }, absent: undefined },
+    })
+
+    // Assert
+    expect(String(sent().init.body)).toBe('grant_type=password&user=a%26b&scope=read&scope=write&extra=%7B%22a%22%3A1%7D')
+    expect(sent().headers).toEqual({ 'Content-Type': 'application/x-www-form-urlencoded' })
+  })
+
+  it('leaves the content type of a multipart body to the browser, which knows its boundary', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+
+    // Act
+    await call({
+      target: operation('/upload', 'post'),
+      contentType: 'multipart/form-data',
+      parameters: [{ name: 'content-type', in: 'header', value: 'multipart/form-data' }],
+      body: { name: 'x', absent: undefined },
+    })
+
+    // Assert
+    expect([...(sent().init.body as FormData).entries()]).toEqual([['name', 'x']])
+    expect(sent().headers).toEqual({})
+  })
+
+  it('sends a text body as it is', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+
+    // Act
+    await call({ target: operation('/orders', 'post'), contentType: 'application/xml', body: '<a/>' })
+
+    // Assert
+    expect(sent().init.body).toBe('<a/>')
+  })
+
+  it('takes the content type the step does not give from a header parameter, or from the operation', async () => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply('{}'))
+    const target = operation('/token', 'post', { requestBody: { content: { 'application/x-www-form-urlencoded': {} } } })
+
+    // Act
+    await call({ target, body: { a: '1' } })
+    const declared = sent()
+    await call({ target: operation('/x', 'post'), body: 'plain', parameters: [{ name: 'content-type', in: 'header', value: 'text/plain' }] })
+    const given = sent()
+
+    // Assert: never two of them, which fetch would join into one invalid value.
+    expect(declared.headers).toEqual({ 'Content-Type': 'application/x-www-form-urlencoded' })
+    expect(String(declared.init.body)).toBe('a=1')
+    expect(given.headers).toEqual({ 'Content-Type': 'text/plain' })
+    expect(given.init.body).toBe('plain')
+  })
+
+  it.each([
+    ['text', 'hello', 'text/plain', 'hello'],
+    ['JSON that is not', '<oops>', 'application/json', '<oops>'],
+    ['nothing', '', 'application/json', ''],
+    ['JSON called text', '{"a":1}', 'text/plain', '{"a":1}'],
+  ])('keeps an answer that is %s as text', async (_, body, type, expected) => {
+    // Arrange
+    fetchMock.mockResolvedValue(reply(body, { type }))
+
+    // Act
+    const exchange = await call()
+
+    // Assert
+    expect(exchange.response?.body).toBe(expected)
+  })
+
+  it('says what a network failure may be', async () => {
+    // Arrange
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    // Act
+    const act = call()
+
+    // Assert
+    await expect(act).rejects.toThrow('No response from https://api.test/v1/orders: the server is not reachable, or does not allow calls from this page (CORS)')
+  })
+
+  it('passes on why it was stopped', async () => {
+    // Arrange
+    const controller = new AbortController()
+    fetchMock.mockImplementation(async (_, init) => {
+      controller.abort(new Error('No answer within 1 s'))
+      throw init.signal!.reason
+    })
+
+    // Act
+    const act = call({ signal: controller.signal })
+
+    // Assert
+    await expect(act).rejects.toThrow('No answer within 1 s')
+  })
+})
+
+describe('brokerChannel', () => {
+  const channel = (details: AnyRecord): ChannelTarget => ({
+    kind: 'channel',
+    identifier: 'c',
+    sourceName: 'events',
+    documentName: 'events',
+    channelName: 'orderPlaced',
+    channel: details,
+    operation: undefined,
+  })
+
+  it.each([
+    ['the Kafka topic', { address: 'a', bindings: { kafka: { topic: 'orders' } } }, { protocol: 'kafka', address: 'orders' }],
+    ['the address of a binding without a topic', { address: 'a', bindings: { kafka: {} } }, { protocol: 'kafka', address: 'a' }],
+    ['the AMQP queue', { address: 'a', bindings: { amqp: { queue: { name: 'q' }, exchange: { name: 'x' } } } }, { protocol: 'amqp', address: 'q' }],
+    ['the AMQP exchange', { address: 'a', bindings: { amqp: { exchange: { name: 'x' } } } }, { protocol: 'amqp', address: 'x' }],
+    ['the MQTT address', { address: 'a/b', bindings: { mqtt: {} } }, { protocol: 'mqtt', address: 'a/b' }],
+    ['the name of a channel without an address', { bindings: { kafka: {} } }, { protocol: 'kafka', address: 'orderPlaced' }],
+  ])('names a channel by %s', (_, details, expected) => {
+    // Act
+    const result = brokerChannel(channel(details), {})
+
+    // Assert
+    expect(result).toEqual(expected)
+  })
+
+  it('takes the protocol from the servers the channel is on', () => {
+    // Arrange
+    const root = { servers: { web: { protocol: 'ws' }, kafka: { protocol: 'kafka' }, mosquitto: { protocol: 'mqtt' } } }
+    const on = (...names: string[]) => channel({ address: 'a', servers: names.map((name) => ({ $ref: `#/servers/${name}` })) })
+
+    // Act
+    const results = [channel({ address: 'a' }), on('mosquitto'), on('web')].map((target) => brokerChannel(target, root)?.protocol)
+
+    // Assert: without servers of its own a channel is on all of the document's.
+    expect(results).toEqual(['kafka', 'mqtt', undefined])
+  })
+})
+
+describe('answers', () => {
+  it('matches on the key, a header or a value anywhere in the payload', () => {
+    // Arrange
+    const message = { key: 'k1', header: { correlationId: 'h1' }, payload: { order: { id: 42 }, lines: [{ sku: 'A' }] } }
+
+    // Act
+    const results = ['k1', 'h1', 42, '42', 'A', 'other', 'correlationId', '4'].map((wanted) => answers(message, wanted))
+
+    // Assert
+    expect(results).toEqual([true, true, true, true, true, false, false, false])
+  })
+})
+
+describe('brokerTransport', () => {
+  const NOW = Date.parse('2026-01-01T12:00:00Z')
+  const base = `https://page.test${DEFAULT_BROKER_PATH}`
+  const root = { asyncapi: '3.0.0', servers: { main: { protocol: 'kafka' } } }
+  const target: ChannelTarget = {
+    kind: 'channel',
+    identifier: 'onOrderPlaced',
+    sourceName: 'events',
+    documentName: 'events',
+    channelName: 'orderPlaced',
+    channel: { address: 'orders', bindings: { kafka: {} } },
+    operation: { action: 'receive' },
+  }
+
+  /** The bridge of ScalarBrokerEndpointRouteBuilderExtensions: its connections, a stream per tail, and what is published. */
+  const bridge = ({ connections = [{ name: 'local', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined } = {}) => {
+    const encoder = new TextEncoder()
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = []
+    const published: AnyRecord[] = []
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url.endsWith('/connections')) {
+        return reply(JSON.stringify(connections), { headers: { date: new Date(NOW).toUTCString() } })
+      }
+      if (url.includes('/tail?')) {
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            streams.push(controller)
+            init.signal!.addEventListener('abort', () => controller.error(init.signal!.reason))
+          },
+        })
+        return tail ?? ({ ok: true, status: 200, headers: new Headers(), body } as unknown as Response)
+      }
+      published.push(JSON.parse(init.body as string))
+      return reply('{"channel":"orders","timestamp":"2026-01-01T12:00:00Z"}')
+    })
+    const write = (bytes: Uint8Array | string, stream = 0) => streams[stream]!.enqueue(typeof bytes === 'string' ? encoder.encode(bytes) : bytes)
+    const frame = (payload: unknown, details: AnyRecord = {}) =>
+      `data: ${JSON.stringify({ channel: 'orders', key: null, headers: {}, payload: JSON.stringify(payload), timestamp: new Date(NOW + 10).toISOString(), partition: 0, offset: 1, ...details })}\n\n`
+    return { streams, published, write, frame, encoder }
+  }
+
+  const signal = () => new AbortController().signal
+
+  /** Lets what was written to a stream be read. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+  it('listens before it is received from, once per channel', async () => {
+    // Arrange
+    bridge()
+    const transport = brokerTransport()
+
+    // Act
+    await Promise.all([transport.open(target, root, signal()), transport.open(target, root, signal())])
+
+    // Assert
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${base}/connections`, `${base}/tail?connection=local&channel=orders`])
+  })
+
+  it('does not report a channel as open before it is, to a second step on it either', async () => {
+    // Arrange
+    bridge({ tail: reply('{"detail":"Not allowed to reach channel orders"}', { status: 403 }) })
+    const transport = brokerTransport()
+
+    // Act
+    const results = await Promise.allSettled([transport.open(target, root, signal()), transport.open(target, root, signal())])
+
+    // Assert
+    expect(results.map((result) => (result.status === 'rejected' ? (result.reason as Error).message : 'open'))).toEqual(
+      Array(2).fill('Cannot listen on orders: Not allowed to reach channel orders'),
+    )
+  })
+
+  it('delivers a message that arrived before it was asked for', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(frame({ id: 1 }, { key: 'k', headers: { source: 'shop' } }))
+    await settle()
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message).toEqual({ key: 'k', header: { source: 'shop' }, payload: { id: 1 } })
+  })
+
+  it('delivers a message that arrives while waiting, and each one once', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+
+    // Act
+    const first = transport.receive(target, root, undefined, signal())
+    await settle()
+    write(frame({ id: 1 }) + frame({ id: 2 }))
+    const second = transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect([(await first).payload, (await second).payload]).toEqual([{ id: 1 }, { id: 2 }])
+  })
+
+  it('puts frames split across chunks back together, characters included', async () => {
+    // Arrange
+    const { write, frame, encoder } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+
+    // Act: one byte at a time splits the frame's end and the two bytes of `ż` alike.
+    for (const byte of encoder.encode(frame({ name: 'żółw' }) + frame('plain'))) {
+      write(new Uint8Array([byte]))
+    }
+    const messages = [await transport.receive(target, root, undefined, signal()), await transport.receive(target, root, undefined, signal())]
+
+    // Assert
+    expect(messages.map((message) => message.payload)).toEqual([{ name: 'żółw' }, 'plain'])
+  })
+
+  it('keeps a payload that is not JSON as text', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(frame(null, { payload: 'hello' }))
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message.payload).toBe('hello')
+  })
+
+  it.each([
+    ['its key', { id: 0 }, { key: 'wanted' }],
+    ['a header', { id: 0 }, { headers: { correlationId: 'wanted' } }],
+    ['a value of its payload', { order: { id: 'wanted' } }, {}],
+  ])('picks the message correlated by %s, and keeps the others', async (_, payload, details) => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(frame({ id: 'other' }) + frame(payload, details))
+
+    // Act
+    const correlated = await transport.receive(target, root, 'wanted', signal())
+    const next = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(correlated.payload).toEqual(payload)
+    expect(next.payload).toEqual({ id: 'other' })
+  })
+
+  it('ignores what is older than the run', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(frame({ id: 'old' }, { timestamp: new Date(NOW - 1).toISOString() }) + frame({ id: 'new' }, { timestamp: new Date(NOW).toISOString() }))
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message.payload).toEqual({ id: 'new' })
+  })
+
+  it('fails with what an error frame says, after the messages before it', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(`${frame({ id: 1 })}event: error\ndata: {"error":"Broker transport failure"}\n\n`)
+    await settle()
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+    const act = transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message.payload).toEqual({ id: 1 })
+    await expect(act).rejects.toThrow('Stopped listening on orders: Broker transport failure')
+  })
+
+  it('fails a step that waits when the bridge closes the connection', async () => {
+    // Arrange
+    const { streams } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+
+    // Act
+    const act = transport.receive(target, root, undefined, signal())
+    streams[0]!.close()
+
+    // Assert
+    await expect(act).rejects.toThrow('the bridge closed the connection')
+  })
+
+  it('stops waiting when it is aborted, with the reason, and can be received from again', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    const controller = new AbortController()
+
+    // Act
+    const act = transport.receive(target, root, undefined, controller.signal)
+    await settle()
+    controller.abort(new Error('No matching message within 1 s'))
+
+    // Assert
+    await expect(act).rejects.toThrow('No matching message within 1 s')
+    write(frame({ id: 'late' }))
+    expect((await transport.receive(target, root, undefined, signal())).payload).toEqual({ id: 'late' })
+  })
+
+  it('gives the reason of the run ending when that closes the stream too', async () => {
+    // Arrange
+    bridge()
+    const transport = brokerTransport()
+    const controller = new AbortController()
+    await transport.open(target, root, controller.signal)
+
+    // Act
+    const act = transport.receive(target, root, undefined, controller.signal)
+    await settle()
+    controller.abort(new Error('Stopped by the user'))
+
+    // Assert
+    await expect(act).rejects.toThrow('Stopped by the user')
+  })
+
+  it('refuses to receive from a channel it does not listen on', async () => {
+    // Arrange
+    bridge()
+
+    // Act
+    const act = brokerTransport().receive(target, root, undefined, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('Nothing listens on orders')
+  })
+
+  it.each([
+    ['no connection for its protocol', [{ name: 'm', protocol: 'mqtt' }], 'no connection for kafka'],
+    ['several, none named like a server', [{ name: 'a', protocol: 'kafka' }, { name: 'b', protocol: 'kafka' }], 'several connections for kafka'],
+  ])('says when the bridge has %s', async (_, connections, message) => {
+    // Arrange
+    bridge({ connections })
+
+    // Act
+    const act = brokerTransport().open(target, root, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow(message)
+  })
+
+  it('picks the connection named like a server of the document', async () => {
+    // Arrange
+    bridge({ connections: [{ name: 'other', protocol: 'kafka' }, { name: 'main', protocol: 'kafka' }] })
+
+    // Act
+    await brokerTransport('/custom/').open(target, root, signal())
+
+    // Assert
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe('https://page.test/custom/tail?connection=main&channel=orders')
+  })
+
+  it('refuses a channel that is on no broker', async () => {
+    // Arrange
+    bridge()
+
+    // Act
+    const act = brokerTransport().open({ ...target, channel: { address: 'hub' } }, { servers: { web: { protocol: 'ws' } } }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('“orderPlaced”: it is not on a Kafka, MQTT or AMQP broker')
+  })
+
+  it('says what the app needs when there is no bridge, and tries again the next time', async () => {
+    // Arrange
+    fetchMock.mockResolvedValueOnce(reply('Not found', { status: 404, type: 'text/plain' }))
+    const transport = brokerTransport()
+
+    // Act
+    const act = transport.open(target, root, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('(HTTP 404). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets')
+    const { published } = bridge()
+    await transport.send(target, root, { header: {}, payload: 1 }, signal())
+    expect(published).toHaveLength(1)
+  })
+
+  it('publishes a message through the bridge', async () => {
+    // Arrange
+    const { published } = bridge()
+
+    // Act
+    await brokerTransport().send(target, root, { header: { a: 'b' }, payload: { id: 1 }, key: 'k' }, signal())
+
+    // Assert
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe(`${base}/publish`)
+    expect(published).toEqual([{ connection: 'local', channel: 'orders', payload: '{"id":1}', key: 'k', headers: { a: 'b' } }])
+  })
+
+  it('says why the bridge refuses a message', async () => {
+    // Arrange
+    fetchMock.mockImplementation(async (url) =>
+      url.endsWith('/connections') ? reply('[{"name":"local","protocol":"kafka"}]') : reply('{"title":"Bad Gateway","detail":"The broker rejected the publish: down"}', { status: 502 }),
+    )
+
+    // Act
+    const act = brokerTransport().send(target, root, { header: {}, payload: {} }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('Cannot send to orders: The broker rejected the publish: down')
+  })
+})

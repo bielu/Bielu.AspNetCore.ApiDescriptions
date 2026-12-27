@@ -436,6 +436,44 @@ The spec is also shown as a color (blue for OpenAPI, purple for AsyncAPI, gray f
 taken from Scalar's theme, but the badge text and the diagram's legend and tooltips always name it,
 so the color is never the only cue.
 
+## Running workflows
+
+`Bielu.AspNetCore.Arazzo.Scalar.Runner` adds a **Run** button to every workflow. It is a package of its own
+because a run makes real calls: without it, the workflows are only shown.
+
+```sh
+dotnet add package Bielu.AspNetCore.Arazzo.Scalar.Runner
+```
+
+```csharp
+app.MapScalarArazzoAssets();
+app.MapScalarArazzoRunnerAssets();
+app.MapScalarApiReference(options => options
+    .AddDocument("v1", "Shop")
+    .AddArazzoDocument("v1", "Workflows")
+    .WithArazzo()
+    .WithArazzoRunner());
+```
+
+**Run** asks for the workflow's inputs, then shows each step as it runs: its request, its response or
+message, its success criteria and its outputs. Closing the dialog doesn't stop the run: the button counts
+the steps, and the workflow overview colors them.
+
+![A finished run: every step with its status and duration, and the workflow outputs](../../images/arazzo/scalar-run-workflow.jpg)
+
+- **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS.
+- **Kafka steps** publish and wait for messages through the
+  [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
+  driver. The bridge must read from the start of a topic, or a step can miss a message published just
+  before it: set `AutoOffsetReset.Earliest` in `ConfigureConsumer`.
+- **Signing in:** the page gets Scalar's own Authentication section, once for every source that declares
+  security, and uses what is entered there, or on the source's own page, for all workflows. OAuth 2 and
+  OpenID Connect work too: register the Scalar page as a redirect URL at the provider. What you enter on
+  the workflows page is lost on reload.
+
+Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
+credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
+
 ## .NET Aspire
 
 `Bielu.AspNetCore.Arazzo.Scalar.Aspire` does the same for the Scalar resource of a .NET Aspire AppHost

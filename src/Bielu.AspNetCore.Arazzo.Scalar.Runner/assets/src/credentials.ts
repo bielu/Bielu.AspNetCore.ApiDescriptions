@@ -1,0 +1,78 @@
+import { getAsyncApiDocumentSecurityRequirements, getAsyncApiSecuritySchemes } from '@scalar/workspace-store/channel-example'
+import { buildRequestSecurity, getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
+
+type AnyRecord = Record<string, any>
+
+/**
+ * What the runner reads the credentials of a page from: the part of Scalar's `PluginAuthState` it uses. Plugins get
+ * it in `onInit`; whoever renders the workflow can hand over one of its own as the `auth` prop.
+ */
+export type AuthState = {
+  getAuthSecrets: (documentName: string, schemeName: string) => any
+  getAuthSelectedSchemas: (payload: any) => any
+}
+
+/** What a request is sent with to be let in: headers and query parameters. */
+export type Credentials = {
+  header: Record<string, string>
+  query: Record<string, string>
+  /** The names of the security schemes used. */
+  schemes: string[]
+  /** The schemes the operation asks for, when none of them was filled in. */
+  missing?: string[]
+}
+
+/** Finds the credentials for an operation of `root`, or for the document as a whole without one. */
+export type CredentialsProvider = (root: AnyRecord, operation?: AnyRecord) => Credentials
+
+const NONE: Credentials = { header: {}, query: {}, schemes: [] }
+
+/** UTF-8 first: `btoa` takes no character above U+00FF. */
+const base64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+
+/** The name Scalar keeps a document's credentials under. */
+export const authNameOf = (root: AnyRecord): string => root['x-scalar-navigation']?.name ?? ''
+
+/** A document's security schemes, and what it asks for unless an operation says otherwise. */
+export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements: Record<string, string[]>[] } =>
+  root.asyncapi
+    ? { schemes: getAsyncApiSecuritySchemes(root as any, { operations: {} }), requirements: getAsyncApiDocumentSecurityRequirements(root as any) as any }
+    : { schemes: root.components?.securitySchemes ?? {}, requirements: root.security ?? [] }
+
+/**
+ * The credentials entered in Scalar's **Authentication** section, chosen as its own Test Request does: from the
+ * document the operation is in and never another's, and only for a scheme the operation asks for. An operation that
+ * asks for none (a sign-in) is sent none.
+ */
+export const scalarCredentials =
+  (auth: AuthState | undefined, options?: AnyRecord): CredentialsProvider =>
+  (root, operation) => {
+    const { schemes: declared, requirements: ofDocument } = securityOf(root)
+    const requirements = (operation ? getSecurityRequirements(ofDocument, operation.security) : ofDocument) as Record<string, string[]>[]
+    if (!auth || !requirements.some((requirement) => Object.keys(requirement).length)) {
+      return NONE
+    }
+    const documentName = authNameOf(root)
+    const authentication = options?.authentication as AnyRecord | undefined
+    const schemes = mergeSecurity(declared, authentication?.securitySchemes, auth as any, documentName)
+    const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName }), undefined, requirements, schemes, authentication?.preferredSecurityScheme)
+    const chosen = (selected.selectedSchemes[selected.selectedIndex] ?? {}) as Record<string, string[]>
+    const keyOf = (requirement: Record<string, string[]>) => Object.keys(requirement).sort().join('\n')
+    // The selected one when the operation takes it, then any other that was filled in.
+    const candidates = [...requirements].sort((a, b) => Number(keyOf(b) === keyOf(chosen)) - Number(keyOf(a) === keyOf(chosen)))
+    for (const requirement of candidates) {
+      const names = Object.keys(requirement)
+      const parts = names.map((name) => (schemes[name] ? (buildRequestSecurity([schemes[name] as any])[0] as { in: string; name: string; value: string; format?: string } | undefined) : undefined))
+      // A cookie is the browser's to send, not the page's.
+      if (names.length && parts.every((part) => part?.value && part.in !== 'cookie')) {
+        const result: Credentials = { header: {}, query: {}, schemes: names }
+        for (const part of parts as { in: string; name: string; value: string; format?: string }[]) {
+          const value = part.format === 'basic' ? `Basic ${base64(part.value)}` : part.format === 'bearer' ? `Bearer ${part.value}` : part.value
+          result[part.in === 'query' ? 'query' : 'header'][part.name] = value
+        }
+        return result
+      }
+    }
+    // One that may be left out is no reason to say something is missing.
+    return requirements.some((requirement) => !Object.keys(requirement).length) ? NONE : { ...NONE, missing: requirements.map((requirement) => Object.keys(requirement).join(' + ')) }
+  }
