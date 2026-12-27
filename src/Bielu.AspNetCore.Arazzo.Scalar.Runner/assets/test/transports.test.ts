@@ -730,6 +730,40 @@ describe('brokerTransport', () => {
     expect(published).toEqual([])
   })
 
+  it.each([
+    ['the order of the first', [{ host: 'broker:9092', protocol: 'kafka', tags: [{ name: 'eu' }] }]],
+    ['the order of the second', [{ tags: [{ name: 'eu' }], protocol: 'kafka', host: 'broker:9092' }]],
+    ['a property without a value', [{ host: 'broker:9092', protocol: 'kafka', tags: [{ name: 'eu' }], title: undefined }]],
+    ['a copy of each', [{ host: 'broker:9092', protocol: 'kafka', tags: [{ name: 'eu' }] }, { tags: [{ name: 'eu' }], protocol: 'kafka', host: 'broker:9092' }]],
+  ])('publishes nothing when two servers only differ in how they are written, and the channel has %s', async (_, servers) => {
+    // Arrange
+    const { published } = bridge({ connections: [{ name: 'east', protocol: 'kafka' }, { name: 'west', protocol: 'kafka' }] })
+    const document = {
+      asyncapi: '3.0.0',
+      servers: { east: { host: 'broker:9092', protocol: 'kafka', tags: [{ name: 'eu' }] }, west: { tags: [{ $ref: '#/components/tags/eu' }], protocol: 'kafka', host: 'broker:9092' } },
+      components: { tags: { eu: { name: 'eu' } } },
+    }
+
+    // Act
+    const act = brokerTransport().send(onServers(...servers), document, { header: {}, payload: {} }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('several connections channel “orderPlaced” may mean (east, west)')
+    expect(published).toEqual([])
+  })
+
+  it('tells servers apart by the order of a list', async () => {
+    // Arrange
+    const { published } = bridge({ connections: [{ name: 'east', protocol: 'kafka' }, { name: 'west', protocol: 'kafka' }] })
+    const tagged = (...names: string[]) => ({ ...same, tags: names.map((name) => ({ name })) })
+
+    // Act
+    await brokerTransport().send(onServers(tagged('b', 'a')), { asyncapi: '3.0.0', servers: { east: tagged('a', 'b'), west: tagged('b', 'a') } }, { header: {}, payload: {} }, signal())
+
+    // Assert
+    expect(published).toMatchObject([{ connection: 'west' }])
+  })
+
   describe('with servers of several protocols', () => {
     const west = { $ref: '#/servers/west' }
     const mixed = { asyncapi: '3.0.0', servers: { east: { host: 'east:9092', protocol: 'kafka-secure' }, west: { host: 'west:1883', protocol: 'mqtt' } } }
