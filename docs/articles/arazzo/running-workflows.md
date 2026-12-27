@@ -59,8 +59,11 @@ A workflow can stop after a step and ask for a decision, such as approving a cas
 
 ## Limits
 
-Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
-credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
+Not supported yet: XPath conditions, channel address parameters, cookie credentials and Scalar's proxy setting. There is
+no `.Aspire` package for the runner.
+
+The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a
+call, unless they succeeded earlier in the same run, as steps of the workflow that invokes it.
 
 ## Example
 

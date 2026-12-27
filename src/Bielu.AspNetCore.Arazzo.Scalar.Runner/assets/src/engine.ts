@@ -250,6 +250,18 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     })
   }
 
+  /** The workflows that succeeded in this run, for those that depend on them. */
+  const completed = new Set<ArazzoWorkflow>()
+
+  /** Why a workflow cannot start: it depends on others that did not run before it. */
+  const unmetDependencies = (document: ArazzoDocument, workflow: ArazzoWorkflow): string | undefined => {
+    const unmet = (workflow.dependsOn ?? []).filter((workflowId) => {
+      const needed = resolveWorkflow(document, workflowId, documents)
+      return !needed || !completed.has(needed.workflow)
+    })
+    return unmet.length ? `The runner cannot run ${unmet.join(', ')} first, which workflow ${workflow.workflowId} depends on` : undefined
+  }
+
   /** The time limits of the steps under way: a step that invokes a workflow, and those that workflow is in turn at. */
   const deadlines = new Set<ReturnType<typeof deadline>>()
 
@@ -260,13 +272,14 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
   const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<RunResult> => {
     list(document, workflow, prefix, depth, after)
-    const order = runOrder(workflow.steps ?? [], document)
+    const unmet = unmetDependencies(document, workflow)
+    const order = unmet ? [] : runOrder(workflow.steps ?? [], document)
     // Prototype-free, so a step may be called anything.
     const scope: RunScope = { document, inputs, outputs: {}, steps: Object.create(null), workflows: Object.create(null) }
     const retries = new Map<string, number>()
     // Whoever started the workflow answered these already. Not `scope.inputs`: a loop asks again.
     const given = new Set(Object.keys(inputs).filter((name) => inputs[name] !== undefined))
-    let error: string | undefined
+    let error = unmet
 
     /** Hands the run over to the workflow a `goto` names: its outcome is this one's. */
     const goTo = async (action: ArazzoSuccessAction | ArazzoFailureAction, record: StepRun): Promise<RunResult> => {
@@ -417,6 +430,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       break
     }
 
+    if (!error) {
+      completed.add(workflow)
+    }
     const missing: string[] = []
     return {
       status: error ? 'failed' : 'succeeded',
@@ -463,6 +479,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         if (result.status !== 'succeeded') {
           throw new Error(result.error ?? `Workflow ${next.workflow.workflowId} failed`)
         }
+        // Also when it went on to another workflow, which gave its outcome.
+        completed.add(next.workflow)
       } else {
         const root = target?.documentName ? (documents[target.documentName] as AnyRecord) : undefined
         if (!target || !root) {
@@ -542,8 +560,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     if (!start) {
       return { status: 'failed', outputs: {}, error: `Workflow ${options.workflowId} was not found` }
     }
-    if (start.workflow.dependsOn?.length) {
-      return { status: 'failed', outputs: {}, error: `The runner cannot run ${start.workflow.dependsOn.join(', ')} first, which this workflow depends on` }
+    const unmet = unmetDependencies(start.document, start.workflow)
+    if (unmet) {
+      return { status: 'failed', outputs: {}, error: unmet }
     }
     list(start.document, start.workflow, '', 0)
     signal.throwIfAborted()
