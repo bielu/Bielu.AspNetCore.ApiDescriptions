@@ -7,7 +7,7 @@ import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 import { askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
-import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
+import { brokerChannel, type ChannelTransport, type HttpTransport, missingParameters, type ParameterValue, withParameters } from './transports'
 import { untilStopped } from './until-stopped'
 
 import type { StepStatus } from '@bielu/scalar-arazzo/helpers/run-progress'
@@ -261,9 +261,58 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   /** The time limits of the steps under way: a step that invokes a workflow, and those that workflow is in turn at. */
   const deadlines = new Set<ReturnType<typeof deadline>>()
 
+  // The tails end with the run, however it ends.
+  const listening = new AbortController()
   /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
   const opening = new Map<string, Promise<void>>()
-  const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
+  const rootOf = (target: StepTarget | undefined) => (target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined)
+  // By its address too: with other parameters it is another one.
+  const channelKey = (target: ChannelTarget, root: AnyRecord) => `${target.documentName}\n${target.channelName ?? target.identifier}\n${brokerChannel(target, root)?.address}`
+
+  /** Starts opening the channels that are not open yet, and waits for them, but no longer than `OPENING_LIMIT`. */
+  const open = async (targets: ChannelTarget[], until: AbortSignal): Promise<void> => {
+    const started: Promise<void>[] = []
+    for (const target of targets) {
+      const root = rootOf(target)
+      // Without its document, the step says so itself; without its address, it is opened once that is known.
+      if (root && !missingParameters(target, root).length && !opening.has(channelKey(target, root))) {
+        const opened = channels.open(target, root, listening.signal)
+        opening.set(channelKey(target, root), opened)
+        started.push(opened)
+      }
+    }
+    if (!started.length) {
+      return
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, OPENING_LIMIT)))
+    try {
+      await untilStopped(Promise.race([Promise.allSettled(started), enough]), until)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * The channels a workflow's steps receive from whose address depends on values, as far as those are known by now.
+   * Opened before the next step, which may be the one that has the message sent.
+   */
+  const addressed = (document: ArazzoDocument, workflow: ArazzoWorkflow, scope: RunScope): ChannelTarget[] =>
+    (workflow.steps ?? []).flatMap((step) => {
+      const target = resolveStepTarget(document, step, documents)
+      const root = rootOf(target)
+      if (!root || target?.kind !== 'channel' || !target.channel?.parameters || actionOf(step, target) !== 'receive') {
+        return []
+      }
+      const known = { ...scope, exchange: undefined }
+      const values = parametersOf(document, workflow, step).flatMap((parameter): ParameterValue[] => {
+        const missing: string[] = []
+        const value = fillIn(parameter.value, known, missing)
+        // Not its default either: the step will have a value.
+        return [{ name: parameter.name, in: parameter.in, value: missing.length ? `{${parameter.name}}` : value }]
+      })
+      return [withParameters(target, root, values)]
+    })
 
   /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
   const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<Invocation> => {
@@ -431,6 +480,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         error = record.error = `Stopped after ${MAX_STEPS} steps: the workflow seems to loop`
         break
       }
+      await open(addressed(document, workflow, scope), until)
       const asked = replies.length
       const succeeded = await execute(document, workflow, step, record, scope, depth, until)
 
@@ -548,7 +598,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         // Also when it went on to another workflow, which gave its outcome.
         completed.add(next.workflow)
       } else {
-        const root = target?.documentName ? (documents[target.documentName] as AnyRecord) : undefined
+        const root = rootOf(target)
         if (!target || !root) {
           throw new Error(target ? `${target.identifier} was not found in the loaded documents` : 'The step has no target')
         }
@@ -561,17 +611,22 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           }
           awaited = 'The broker bridge did not answer'
           record.activity = 'Waiting for the broker bridge'
-          await untilStopped(opening.get(channelKey(target)) ?? Promise.resolve(), controller.signal)
+          const channel = withParameters(target, root, parameters)
+          // One whose address was not known before this step, or is that of a step a `retry` runs first.
+          await open([channel], controller.signal)
+          await untilStopped(opening.get(channelKey(channel, root)) ?? Promise.resolve(), controller.signal)
           awaited = 'No matching message'
           record.status = 'waiting'
           record.activity = `Waiting for a message${correlation === undefined ? '' : ` about ${correlation}`}, up to ${limit! / 1000} s`
-          const message = await channels.receive(target, root, correlation, controller.signal)
+          const message = await channels.receive(channel, root, correlation, controller.signal)
           record.status = 'running'
           scope.exchange = { message }
         } else if (actionOf(step, target) === 'send') {
           const header = Object.fromEntries(parameters.filter((parameter) => parameter.in === 'header' && parameter.value !== undefined).map((parameter) => [parameter.name, String(parameter.value)]))
-          await channels.send(target, root, { header, payload }, controller.signal)
-          scope.exchange = { message: { header, payload } }
+          const message = { header, payload }
+          const channel = withParameters(target, root, parameters, (expression) => evaluateExpression(expression, { ...scope, exchange: { message } }))
+          await channels.send(channel, root, message, controller.signal)
+          scope.exchange = { message }
         } else {
           throw new Error('The step says neither send nor receive')
         }
@@ -618,8 +673,6 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   }
 
   const start = resolveWorkflow(options.document, options.workflowId, documents)
-  // The tails end with the run, however it ends.
-  const listening = new AbortController()
   const stopListening = () => listening.abort(signal.reason)
   signal.addEventListener('abort', stopListening)
   try {
@@ -633,20 +686,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     list(start.document, start.workflow, '', 0)
     signal.throwIfAborted()
     // Listen first: a message may be sent as soon as the first step's call is made.
-    for (const target of receives(start.document, start.workflow)) {
-      const root = target.documentName ? (documents[target.documentName] as AnyRecord) : undefined
-      // Without its document, the step says so itself.
-      if (root && !opening.has(channelKey(target))) {
-        opening.set(channelKey(target), channels.open(target, root, listening.signal))
-      }
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, OPENING_LIMIT)))
-    try {
-      await untilStopped(Promise.race([Promise.allSettled(opening.values()), enough]), signal)
-    } finally {
-      clearTimeout(timer)
-    }
+    await open(receives(start.document, start.workflow), signal)
     return await invokeRoot()
   } catch (error) {
     return signal.aborted ? { status: 'stopped', outputs: {}, error: 'Stopped' } : { status: 'failed', outputs: {}, error: messageOf(error) }

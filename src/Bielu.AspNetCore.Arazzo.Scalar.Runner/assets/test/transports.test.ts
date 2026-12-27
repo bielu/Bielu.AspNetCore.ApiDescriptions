@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChannelTarget, OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
-import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, serverOf } from '../src/transports'
+import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, missingParameters, serverOf, withParameters } from '../src/transports'
 
 type AnyRecord = Record<string, any>
 
@@ -378,6 +378,69 @@ describe('brokerChannel', () => {
 
     // Assert: without servers of its own a channel is on all of the document's.
     expect(results).toEqual(['kafka', 'mqtt', undefined])
+  })
+})
+
+describe('withParameters', () => {
+  const root = { components: { parameters: { Region: { default: 'eu' } } } }
+  const target = (details: AnyRecord = {}): ChannelTarget => ({
+    kind: 'channel',
+    identifier: 'c',
+    sourceName: 'events',
+    documentName: 'events',
+    channelName: 'orders',
+    channel: { address: 'orders.{region}.{id}', parameters: { id: { location: '$message.payload#/id' }, region: { $ref: '#/components/parameters/Region' } }, bindings: { kafka: {} }, ...details },
+    operation: undefined,
+  })
+  const addressOf = (channel: ChannelTarget) => brokerChannel(channel, root)?.address
+
+  it.each<[string, HttpCall['parameters'], string]>([
+    ['what the step gives, as it is', [{ name: 'id', in: 'path', value: 'a/b 1' }, { name: 'region', value: 'us' }], 'orders.us.a/b 1'],
+    ['where the message has it, and its default', [], 'orders.eu.located $message.payload#/id'],
+    ['not a header, or an empty value', [{ name: 'region', in: 'header', value: 'us' }, { name: 'id', in: 'path', value: '' }], 'orders.eu.located $message.payload#/id'],
+    ['zero', [{ name: 'id', in: 'path', value: 0 }], 'orders.eu.0'],
+  ])('fills in %s', (_, given, expected) => {
+    // Act + Assert
+    expect(addressOf(withParameters(target(), root, given, (expression) => `located ${expression}`))).toBe(expected)
+  })
+
+  it.each([
+    ['topic', { kafka: { topic: 'o-{id}' } }],
+    ['queue', { amqp: { queue: { name: 'o-{id}' } } }],
+    ['exchange', { amqp: { exchange: { name: 'o-{id}' } } }],
+  ])('fills in the %s of the binding, and leaves the document as it is', (_, bindings) => {
+    // Arrange
+    const channel = target({ bindings })
+    const before = JSON.stringify(channel)
+
+    // Act
+    const result = withParameters(channel, root, [{ name: 'id', value: 7 }])
+
+    // Assert
+    expect(addressOf(result)).toBe('o-7')
+    expect(JSON.stringify(channel)).toBe(before)
+  })
+
+  it('says which have no value, and none is called', async () => {
+    // Arrange
+    const channel = withParameters(target(), root, [])
+
+    // Act
+    const act = brokerTransport().send(channel, root, { header: {}, payload: 1 }, new AbortController().signal)
+
+    // Assert
+    expect(missingParameters(channel, root)).toEqual(['id'])
+    await expect(act).rejects.toThrow('The address of channel “orders” has no value for id')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves a channel alone whose address only looks like it has parameters', () => {
+    // Arrange
+    const channel = target({ address: '{x}', parameters: undefined })
+
+    // Act + Assert
+    expect(withParameters(channel, root, [{ name: 'x', value: 1 }])).toBe(channel)
+    expect(missingParameters(channel, root)).toEqual([])
   })
 })
 

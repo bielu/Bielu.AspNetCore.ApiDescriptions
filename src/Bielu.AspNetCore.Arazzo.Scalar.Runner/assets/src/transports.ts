@@ -217,6 +217,59 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   return { protocol, address: named || target.channel?.address || target.channelName! }
 }
 
+const PLACEHOLDER = /\{([^{}]+)\}/g
+
+/** The parameters a channel declares for its address, by name. */
+const channelParameters = (target: ChannelTarget, root: AnyRecord): Record<string, AnyRecord | undefined> =>
+  Object.fromEntries(Object.entries((target.channel?.parameters ?? {}) as AnyRecord).map(([name, parameter]) => [name, deref(root, parameter) as AnyRecord | undefined]))
+
+/** The parameters in a channel's address (or topic, or queue) that have no value yet: the broker would take `{id}` as it is. */
+export const missingParameters = (target: ChannelTarget, root: AnyRecord): string[] => {
+  const declared = Object.keys(channelParameters(target, root))
+  return [...(brokerChannel(target, root)?.address ?? '').matchAll(PLACEHOLDER)].map((match) => match[1]!).filter((name) => declared.includes(name))
+}
+
+/**
+ * A channel with the values of its parameters in its address, and in the topic or queue its bindings name: those
+ * `given`, else the ones `located` finds in the message by a parameter's `location`, else their defaults.
+ */
+export const withParameters = (target: ChannelTarget, root: AnyRecord, given: ParameterValue[], located: (expression: string) => unknown = () => undefined): ChannelTarget => {
+  const declared = channelParameters(target, root)
+  if (!Object.keys(declared).length) {
+    return target
+  }
+  const values = Object.fromEntries(
+    Object.entries(declared).map(([name, parameter]) => [
+      name,
+      // Arazzo has no location for them; `path` is the one that comes closest.
+      [
+        given.find((candidate) => candidate.name === name && (candidate.in === undefined || candidate.in === 'path'))?.value,
+        typeof parameter?.location === 'string' ? located(parameter.location) : undefined,
+        parameter?.default,
+      ].find((value) => value !== undefined && value !== null && value !== ''),
+    ]),
+  )
+  const fill = <T>(text: T): T => (typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : asField(values[name]))) as T) : text)
+  const bindings = deref(root, target.channel!.bindings) as AnyRecord | undefined
+  const { kafka, amqp } = bindings ?? {}
+  return {
+    ...target,
+    channel: {
+      ...target.channel,
+      address: fill(target.channel!.address),
+      ...(bindings
+        ? {
+            bindings: {
+              ...bindings,
+              ...(kafka ? { kafka: { ...kafka, topic: fill(kafka.topic) } } : {}),
+              ...(amqp ? { amqp: { ...amqp, queue: amqp.queue && { ...amqp.queue, name: fill(amqp.queue.name) }, exchange: amqp.exchange && { ...amqp.exchange, name: fill(amqp.exchange.name) } } } : {}),
+            },
+          }
+        : {}),
+    },
+  }
+}
+
 /** What a value says, however it is written: with its references resolved, and whatever the order of its properties. */
 const contentOf = (root: AnyRecord, value: unknown, inside: unknown[] = []): unknown => {
   const item = deref(root, value)
@@ -393,6 +446,10 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const channel = brokerChannel(target, root)
     if (!channel) {
       throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not on a Kafka, MQTT or AMQP broker`)
+    }
+    const missing = missingParameters(target, root)
+    if (missing.length) {
+      throw new Error(`The address of channel “${target.channelName ?? target.identifier}” has no value for ${missing.join(', ')}`)
     }
     const { list, since } = await connect(root, signal)
     return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }
