@@ -59,9 +59,16 @@ workflow doesn't get itself, as from a sign-in step.
 A workflow can stop after a step and ask for a decision, such as approving a case once its details have arrived. See
 [Asking the reader](extensions-ask.md).
 
+## XML
+
+Success criteria, selectors and payload replacements of type `xpath` read XML that is text: a response, a message or a payload.
+They are evaluated as XPath 3.1, Arazzo's default, also when a document names an older version. A prefix stands for the
+namespace the XML itself declares for it. As in any XPath, a name without one means no namespace, so in XML with a default
+namespace write `*:order`. A replacement sets the text of the elements or attributes it selects.
+
 ## Limits
 
-Not supported yet: XPath conditions, channel address parameters, cookie credentials and Scalar's proxy setting. There is
+Not supported yet: channel address parameters, cookie credentials and Scalar's proxy setting. There is
 no `.Aspire` package for the runner.
 
 The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a

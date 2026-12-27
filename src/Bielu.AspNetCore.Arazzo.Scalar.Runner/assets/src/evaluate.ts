@@ -3,6 +3,7 @@ import { expressionsIn, splitExpressions } from '@bielu/scalar-arazzo/helpers/ex
 import { asSelector } from '@bielu/scalar-arazzo/helpers/format'
 import { parseJsonPointer } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { ArazzoCriterion, ArazzoDocument } from '@bielu/scalar-arazzo/types'
+import { matchesXPath, selectXPath } from './xpath'
 
 /**
  * Evaluates Runtime Expressions (Arazzo §4.8), Selector Objects and criteria against a run's values. The view's
@@ -122,7 +123,7 @@ const bodyPath = (first: string, rest: string): string => {
   return [index < 0 ? '' : first.slice(index), rest].filter(Boolean).join('.')
 }
 
-const asText = (value: unknown): string => (typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value))
+export const asText = (value: unknown): string => (typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value))
 
 /**
  * A value of the document with its expressions filled in: a string that is one expression becomes that expression's
@@ -172,7 +173,7 @@ const evaluated = (expression: string, scope: RunScope, missing: string[]): unkn
 export const typeName = (type: unknown): string =>
   (typeof type === 'string' ? type : (type as { type?: string } | undefined)?.type) || 'simple'
 
-/** Applies a Selector Object: the only match of a JSONPath, or all of them when there are more. */
+/** Applies a Selector Object: the only match of a JSONPath or XPath, or all of them when there are more. */
 const select = (context: unknown, selector: string, type: string): unknown => {
   if (type === 'jsonpointer') {
     return pointer(context, selector)
@@ -180,6 +181,9 @@ const select = (context: unknown, selector: string, type: string): unknown => {
   if (type === 'jsonpath') {
     const matches = [...jsonpath.query(selector, context as never)].map((node) => node.value)
     return matches.length > 1 ? matches : matches[0]
+  }
+  if (type === 'xpath') {
+    return context === undefined || context === null ? undefined : selectXPath(selector, context)
   }
   throw new Error(`The runner cannot evaluate ${type} selectors yet`)
 }
@@ -197,7 +201,7 @@ export const checkCriterion = (criterion: ArazzoCriterion, scope: RunScope): Cri
     if (!criterion.context) {
       throw new Error(`A ${type} criterion needs a context`)
     }
-    if (type !== 'regex' && type !== 'jsonpath') {
+    if (type !== 'regex' && type !== 'jsonpath' && type !== 'xpath') {
       throw new Error(`The runner cannot evaluate ${type} criteria yet`)
     }
     // The expressions embedded in the condition come first. Without its value the condition would be another one.
@@ -207,6 +211,9 @@ export const checkCriterion = (criterion: ArazzoCriterion, scope: RunScope): Cri
       throw new Error(`${missing.join(', ')} has no value`)
     }
     const context = evaluateExpression(criterion.context, scope)
+    if (type === 'xpath') {
+      return { condition, met: context !== undefined && context !== null && matchesXPath(filled, context) }
+    }
     // Also when the context has no value, so that an invalid condition is reported as one.
     const matches =
       type === 'regex'

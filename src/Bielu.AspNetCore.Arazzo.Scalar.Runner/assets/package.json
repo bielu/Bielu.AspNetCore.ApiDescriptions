@@ -55,6 +55,7 @@
     "postbuild": "node ../../Bielu.AspNetCore.AsyncApi.Scalar/assets/scripts/check-plugin-package.mjs createArazzoRunnerPlugin"
   },
   "dependencies": {
+    "fontoxpath": "^3.34.0",
     "json-p3": "^3.1.0",
     "vue": "^3.5.13"
   },

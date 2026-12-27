@@ -6,9 +6,10 @@ import { resolveReusables } from '@bielu/scalar-arazzo/helpers/reusable'
 import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 import { askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
-import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
+import { asText, checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
 import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
 import { untilStopped } from './until-stopped'
+import { replaceXPath } from './xpath'
 
 import type { StepStatus } from '@bielu/scalar-arazzo/helpers/run-progress'
 
@@ -156,7 +157,14 @@ const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: Run
     if (value === undefined) {
       continue
     }
-    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
+    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : /\bxml\b/i.test(body.contentType ?? '') ? 'xpath' : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
+    if (type === 'xpath') {
+      result = replaceXPath(replacement.target, result, asText(value))
+      if (result === undefined) {
+        throw new Error(`The replacement ${replacement.target} matches nothing in the payload`)
+      }
+      continue
+    }
     if (type !== 'jsonpointer' && type !== 'jsonpath') {
       throw new Error(`The runner cannot apply ${type} replacements yet`)
     }

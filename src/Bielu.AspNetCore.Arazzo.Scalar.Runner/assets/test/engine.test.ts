@@ -1088,7 +1088,8 @@ describe('runWorkflow: request bodies', () => {
     ['names no item of a list', { target: '/items/-', value: 1 }, 'points outside the payload'],
     ['is not a JSON Pointer', { target: 'a', value: 1 }, 'is not a JSON Pointer'],
     ['matches nothing', { target: '$.gone[*]', targetSelectorType: 'jsonpath', value: 1 }, 'matches nothing'],
-    ['is XPath', { target: '/a/b', targetSelectorType: 'xpath', value: 1 }, 'cannot apply xpath'],
+    ['is XPath, and the payload JSON', { target: '/a/b', targetSelectorType: 'xpath', value: 1 }, 'needs XML'],
+    ['is of an unknown type', { target: '/a/b', targetSelectorType: 'cel', value: 1 }, 'cannot apply cel'],
   ])('fails when a replacement %s', async (_, replacement, message) => {
     // Act
     const { step } = await bodyOf({ payload: { a: 1, items: [] }, replacements: [replacement] })
