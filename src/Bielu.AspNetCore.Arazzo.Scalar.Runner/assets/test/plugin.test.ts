@@ -144,6 +144,41 @@ describe('the runner plugin', () => {
     expect(details).not.toContain('Bearer t0k3n')
   })
 
+  it.each([
+    ['edited', { type: 'object', properties: workflow.inputs.properties }, () => type('password', 'replacement')],
+    ['reset by another schema', { type: 'object', properties: workflow.inputs.properties }, async (element: HTMLElement) => {
+      const changed = { ...workflow, inputs: { type: 'object', properties: { ...workflow.inputs.properties, password: { type: 'string', format: 'password', default: 'other' } } } }
+      Object.assign(element, { workflow: changed, document: { ...arazzo, workflows: [changed] } })
+      await flushPromises()
+    }],
+    // An input that holds a list has them all edited as JSON.
+    ['edited as JSON', { type: 'object', properties: { ...workflow.inputs.properties, items: { type: 'array', items: { type: 'string' } } } }, async () => {
+      const editor = document.querySelector<HTMLTextAreaElement>('.bielu-arazzo-runner-modal textarea')!
+      editor.value = '{ "password": "replacement" }'
+      editor.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+    }],
+  ])('keeps the password of the last run hidden when it is %s', async (_, inputs, change) => {
+    // Arrange
+    const filled = { ...workflow, inputs }
+    const element = Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: filled, document: { ...arazzo, workflows: [filled] } })
+    document.body.append(element)
+    await flushPromises()
+    await run(document)
+    document.querySelector<HTMLButtonElement>('.bar-step-toggle')!.click()
+    await flushPromises()
+    const details = () => document.querySelector('.bar-details')!.textContent
+    const before = details()
+
+    // Act
+    await change(element)
+
+    // Assert
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).password).toBe('secret')
+    expect(before).toContain('"password": "••••••"')
+    expect(details()).toBe(before)
+  })
+
   it('fills in a new UUID for every run, unless one was typed', async () => {
     // Arrange
     const inputs = { type: 'object', properties: { visitId: { type: 'string', format: 'uuid' }, fixed: { type: 'string', format: 'uuid', default: 'f' } } }
