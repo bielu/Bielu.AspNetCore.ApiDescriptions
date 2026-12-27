@@ -26,11 +26,12 @@ import { askedInputs, type Question, inputsSchema, pickInputs } from './ask'
 import AuthenticationSections from './AuthenticationSections.vue'
 import { scalarCredentials, sourcesToAuthorize } from './credentials'
 import { runWorkflow, type RunResult, type StepRun } from './engine'
-import { fieldsOf, type InputsSchema, inputsOf } from './fields'
+import { fieldsOf, inputsOf } from './fields'
 import InputTable from './InputTable.vue'
 import { runProgressEvent } from '@bielu/scalar-arazzo/helpers/run-progress'
 import RunQuestion from './RunQuestion.vue'
 import RunStep from './RunStep.vue'
+import { HIDDEN, maskUrl, passwordsIn, type Secret } from './secrets'
 import { brokerTransport, httpTransport } from './transports'
 import { workflowAuth } from './workflow-auth'
 
@@ -135,16 +136,7 @@ const question = shallowRef<
  * The passwords this run was given, before it or when it asked, not to be shown: input name and value. Not read from
  * the form, which may have been edited since while the run is still shown.
  */
-let secrets: [name: string, value: unknown][] = []
-
-/** The passwords among inputs, by what the schema says: inputs edited as JSON have no fields to go by. */
-const passwordsIn = (
-  from: InputsSchema | undefined,
-  inputs: Record<string, unknown> | null,
-): [string, unknown][] =>
-  Object.entries(from?.properties ?? {})
-    .filter(([, value]) => value.format === 'password')
-    .map(([name]) => [name, inputs?.[name]])
+let secrets: Secret[] = []
 
 const ask = (asked: Question) =>
   new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -158,7 +150,7 @@ const ask = (asked: Question) =>
       message: asked.message && String(mask(asked.message)),
       answer: (inputs) => {
         question.value = undefined
-        secrets.push(...passwordsIn(asked.schema, inputs))
+        secrets.push(...passwordsIn(arazzo.value, asked.schema, inputs))
         resolve(inputs)
       },
     }
@@ -275,7 +267,7 @@ const run = async () => {
     }
   }
   steps.splice(0)
-  secrets = passwordsIn(schema.value, inputs)
+  secrets = passwordsIn(arazzo.value, schema.value, inputs)
   result.value = undefined
   running.value = true
   abort = new AbortController()
@@ -310,18 +302,18 @@ const mask = (value: unknown): unknown => {
   const visit = (item: unknown, key?: string): unknown => {
     if (typeof item === 'string') {
       if (key?.toLowerCase() === 'authorization') {
-        return item.replace(/^(\S+\s+)?.+$/s, '$1••••••')
+        return item.replace(/^(\S+\s+)?.+$/s, `$1${HIDDEN}`)
       }
       // By name as well: a password may be the same text as a user name.
       return secrets.some(
         ([name, value]) =>
           value === item && (key === name || /pass|secret/i.test(key ?? '')),
       )
-        ? '••••••'
+        ? HIDDEN
         : item
     }
     if (Array.isArray(item)) {
-      return item.map((entry) => visit(entry))
+      return item.map((entry) => visit(entry, key))
     }
     return item && typeof item === 'object'
       ? Object.fromEntries(
@@ -334,6 +326,10 @@ const mask = (value: unknown): unknown => {
   }
   return visit(value)
 }
+
+/** The same for the URL of a request, where `names` are the parameters that hold credentials. */
+const maskSentUrl = (url: string, names: string[]) =>
+  maskUrl(url, secrets, names)
 
 const title = computed(
   () => props.workflow?.summary || props.workflow?.workflowId || '',
@@ -513,6 +509,7 @@ const available = computed(
                     v-for="step in steps"
                     :key="step.path"
                     :mask="mask"
+                    :mask-url="maskSentUrl"
                     :now="now"
                     :step="step">
                     <RunQuestion

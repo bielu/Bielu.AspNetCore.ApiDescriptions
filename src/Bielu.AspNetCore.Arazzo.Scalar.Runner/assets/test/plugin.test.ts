@@ -179,6 +179,46 @@ describe('the runner plugin', () => {
     expect(details()).toBe(before)
   })
 
+  it('hides passwords in objects and lists, and in the URL of a request', async () => {
+    // Arrange
+    const secret = { type: 'string', format: 'password' }
+    const nested = {
+      ...workflow,
+      inputs: { type: 'object', properties: { credentials: { type: 'object', properties: { password: { ...secret, default: 'n&sted 1' } } }, codes: { type: 'array', items: secret, default: ['c0de'] } } },
+      steps: [
+        {
+          stepId: 'signIn',
+          operationId: 'signIn',
+          parameters: [{ name: 'pw', in: 'query', value: '$inputs.credentials.password' }, { name: 'page', in: 'query', value: 2 }],
+          requestBody: { payload: { credentials: '$inputs.credentials', codes: '$inputs.codes' } },
+        },
+      ],
+      outputs: {},
+    }
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: nested, document: { ...arazzo, workflows: [nested] } }))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+    await flushPromises()
+    const area = document.querySelector<HTMLTextAreaElement>('.bielu-arazzo-runner-modal textarea')!
+    area.value = '{ "credentials": { "password": "n&sted 1" }, "codes": ["c0de"] }'
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+
+    // Act
+    await run(document)
+    document.querySelector<HTMLButtonElement>('.bar-step-toggle')!.click()
+    await flushPromises()
+
+    // Assert
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(new URL(url).searchParams.get('pw')).toBe('n&sted 1')
+    expect(JSON.parse(init.body)).toEqual({ credentials: { password: 'n&sted 1' }, codes: ['c0de'] })
+    const details = document.querySelector('.bar-details')!.textContent
+    expect(details).toContain('/sign-in?pw=••••••&page=2')
+    expect(details).toContain('"password": "••••••"')
+    expect(details).not.toMatch(/sted|c0de/)
+  })
+
   it('fills in a new UUID for every run, unless one was typed', async () => {
     // Arrange
     const inputs = { type: 'object', properties: { visitId: { type: 'string', format: 'uuid' }, fixed: { type: 'string', format: 'uuid', default: 'f' } } }
