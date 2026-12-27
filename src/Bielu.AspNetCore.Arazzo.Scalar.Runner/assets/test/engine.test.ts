@@ -1294,6 +1294,60 @@ describe('runWorkflow: asking the reader', () => {
     expect(statuses(steps)).toEqual({ nested: 'failed', 'nested/details': 'failed', 'nested/approve': 'skipped', 'nested/reject': 'skipped' })
   })
 
+  it.each([
+    ['given by the step', [{ name: 'decision', value: 'reject' }, { name: 'reason', value: '' }]],
+    ['given by the reader', []],
+  ])('lets the calling workflow read the answer, %s', async (_, parameters) => {
+    // Arrange
+    const main = workflow([
+      {
+        stepId: 'nested',
+        workflowId: 'review',
+        parameters,
+        onSuccess: [{ name: 'rejected', type: 'goto', stepId: 'close', criteria: [{ condition: "$workflows.review.inputs.decision == 'reject'" }] }],
+      },
+      { stepId: 'pay', operationId: 'getOrder' },
+      { stepId: 'close', operationId: 'login' },
+    ])
+
+    // Act
+    const { result } = await run([main, { ...review, workflowId: 'review' }], { answers, ask: async () => ({ decision: 'reject' }) })
+
+    // Assert
+    expect(log).toEqual(['a', 'c', 'login'])
+    expect(result).toEqual({ status: 'succeeded', outputs: {}, error: undefined })
+  })
+
+  it('keeps the answer for the caller when the workflow goes to another one', async () => {
+    // Arrange
+    const main = workflow([{ stepId: 'nested', workflowId: 'review' }], { outputs: { decision: '$workflows.review.inputs.decision' } })
+    const handsOver = { ...review, workflowId: 'review', steps: [{ ...review.steps![0]!, onSuccess: [{ name: 'on', type: 'goto', workflowId: 'other', parameters: [{ name: 'decision', value: 'other' }] }] } as ArazzoStep] }
+
+    // Act
+    const { result } = await run([main, handsOver, { workflowId: 'other', steps: [{ stepId: 'b', operationId: 'b' }] }], { answers, ask: async () => ({ decision: 'reject' }) })
+
+    // Assert
+    expect(result.outputs).toEqual({ decision: 'reject' })
+  })
+
+  it('lets a step read the answer given in the workflow its retry runs first', async () => {
+    // Arrange
+    const main = workflow([
+      {
+        stepId: 'act',
+        operationId: 'getOrder',
+        parameters: [{ name: 'decision', in: 'query', value: '$workflows.review.inputs.decision' }],
+        onFailure: [{ name: 'review', type: 'retry', workflowId: 'review' }],
+      },
+    ])
+
+    // Act
+    await run([main, { ...review, workflowId: 'review' }], { answers: { ...answers, getOrder: [answer(500), answer()] }, ask: async () => ({ decision: 'approve' }) })
+
+    // Assert
+    expect(calls.at(-1)!.parameters).toEqual([{ name: 'decision', in: 'query', value: 'approve' }])
+  })
+
   it('does not ask for what the run was started with', async () => {
     // Arrange
     const ask = vi.fn(async () => ({}))

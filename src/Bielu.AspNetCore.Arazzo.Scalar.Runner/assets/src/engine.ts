@@ -42,6 +42,9 @@ export type StepRun = {
 
 export type RunResult = { status: 'succeeded' | 'failed' | 'stopped'; outputs: Record<string, unknown>; error?: string }
 
+/** How a workflow ended, with its inputs as they were by then: a step may have asked the reader for some. */
+type Invocation = RunResult & { inputs: Record<string, unknown> }
+
 export type RunOptions = {
   document: ArazzoDocument
   /** The workspace documents the steps' targets are in. */
@@ -258,7 +261,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
 
   /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
-  const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<RunResult> => {
+  const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<Invocation> => {
     list(document, workflow, prefix, depth, after)
     const order = runOrder(workflow.steps ?? [], document)
     // Prototype-free, so a step may be called anything.
@@ -269,12 +272,14 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     let error: string | undefined
 
     /** Hands the run over to the workflow a `goto` names: its outcome is this one's. */
-    const goTo = async (action: ArazzoSuccessAction | ArazzoFailureAction, record: StepRun): Promise<RunResult> => {
+    const goTo = async (action: ArazzoSuccessAction | ArazzoFailureAction, record: StepRun): Promise<Invocation> => {
       const next = resolveWorkflow(document, action.workflowId, documents)
       if (!next) {
-        return { status: 'failed', outputs: {}, error: `Action ${action.name} goes to the unknown workflow ${action.workflowId}` }
+        return { status: 'failed', inputs: scope.inputs, outputs: {}, error: `Action ${action.name} goes to the unknown workflow ${action.workflowId}` }
       }
-      return invoke(next.document, next.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
+      const result = await invoke(next.document, next.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
+      // The inputs stay this one's: whoever invoked it knows it by its own name.
+      return { ...result, inputs: scope.inputs }
     }
     const actionInputs = (action: ArazzoSuccessAction | ArazzoFailureAction) =>
       Object.fromEntries(resolveReusables<ArazzoParameter>(document, action.parameters).map((parameter) => [parameter.name, fillIn(parameter.value, scope)]))
@@ -389,10 +394,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           }
           const first = action.workflowId ? resolveWorkflow(document, action.workflowId, documents) : undefined
           if (first) {
-            const given = actionInputs(action)
-            const result = await invoke(first.document, first.workflow, given, `${record.path}→${action.name}/`, depth + 1, until, record)
+            const result = await invoke(first.document, first.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
             // Its context is returned to the step, which may read a new token from it.
-            scope.workflows[first.workflow.workflowId] = scope.workflows[action.workflowId!] = { inputs: given, outputs: result.outputs }
+            scope.workflows[first.workflow.workflowId] = scope.workflows[action.workflowId!] = { inputs: result.inputs, outputs: result.outputs }
           } else if (action.stepId && action.stepId !== step.stepId) {
             const before = order.find((candidate) => candidate.stepId === action.stepId)
             const beforeRecord = steps.find((candidate) => candidate.path === `${prefix}${action.stepId}`)
@@ -420,6 +424,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     const missing: string[] = []
     return {
       status: error ? 'failed' : 'succeeded',
+      inputs: scope.inputs,
       outputs: fillIn(clone(workflow.outputs ?? {}), scope, missing) as Record<string, unknown>,
       error,
     }
@@ -459,7 +464,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         }
         const inputs = Object.fromEntries(parameters.map((parameter) => [parameter.name, parameter.value]))
         const result = await invoke(next.document, next.workflow, inputs, `${record.path}/`, depth + 1, controller.signal, record)
-        scope.workflows[next.workflow.workflowId] = scope.workflows[step.workflowId!] = { inputs, outputs: result.outputs }
+        scope.workflows[next.workflow.workflowId] = scope.workflows[step.workflowId!] = { inputs: result.inputs, outputs: result.outputs }
         if (result.status !== 'succeeded') {
           throw new Error(result.error ?? `Workflow ${next.workflow.workflowId} failed`)
         }
@@ -575,8 +580,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     }
   }
 
-  function invokeRoot(): Promise<RunResult> {
+  async function invokeRoot(): Promise<RunResult> {
     steps.splice(0)
-    return invoke(start!.document, start!.workflow, options.inputs, '', 0, signal)
+    const { status, outputs, error } = await invoke(start!.document, start!.workflow, options.inputs, '', 0, signal)
+    return { status, outputs, error }
   }
 }
