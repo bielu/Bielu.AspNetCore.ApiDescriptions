@@ -94,8 +94,46 @@ const values = ref<Record<string, unknown>>({})
 const json = ref('{}')
 const inputError = ref<string>()
 
+/** A random UUID, also where the page isn't served securely and `crypto.randomUUID` is missing. */
+const newUuid = () =>
+  '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (digit) =>
+    (
+      Number(digit) ^
+      (crypto.getRandomValues(new Uint8Array(1))[0]! &
+        (15 >> (Number(digit) / 4)))
+    ).toString(16),
+  )
+
+/** The UUIDs filled in here rather than typed, by input. */
+let generated: Record<string, string> = {}
+let generatedUsed = false
+
+/**
+ * A new UUID for every input that is one and says nothing about its value. It tends to tell a run's messages from
+ * another's, which one and the same example would not.
+ */
+const generate = () => {
+  generated = Object.fromEntries(
+    Object.entries(schema.value?.properties ?? {})
+      .filter(
+        ([, value]) =>
+          value.format === 'uuid' &&
+          !['default', 'example', 'examples', 'const', 'enum'].some(
+            (keyword) => value[keyword] !== undefined,
+          ),
+      )
+      .map(([name]) => [name, newUuid()]),
+  )
+  generatedUsed = false
+  return generated
+}
+
 const reset = () => {
-  const example = exampleWithCheck(schema.value, arazzo.value)?.value ?? {}
+  const example = {
+    ...(exampleWithCheck(schema.value, arazzo.value)?.value as
+      Record<string, unknown> | undefined),
+    ...generate(),
+  }
   values.value = JSON.parse(JSON.stringify(example)) as Record<string, unknown>
   json.value = JSON.stringify(example, null, 2)
   inputError.value = undefined
@@ -191,6 +229,17 @@ const run = async () => {
   if (running.value || !arazzo.value || !props.workflow) {
     return
   }
+  if (generatedUsed) {
+    // Those of the last run, unless they were typed over.
+    const kept = Object.entries(generated).filter(
+      ([name, value]) => values.value[name] !== value,
+    )
+    const typed = Object.fromEntries(
+      kept.map(([name]) => [name, values.value[name]]),
+    )
+    values.value = { ...values.value, ...generate(), ...typed }
+  }
+  generatedUsed = true
   let inputs = values.value
   if (!fields.value) {
     try {

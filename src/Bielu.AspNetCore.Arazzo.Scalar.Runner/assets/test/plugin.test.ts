@@ -131,6 +131,34 @@ describe('the runner plugin', () => {
     expect(details).not.toContain('Bearer t0k3n')
   })
 
+  it('fills in a new UUID for every run, unless one was typed', async () => {
+    // Arrange
+    const inputs = { type: 'object', properties: { visitId: { type: 'string', format: 'uuid' }, fixed: { type: 'string', format: 'uuid', default: 'f' } } }
+    const workflow = { ...context.workflow, inputs }
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow, document: { ...arazzo, workflows: [workflow] } }))
+    await flushPromises()
+    const field = (name: string) => document.querySelector<HTMLInputElement>(`input[data-input="${name}"], [data-input="${name}"] input`)!
+    const used: string[] = []
+
+    // Act
+    for (const typed of [undefined, undefined, 'mine', undefined]) {
+      if (typed) {
+        field('visitId').value = typed
+        field('visitId').dispatchEvent(new Event('input', { bubbles: true }))
+        await flushPromises()
+      }
+      await run(document)
+      used.push(field('visitId').value)
+    }
+
+    // Assert
+    expect(used[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(used[1]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(used[1]).not.toBe(used[0])
+    expect(used.slice(2)).toEqual(['mine', 'mine'])
+    expect(field('fixed').value).toBe('f')
+  })
+
   it('offers nothing where the page hides Test Request', async () => {
     // Act
     document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { options: { hideTestRequestButton: true } }))

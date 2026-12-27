@@ -455,7 +455,8 @@ app.MapScalarApiReference(options => options
     .WithArazzoRunner());
 ```
 
-**Run** asks for the workflow's inputs, then shows each step as it runs: its request, its response or
+**Run** asks for the workflow's inputs, with a new UUID for each run in an input of `format: uuid` that has no
+default. It then shows each step as it runs: its request, its response or
 message, its success criteria and its outputs. Closing the dialog doesn't stop the run: the button counts
 the steps, and the workflow overview colors them.
 
