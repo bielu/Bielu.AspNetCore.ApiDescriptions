@@ -219,7 +219,10 @@ export const checkCriterion = (criterion: ArazzoCriterion, scope: RunScope): Cri
 
 const truthy = (value: unknown): boolean => value !== undefined && value !== null && value !== false && value !== '' && value !== 0
 
-const TOKEN = /\s*(?:(\|\||&&|==|!=|<=|>=|[<>!()])|'((?:[^']|'')*)'|(\$(?:\[[^\]]*\]|[^\s()=!<>&|,'"])+)|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w.])|(true|false|null)\b)/y
+const TOKEN = /\s*(?:(\|\||&&|==|!=|<=|>=|[<>!()])|'((?:[^']|'')*)'|(\$(?:\[[^\]]*\]|[^\s()=!<>&|,'"])+)|(-?\d(?:[\w.]|(?<=[eE])[+-])*)|(true|false|null)\b)/y
+
+/** What the tokenizer takes for a number, all of it, has to be one: `1x` and `1.2.3` are not. */
+const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/
 
 type Token = { operator: string } | { operand: unknown }
 
@@ -229,7 +232,7 @@ const tokenize = (condition: string, scope: RunScope): Token[] => {
   while (condition.slice(TOKEN.lastIndex).trim()) {
     const start = TOKEN.lastIndex
     const match = TOKEN.exec(condition)
-    if (!match) {
+    if (!match || (match[4] !== undefined && !NUMBER.test(match[4]))) {
       throw new Error(`Cannot read the condition at “${condition.slice(start).trim()}”`)
     }
     const [, operator, text, expression, number, literal] = match

@@ -466,3 +466,19 @@ describe('checkCriterion: regex, jsonpath and other types', () => {
     expect(result.error).toBeTruthy()
   })
 })
+
+describe('numbers in a condition', () => {
+  it.each(['1x == 1', '1.2.3 == 1', '1. == 1', '1e == 1', '1e+ == 1', '0x10 == 16', `${'9'.repeat(200_000)}x == 1`])('are read whole or not at all', (condition) => {
+    // Act
+    const result = checkCriterion({ condition }, scopeWith())
+
+    // Assert
+    expect(result.met).toBe(false)
+    expect(result.error).toMatch(/^Cannot read the condition/)
+  })
+
+  it.each(['1e+2 == 100', '1.5E-1 == 0.15', '-2<-1', '(3)==3'])('may have a sign and an exponent: %s', (condition) => {
+    // Assert
+    expect(checkCriterion({ condition }, scopeWith())).toEqual({ condition, met: true })
+  })
+})
