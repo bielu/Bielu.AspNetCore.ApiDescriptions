@@ -1321,6 +1321,37 @@ describe('runWorkflow: asking the reader', () => {
     expect(result).toMatchObject({ status: 'succeeded', outputs: { decision: 'approve' } })
   })
 
+  describe('when a retry runs the step that asks first', () => {
+    const retried = { ...review, steps: [review.steps![0]!, { ...review.steps![1]!, onFailure: [{ name: 'refresh', type: 'retry', stepId: 'details' }] } as ArazzoStep, review.steps![2]!] }
+    const refreshed = { a: [answer(200, { amount: 250 }), answer(200, { amount: 900 })], b: [answer(503), answer()] }
+
+    it('asks again, about what the step found this time', async () => {
+      // Arrange
+      const ask = vi.fn(async (_: { message?: string }) => ({ decision: 'approve' }))
+
+      // Act
+      const { result } = await run([retried], { answers: refreshed, inputs: { user: 'Ada' }, ask })
+
+      // Assert
+      expect(log).toEqual(['a', 'b', 'a', 'b'])
+      expect(ask.mock.calls.map(([question]) => question.message)).toEqual(['Pay 250 to Ada?', 'Pay 900 to Ada?'])
+      expect(result.status).toBe('succeeded')
+    })
+
+    it('does not try again without an answer', async () => {
+      // Arrange
+      const ask = vi.fn().mockResolvedValueOnce({ decision: 'approve' }).mockRejectedValueOnce(new Error('No form'))
+
+      // Act
+      const { result, steps } = await run([retried], { answers: refreshed, ask })
+
+      // Assert
+      expect(log).toEqual(['a', 'b', 'a'])
+      expect(steps[0]).toMatchObject({ status: 'failed', error: 'No form' })
+      expect(result).toMatchObject({ status: 'failed', error: 'Step details failed: No form' })
+    })
+  })
+
   it.each([
     ['nobody can be asked', review, undefined, 'It needs decision, reason, and nobody can be asked'],
     ['the workflow has no such input', { ...review, inputs: { type: 'object', properties: { decision: {} } } }, async () => ({}), 'It asks for reason, which the workflow has no input for'],

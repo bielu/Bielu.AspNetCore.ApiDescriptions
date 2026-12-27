@@ -35,7 +35,7 @@ none: read it as `$inputs.decision` there.
   such input, or several, there is a **Continue** button instead. Nothing is chosen beforehand.
 - No `timeout` counts while the reader thinks: not the step's, nor that of a step that invoked the workflow. With the dialog closed, the workflow's button says
   **Answer needed**.
-- A step that is reached again asks again.
+- A step that is reached again asks again, also when a `retry` action runs it first.
 
 ## In the document
 
