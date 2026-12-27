@@ -306,6 +306,25 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       Object.assign(record, { status: 'succeeded', activity: undefined })
     }
 
+    /** Puts the question of a step that succeeded, when it has one. Says whether the run can go on. */
+    const answered = async (step: ArazzoStep, record: StepRun): Promise<boolean> => {
+      const question = askOf(step, options.askExtension)
+      if (!question) {
+        return true
+      }
+      try {
+        await askReader(question, record)
+        return true
+      } catch (reason) {
+        Object.assign(record, { status: 'failed', activity: undefined, error: signal.aborted ? 'Stopped' : messageOf(reason) })
+        if (until.aborted) {
+          throw reason
+        }
+        error = `Step ${step.stepId} failed: ${record.error}`
+        return false
+      }
+    }
+
     let index = 0
     run: while (index < order.length) {
       const step = order[index]!
@@ -332,18 +351,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         for (const key of [...retries.keys()].filter((key) => key.startsWith(`${step.stepId}\n`))) {
           retries.delete(key)
         }
-        const question = askOf(step, options.askExtension)
-        if (question) {
-          try {
-            await askReader(question, record)
-          } catch (reason) {
-            Object.assign(record, { status: 'failed', activity: undefined, error: signal.aborted ? 'Stopped' : messageOf(reason) })
-            if (until.aborted) {
-              throw reason
-            }
-            error = `Step ${step.stepId} failed: ${record.error}`
-            break
-          }
+        if (!(await answered(step, record))) {
+          break
         }
         const action = effectiveSuccessActions(document, workflow, step).find(applies)
         if (!action) {
@@ -391,7 +400,11 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
             const before = order.find((candidate) => candidate.stepId === action.stepId)
             const beforeRecord = steps.find((candidate) => candidate.path === `${prefix}${action.stepId}`)
             if (before && beforeRecord) {
-              await execute(document, workflow, before, beforeRecord, scope, depth, until)
+              const ready = await execute(document, workflow, before, beforeRecord, scope, depth, until)
+              // The last answer was about what the step had found then.
+              if (ready && !(await answered(before, beforeRecord))) {
+                break run
+              }
             }
           }
           continue run
