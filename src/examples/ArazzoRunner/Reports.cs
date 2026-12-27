@@ -109,6 +109,8 @@ internal sealed class ReportWorker(
             BrokerAddressFamily = Topics.AddressFamily,
             GroupId = "report-worker",
             AutoOffsetReset = AutoOffsetReset.Earliest,
+            // A message counts as read once it is handled, so one the app was stopped at comes again.
+            EnableAutoOffsetStore = false,
             // After the app is killed (a debugger's stop), the group waits for the lost worker this long before a
             // new one gets messages; the default 45 s is longer than the workflow's steps wait.
             SessionTimeoutMs = 6_000,
@@ -120,14 +122,30 @@ internal sealed class ReportWorker(
         {
             while (true)
             {
+                ConsumeResult<string, string>? received = null;
                 try
                 {
-                    await HandleAsync(consumer.Consume(stoppingToken).Message.Value, stoppingToken);
+                    received = consumer.Consume(stoppingToken);
+                    await HandleAsync(received.Message.Value, stoppingToken);
+                    consumer.StoreOffset(received);
+                }
+                catch (ProduceException<string, string> exception)
+                {
+                    // Someone waits for the answer, so handle the message again rather than go on to the next.
+                    logger.LogWarning(
+                        exception, "Could not publish to {AnswerTopic} for the {Topic} message {Key}; trying again",
+                        exception.DeliveryResult.Topic, Topics.PageOpened, received!.Message.Key);
+                    await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+                    consumer.Seek(received.TopicPartitionOffset);
                 }
                 catch (Exception exception) when (exception is JsonException or KafkaException)
                 {
                     // Anything can be published from the browser: one bad message must not stop the worker.
                     logger.LogWarning(exception, "Skipped a {Topic} message", Topics.PageOpened);
+                    if (received is not null)
+                    {
+                        consumer.StoreOffset(received);
+                    }
                 }
             }
         }
