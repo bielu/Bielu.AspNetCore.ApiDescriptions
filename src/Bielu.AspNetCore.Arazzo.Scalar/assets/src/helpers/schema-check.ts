@@ -119,8 +119,11 @@ type Quantifier = { kind: 'repeat' | 'optional' | 'fixed' | 'once' | 'unreadable
 /** `{n}`, `{n,}` or `{n,m}` at `lastIndex`, however many digits (leading zeros included) it has. */
 const BRACED_QUANTIFIER = /\{(\d+)(,(\d*))?\}/y
 
-/** What opens a group other than a plain one, at `lastIndex`, however long its name. */
-const GROUP_PREFIX = /\(\?(?:[:=!]|<[=!]|<[^>]*>)/y
+/**
+ * What opens a group other than a plain one, at `lastIndex`, however long its name. A name holds no `(`: stopping there
+ * keeps a pattern with many unclosed `(?<` from being read to its end for each of them.
+ */
+const GROUP_PREFIX = /\(\?(?:[:=!]|<[=!]|<[^>(]*>)/y
 
 /** The quantifier at `index` (`*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`, each maybe lazy), if there is one. */
 const quantifierAt = (pattern: string, index: number): Quantifier | undefined => {
