@@ -122,7 +122,7 @@ the operation, else to the first source description that is not an Arazzo docume
 description that is in the document is left out.
 
 Arazzo has no field for who makes a step's call, so every arrow starts at the client (an `arazzoActor` element). As
-in the [Scalar Arazzo plugin's sequence view](arazzo/scalar.md), `x-actor` on a step or its workflow names someone
+in the [Scalar Arazzo plugin's sequence view](arazzo/extensions-actors.md), `x-actor` on a step or its workflow names someone
 else: a source description (its element), or anyone (an `arazzoActor` of their own). The document's `x-actors`
 registry titles and describes them, and its entry with `"client": true` names the client. Documents share an actor
 whose entries match; when two documents title or describe the same actor differently, each gets an element of its own:

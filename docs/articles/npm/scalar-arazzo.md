@@ -209,7 +209,7 @@ createArazzoPlugin({
   "Adoption" band. The success end is named "Welcome home ✓".
 - **Release.** Pages needs `@bielu/scalar-arazzo` 1.1.0 or later.
 
-See [Pages view](../arazzo/scalar.md#pages-view) for the full rules and a screenshot.
+See [Pages and labels](../arazzo/extensions-pages.md) for the full rules and a screenshot.
 
 ## Options
 

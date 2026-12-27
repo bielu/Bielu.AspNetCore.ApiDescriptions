@@ -1,0 +1,71 @@
+# Running workflows
+
+`Bielu.AspNetCore.Arazzo.Scalar.Runner` adds a **Run** button to every workflow shown by
+[Arazzo in Scalar](scalar.md). It is a package of its own because a run makes real calls: without it, the workflows are
+only shown.
+
+## Setup
+
+```sh
+dotnet add package Bielu.AspNetCore.Arazzo.Scalar.Runner
+```
+
+```csharp
+app.MapScalarArazzoAssets();
+app.MapScalarArazzoRunnerAssets();
+app.MapScalarApiReference(options => options
+    .AddDocument("v1", "Shop")
+    .AddArazzoDocument("v1", "Workflows")
+    .WithArazzo()
+    .WithArazzoRunner());
+```
+
+## The run dialog
+
+**Run** opens a dialog laid out like Scalar's own Test Request. **Inputs** has a row for each of the workflow's
+inputs: untick an optional one to leave it out. An input of `format: uuid` that has no default gets a new UUID for
+each run, and inputs that hold objects or arrays are edited as JSON. **Steps** then shows each step as it runs: its
+request, its response or message, its success criteria and its outputs. Closing the dialog doesn't stop the run: the button counts
+the steps, and the workflow overview colors them.
+
+![A finished run: the inputs as a table on the left; on the right every step with its status and duration, and the workflow outputs](../../images/arazzo/scalar-run-workflow.jpg)
+
+## HTTP and Kafka steps
+
+- **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS.
+- **Kafka steps** publish and wait for messages through the
+  [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
+  driver. A channel is reached over the bridge connection with the name of its AsyncAPI server; one that names no
+  server is on all of the document's. A step whose channel matches no connection, or more than one, fails and publishes
+  nothing. Only when the document has no servers at all is the bridge's one connection used, whatever its name.
+- **Receiving:** the bridge must read from the start of a topic, or a step can miss a message published just before it:
+  set `AutoOffsetReset.Earliest` in `ConfigureConsumer`. A run waits up to 5 seconds for the bridge before its first step.
+  After that, a channel that isn't open yet only holds up the step that receives from it.
+
+## Signing in
+
+The page gets Scalar's own Authentication section, once for every source that declares
+security, and uses what is entered there, or on the source's own page, for all workflows. OAuth 2 and
+OpenID Connect work too: register the Scalar page as a redirect URL at the provider. What you enter on
+the workflows page is lost on reload. The dialog shows the same section when a step needs credentials that the
+workflow doesn't get itself, as from a sign-in step.
+
+![The dialog of a workflow that needs credentials, with Scalar's Authentication section above the inputs](../../images/arazzo/scalar-run-workflow-authentication.jpg)
+
+## Asking the reader during a run
+
+A workflow can stop after a step and ask for a decision, such as approving a case once its details have arrived. See
+[Asking the reader](extensions-ask.md).
+
+## Limits
+
+Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
+credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
+
+## Example
+
+The [`ArazzoRunner` example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/ArazzoRunner)
+signs in, opens a page, waits for the Kafka messages that follow and gets the finished report. Three more of its
+workflows [ask the reader](extensions-ask.md): to approve or reject a case once its details have arrived over Kafka, to pick one of three
+priorities, which the next HTTP call sends, and to pick one of three resolutions after the details have arrived. It needs a
+broker on `localhost:9092`: `docker run -p 127.0.0.1:9092:9092 apache/kafka`.

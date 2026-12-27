@@ -5,6 +5,20 @@
 - name: Keeping workflows in step
   href: ci.md
 - name: Scalar
-  href: scalar.md
+  items:
+    - name: Workflows in Scalar
+      href: scalar.md
+    - name: Running workflows
+      href: running-workflows.md
+- name: Extensions
+  items:
+    - name: All extensions
+      href: extensions.md
+    - name: Asking the reader
+      href: extensions-ask.md
+    - name: Actors
+      href: extensions-actors.md
+    - name: Pages and labels
+      href: extensions-pages.md
 - name: AsyncAPI docs →
   href: ../getting-started.md
