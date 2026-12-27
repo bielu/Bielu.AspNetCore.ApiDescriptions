@@ -10,6 +10,8 @@ only shown.
 dotnet add package Bielu.AspNetCore.Arazzo.Scalar.Runner
 ```
 
+It brings the version of `Bielu.AspNetCore.Arazzo.Scalar` it needs, which shows the workflows.
+
 ```csharp
 app.MapScalarArazzoAssets();
 app.MapScalarArazzoRunnerAssets();

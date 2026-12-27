@@ -57,6 +57,32 @@ public class ScalarArazzoRunnerAssetsEndpointTests
     }
 
     [Fact]
+    public async Task ScalarPage_WithTheDocumentedSetup_NeedsNoOtherPackage()
+    {
+        // Arrange: this project only references the runner, as an app that installs it does.
+        await using var app = await StartAsync(endpoints =>
+        {
+            endpoints.MapScalarArazzoAssets();
+            endpoints.MapScalarArazzoRunnerAssets();
+            endpoints.MapScalarApiReference(options => options
+                .AddDocument("v1", "Shop")
+                .AddArazzoDocument("v1", "Workflows")
+                .WithArazzo()
+                .WithArazzoRunner());
+        });
+        var client = app.GetTestClient();
+
+        // Act
+        var html = await client.GetStringAsync("/scalar/");
+        var view = await client.GetAsync("/bielu/scalar/arazzo/plugin.js");
+
+        // Assert
+        html.ShouldContain("/bielu/scalar/arazzo/plugin.js");
+        html.ShouldContain("/bielu/scalar/arazzo-runner/plugin.js");
+        view.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public void MapScalarArazzoRunnerAssets_NullEndpoints_Throws()
     {
         // Arrange

@@ -11,6 +11,8 @@
     <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <PackageReference Include="Scalar.AspNetCore" />
+        <!-- The view the Run button is in: installing the runner is enough, and brings one that has a place for the button. -->
+        <ProjectReference Include="..\Bielu.AspNetCore.Arazzo.Scalar\Bielu.AspNetCore.Arazzo.Scalar.csproj" />
         <ProjectReference Include="..\Bielu.AspNetCore.AsyncApi.Scalar\Bielu.AspNetCore.AsyncApi.Scalar.csproj" />
     </ItemGroup>
 
