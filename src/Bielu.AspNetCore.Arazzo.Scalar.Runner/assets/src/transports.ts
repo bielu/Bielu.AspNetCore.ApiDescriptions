@@ -222,12 +222,12 @@ const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | unde
     const all = Object.keys(servers)
     return all.length ? all : undefined
   }
-  const names = own.map((server) => {
+  const names = own.flatMap((server): unknown[] => {
     const ref = (server as { $ref?: unknown } | null)?.$ref
     return typeof ref === 'string' && ref.startsWith('#/servers/')
-      ? parseJsonPointer(ref.slice(1))[1]
-      : // Resolved already: the server it is a copy of.
-        Object.keys(servers).find((name) => JSON.stringify(deref(root, servers[name])) === JSON.stringify(deref(root, server)))
+      ? [parseJsonPointer(ref.slice(1))[1]]
+      : // Resolved already: the server it is a copy of, or every one it may be when some are the same.
+        Object.keys(servers).filter((name) => JSON.stringify(deref(root, servers[name])) === JSON.stringify(deref(root, server)))
   })
   return names.filter((name) => name !== undefined).map(String)
 }
