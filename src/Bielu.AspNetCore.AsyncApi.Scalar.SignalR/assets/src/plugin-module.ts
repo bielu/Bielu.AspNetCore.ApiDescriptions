@@ -1,6 +1,9 @@
 import { createPluginModule } from '@bielu/scalar-core'
 import SignalRConsole from './components/SignalRConsole.vue'
 import { SIGNALR_PLUGIN_SPEC } from './plugin'
+import { registerRequestElement } from './request-element'
+
+registerRequestElement()
 
 /**
  * ESM entry point for Scalar's `pluginUrls` configuration (built as `dist/scalar-plugin.mjs`).

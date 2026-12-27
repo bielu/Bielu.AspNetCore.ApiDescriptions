@@ -28,6 +28,8 @@ export type ConsolePluginSpec = {
   elementTag: string
   /** The label shown in Scalar's sidebar. */
   sidebarLabel: string
+  /** The custom element tag of the console's button in the header of an AsyncAPI operation, if it has one. */
+  operationActionTag?: string
 }
 
 /** How a console bundle discovers its AsyncAPI documents. */

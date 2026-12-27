@@ -39,6 +39,10 @@ app.MapScalarApiReference(options =>
 });
 ```
 
+Sending a request connects to the hub by itself. In versions of Scalar that let plugins add buttons to AsyncAPI
+operations ([scalar/scalar#11558](https://github.com/scalar/scalar/pull/11558), not released yet), every hub method
+also has a **Test Request** button in its own header, which opens it in a dialog.
+
 ## gRPC Console
 
 The `Bielu.AspNetCore.AsyncApi.Scalar.Grpc` package adds a console for invoking unary and server-streaming gRPC methods over **gRPC-Web**.

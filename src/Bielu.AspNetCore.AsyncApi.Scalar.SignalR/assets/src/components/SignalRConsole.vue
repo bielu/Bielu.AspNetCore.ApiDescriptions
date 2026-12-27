@@ -7,15 +7,20 @@ import {
   HubConnectionState,
   LogLevel,
 } from '@microsoft/signalr'
+import { operationKey } from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
-import { ScalarTextArea } from '@scalar/components/text-area'
+import { ScalarModal, useModal } from '@scalar/components/modal'
 import { ScalarTextInput } from '@scalar/components/text-input'
 import { cva } from '@scalar/use-hooks/useBindCx'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { getAuthState, resolveSignalRAuth } from '../auth'
 import { resolveDocuments } from '../discovery'
+import { callableOperations, openRequest } from '../requests'
 import { loadSignalRHubs } from '../signalr-bindings'
+import SignalRLog from './SignalRLog.vue'
+import SignalRMethod from './SignalRMethod.vue'
 import type {
+  LogEntry,
   SignalRDocumentRef,
   SignalRHubModel,
   SignalROperationModel,
@@ -30,7 +35,6 @@ const props = defineProps<{
 
 type TransportChoice =
   'auto' | 'webSockets' | 'serverSentEvents' | 'longPolling'
-type LogEntry = { time: string; dir: 'in' | 'out' | 'sys'; text: string }
 
 const loading = ref(true)
 const hubs = ref<SignalRHubModel[]>([])
@@ -51,6 +55,11 @@ const results = reactive<Record<string, { ok: boolean; text: string }>>({})
 // Which method is selected per hub (keyed by hubKey), and which message of an op is the active example.
 const selectedMethodIds = reactive<Record<string, string>>({})
 const selectedMessageIndex = reactive<Record<string, number>>({})
+
+// The calls waiting for their answer.
+const busy = reactive<Record<string, boolean>>({})
+// The dialog an operation's own Test Request button opens. It is this console for one method: same connection, same log.
+const requestDialog = useModal()
 
 let connection: HubConnection | null = null
 
@@ -129,24 +138,6 @@ const statePill = cva({
     connected: { true: 'bg-green/18 text-green', false: 'bg-b-2 text-c-2' },
   },
 })
-const methodTag = cva({
-  base: 'bielu-tag',
-  variants: {
-    kind: {
-      invoke: 'bg-blue/16 text-blue',
-      send: 'bg-orange/16 text-orange',
-      event: 'bg-green/16 text-green',
-    },
-  },
-})
-const logBadge = cva({
-  base: 'self-center rounded px-1 text-3xs uppercase',
-  variants: { dir: { in: 'bg-blue/20', out: 'bg-orange/20', sys: 'bg-b-2' } },
-})
-const resultBlock = cva({
-  base: 'bielu-result mt-2.5',
-  variants: { ok: { true: 'border-l-green', false: 'border-l-red' } },
-})
 
 const stateLabel = computed(
   () => HubConnectionState[state.value] ?? 'Disconnected',
@@ -207,10 +198,11 @@ async function disconnect() {
   state.value = HubConnectionState.Disconnected
 }
 
-async function connect() {
+/** Connects to the selected hub; resolves to what went wrong, if anything. */
+async function connect(): Promise<string | undefined> {
   const hub = selectedHub.value
   if (!hub) {
-    return
+    return 'No hub selected.'
   }
   await disconnect()
 
@@ -294,8 +286,11 @@ async function connect() {
     addLog('sys', 'Connected')
   } catch (error: any) {
     state.value = HubConnectionState.Disconnected
-    addLog('sys', `Connection failed: ${error?.message ?? error}`)
+    const problem = `Connection failed: ${error?.message ?? error}`
+    addLog('sys', problem)
+    return problem
   }
+  return undefined
 }
 
 /** Drain a SignalR stream into an array, logging each item as it arrives. */
@@ -315,10 +310,20 @@ function streamAll(target: string, args: unknown[]): Promise<unknown[]> {
 
 async function testRequest(op: SignalROperationModel) {
   const key = opKey(op)
-  if (!connection || !isConnected.value) {
-    results[key] = { ok: false, text: 'Not connected — press Connect first.' }
+  // ScalarButton's `disabled` only sets aria-disabled, so a click still lands here.
+  if (busy[key]) {
     return
   }
+  busy[key] = true
+  try {
+    await call(op, key)
+  } finally {
+    busy[key] = false
+  }
+}
+
+async function call(op: SignalROperationModel, key: string) {
+  delete results[key]
   let args: unknown[]
   try {
     args = parseArgs(invokeArgs[key])
@@ -327,6 +332,11 @@ async function testRequest(op: SignalROperationModel) {
       ok: false,
       text: `Invalid JSON arguments: ${error?.message ?? error}`,
     }
+    return
+  }
+  const problem = isConnected.value ? undefined : await connect()
+  if (problem || !connection) {
+    results[key] = { ok: false, text: problem ?? 'Not connected.' }
     return
   }
   addLog(
@@ -362,11 +372,6 @@ async function testRequest(op: SignalROperationModel) {
 
 function methodLabel(op: SignalROperationModel): string {
   return (op.callType ?? 'invoke').toUpperCase()
-}
-
-/** The method tag's colour: `send` is fire-and-forget, anything else is an invocation. */
-function methodKind(op: SignalROperationModel): 'invoke' | 'send' {
-  return op.callType === 'send' ? 'send' : 'invoke'
 }
 
 /** The example string for a given message of an operation (falls back to an empty array). */
@@ -443,6 +448,42 @@ function detectActiveDocumentSlug(): string | null {
   return slug || null
 }
 
+/** Opens the dialog for the operation whose Test Request button was clicked. */
+function openRequestFor(key: string) {
+  for (const hub of filteredHubs.value) {
+    const op = hub.operations.find(({ id }) => requestKey(hub, id) === key)
+    if (op) {
+      selectedKey.value = hubKey(hub)
+      selectedMethodIds[hubKey(hub)] = op.id
+      requestDialog.show()
+      return
+    }
+  }
+}
+
+const requestKey = (hub: SignalRHubModel, operationId: string) =>
+  operationKey(activeDocumentSlug.value ?? hub.documentName, operationId)
+
+/** Gives the operations of the document this console is in their Test Request button. */
+function addRequestButtons() {
+  callableOperations.value = new Set(
+    filteredHubs.value.flatMap((hub) =>
+      hub.operations
+        .filter((op) => op.direction === 'clientToServer')
+        .map((op) => requestKey(hub, op.id)),
+    ),
+  )
+  openRequest.value = openRequestFor
+}
+
+function removeRequestButtons() {
+  // Scalar mounts the next document's console before it removes this one.
+  if (openRequest.value === openRequestFor) {
+    openRequest.value = null
+    callableOperations.value = new Set()
+  }
+}
+
 async function init() {
   loading.value = true
   hubs.value = await loadSignalRHubs(
@@ -453,13 +494,19 @@ async function init() {
     selectedDocumentName.value = hubs.value[0].documentName
   }
   loading.value = false
+  if (activeDocumentSlug.value && rootEl.value) {
+    addRequestButtons()
+  }
 }
 
 void init()
 onMounted(() => {
   activeDocumentSlug.value = detectActiveDocumentSlug()
 })
-onBeforeUnmount(() => void disconnect())
+onBeforeUnmount(() => {
+  removeRequestButtons()
+  void disconnect()
+})
 </script>
 
 <template>
@@ -607,59 +654,21 @@ onBeforeUnmount(() => void disconnect())
               </label>
             </div>
 
-            <template v-if="selectedMethod">
-              <div class="mt-3.5 flex items-center gap-2.5">
-                <span
-                  :class="methodTag({ kind: methodKind(selectedMethod) })"
-                  >{{ methodLabel(selectedMethod) }}</span
-                >
-                <span class="font-code font-medium">{{
-                  selectedMethod.target
-                }}</span>
-                <span class="text-xxs text-c-3">client → server</span>
-              </div>
-              <p
-                v-if="selectedMethod.summary"
-                class="mt-1.5 mb-0 text-c-3">
-                {{ selectedMethod.summary }}
-              </p>
-
-              <div class="mt-2.5 flex items-center justify-between">
-                <span class="text-xxs text-c-3">Arguments (JSON array)</span>
-                <button
-                  type="button"
-                  class="cursor-pointer border-0 bg-transparent p-0 text-xxs text-blue disabled:cursor-not-allowed disabled:opacity-50"
-                  :disabled="selectedMethod.messages.length === 0"
-                  @click="
-                    applyExample(
-                      selectedMethod,
-                      selectedMessageIndex[opKey(selectedMethod)] ?? 0,
-                    )
-                  ">
-                  ↺ Reset to example
-                </button>
-              </div>
-              <ScalarTextArea
-                v-model="invokeArgs[opKey(selectedMethod)]"
-                class="mt-2.5 p-2.5 font-code text-sm"
-                rows="6"
-                spellcheck="false"
-                placeholder='Arguments as a JSON array, e.g. ["alice", "hello"]' />
-              <div class="mt-2.5 flex items-center justify-between">
-                <span class="text-xxs text-c-3">{{ hubUrl }}</span>
-                <!-- ScalarButton marks itself aria-disabled but still clicks; testRequest reports "not connected". -->
-                <ScalarButton
-                  size="sm"
-                  :disabled="!isConnected"
-                  @click="testRequest(selectedMethod)">
-                  ▶ Test Request
-                </ScalarButton>
-              </div>
-              <pre
-                v-if="results[opKey(selectedMethod)]"
-                :class="resultBlock({ ok: results[opKey(selectedMethod)].ok })"
-                >{{ results[opKey(selectedMethod)].text }}</pre>
-            </template>
+            <SignalRMethod
+              v-if="selectedMethod"
+              v-model:args="invokeArgs[opKey(selectedMethod)]"
+              class="mt-3.5"
+              :busy="!!busy[opKey(selectedMethod)]"
+              :hubUrl="hubUrl"
+              :method="selectedMethod"
+              :result="results[opKey(selectedMethod)]"
+              @reset="
+                applyExample(
+                  selectedMethod,
+                  selectedMessageIndex[opKey(selectedMethod)] ?? 0,
+                )
+              "
+              @send="testRequest(selectedMethod)" />
           </article>
         </div>
 
@@ -667,21 +676,7 @@ onBeforeUnmount(() => void disconnect())
         <div class="min-w-0">
           <!-- Live message log -->
           <h3 class="mt-5 mb-2 text-base font-medium">Messages</h3>
-          <ul class="bielu-log">
-            <li
-              v-for="(entry, index) in log"
-              :key="index"
-              class="flex gap-2 py-0.5">
-              <span class="opacity-55">{{ entry.time }}</span>
-              <span :class="logBadge({ dir: entry.dir })">{{ entry.dir }}</span>
-              <span>{{ entry.text }}</span>
-            </li>
-            <li
-              v-if="log.length === 0"
-              class="text-c-3">
-              No messages yet.
-            </li>
-          </ul>
+          <SignalRLog :entries="log" />
 
           <!-- Server -> client events reference -->
           <h3 class="mt-5 mb-2 text-base font-medium">Events</h3>
@@ -695,7 +690,7 @@ onBeforeUnmount(() => void disconnect())
             :key="op.id"
             class="mb-3.5 bielu-card">
             <div class="flex items-center gap-2.5">
-              <span :class="methodTag({ kind: 'event' })">EVENT</span>
+              <span class="bielu-tag bg-green/16 text-green">EVENT</span>
               <span class="font-code font-medium">{{ op.target }}</span>
               <span class="text-xxs text-c-3">server → client</span>
             </div>
@@ -712,6 +707,50 @@ onBeforeUnmount(() => void disconnect())
         </div>
       </div>
     </template>
+
+    <ScalarModal
+      v-if="selectedMethod"
+      :aria-label="`Test ${selectedMethod.target}`"
+      class="bielu-signalr-modal"
+      maxWidth="720px"
+      size="lg"
+      :state="requestDialog">
+      <div class="flex flex-col gap-4 text-c-1">
+        <div class="flex items-center gap-3">
+          <span :class="statePill({ connected: isConnected })">{{
+            stateLabel
+          }}</span>
+          <span class="flex-1 text-xs text-c-3">{{
+            isConnected
+              ? 'Events from the hub show up below.'
+              : 'Connects when you send the request.'
+          }}</span>
+          <ScalarButton
+            size="sm"
+            variant="outlined"
+            @click="isConnected ? disconnect() : connect()">
+            {{ isConnected ? 'Disconnect' : 'Connect' }}
+          </ScalarButton>
+        </div>
+        <SignalRMethod
+          v-model:args="invokeArgs[opKey(selectedMethod)]"
+          :busy="!!busy[opKey(selectedMethod)]"
+          :hubUrl="hubUrl"
+          :method="selectedMethod"
+          :result="results[opKey(selectedMethod)]"
+          @reset="
+            applyExample(
+              selectedMethod,
+              selectedMessageIndex[opKey(selectedMethod)] ?? 0,
+            )
+          "
+          @send="testRequest(selectedMethod)" />
+        <div>
+          <h3 class="mt-0 mb-2 text-sm font-medium">Messages</h3>
+          <SignalRLog :entries="log" />
+        </div>
+      </div>
+    </ScalarModal>
   </section>
 </template>
 

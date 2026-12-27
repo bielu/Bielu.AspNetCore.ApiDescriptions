@@ -2,6 +2,7 @@ import { bootstrapConsole } from '@bielu/scalar-core'
 import SignalRConsole from './components/SignalRConsole.vue'
 import { SIGNALR_DISCOVERY } from './discovery'
 import { SIGNALR_PLUGIN_SPEC } from './plugin'
+import { registerRequestElement } from './request-element'
 
 export { createSignalRPlugin } from './plugin'
 export { loadSignalRHubs, parseSignalRHubs } from './signalr-bindings'
@@ -24,3 +25,4 @@ bootstrapConsole(
   },
   SignalRConsole,
 )
+registerRequestElement()

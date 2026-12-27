@@ -1,4 +1,5 @@
 import { createConsolePlugin } from '@bielu/scalar-core'
+import { SIGNALR_REQUEST_TAG } from './requests'
 import type { SignalRDocumentRef } from './types'
 
 /** The custom element tag the console is rendered as (registered in `index.ts`). */
@@ -12,6 +13,7 @@ export const SIGNALR_PLUGIN_SPEC = {
   pluginName: SIGNALR_PLUGIN_NAME,
   elementTag: SIGNALR_CONSOLE_TAG,
   sidebarLabel: 'SignalR',
+  operationActionTag: SIGNALR_REQUEST_TAG,
 } as const
 
 /**
