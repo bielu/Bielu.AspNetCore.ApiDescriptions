@@ -29,7 +29,7 @@ Browse JSON-RPC methods and call them over HTTP or WebSocket.
 
 Show the steps and calls in an API workflow.
 
-[Arazzo for JavaScript or CDN](scalar-arazzo.md) · [Arazzo for ASP.NET Core](../arazzo/scalar.md) · [Run workflows](../arazzo/scalar.md#running-workflows)
+[Arazzo for JavaScript or CDN](scalar-arazzo.md) · [Arazzo for ASP.NET Core](../arazzo/scalar.md) · [Run workflows](../arazzo/running-workflows.md)
 
 </div>
 

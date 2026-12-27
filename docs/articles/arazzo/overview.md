@@ -300,10 +300,11 @@ builder.Services.AddArazzo(options =>
   `AddComponentFailureAction` fill `components`. `ParameterReference`, `OnSuccessReference` and
   `OnFailureReference` refer to those entries from workflows and steps, and `WithInputsReference`
   points a workflow's `inputs` at a shared schema.
-- **Questions.** `Ask(message, inputs)` on a step has the [runner in Scalar](scalar.md#asking-the-reader-during-a-run)
+- **Questions.** `Ask(message, inputs)` on a step has the [runner in Scalar](extensions-ask.md)
   stop and ask for inputs of the workflow, and `OnAnswer(input, answer, stepId)` goes to a step by the answer.
 - **Extensions.** `WithExtension(name, value)` adds an `x-*` field to the document, a workflow or a
   step. Parameters, actions and selectors carry their own `Extensions`, because they are model objects.
+  See [Extensions](extensions.md) for the ones these packages read.
 
 All of this reaches the document before it is validated, so a reference to a missing component, a
 literal output, or a 1.1 feature in a document whose `Version` is `ArazzoVersion.V1_0` fails when the
@@ -431,9 +432,9 @@ when a referenced assembly uses the AsyncAPI attributes but none of its channels
 document name isn't a constant, or the step or its `AddAsyncApiSource` is written outside an `AddArazzo` lambda.
 
 > ⚠️ **Security note:** `Bielu.AspNetCore.Arazzo` only *serves* and *validates* workflow documents — it
-> does not execute them. Any future execution engine is intended to be CLI/test-only by design, and would
-> never be exposed as a default ASP.NET Core endpoint: a hosted endpoint that ran arbitrary workflow steps
-> would let a document drive outbound requests from inside your application.
+> does not execute them, and has no endpoint that would: one that ran arbitrary workflow steps would let a document drive
+> outbound requests from inside your application. The optional [runner in Scalar](running-workflows.md) runs them from the
+> reader's browser instead. Only its Kafka steps go through your app, over the broker bridge you map for them.
 
 ## CLI Tool: `dotnet arazzo`
 
@@ -449,5 +450,7 @@ elements as the services and channels of the AsyncAPI documents its steps use. S
 
 ## What's next
 
-A workflow runtime — executing steps, evaluating criteria, and propagating outputs — is the natural next
-piece, exposed through the CLI as a test/automation runner rather than as a hosted endpoint.
+- [Show the workflows in Scalar](scalar.md), and [run them from there](running-workflows.md).
+- [Extensions](extensions.md): ask the reader for a decision, and say who makes a call or which page a step is on.
+
+Workflows run from the browser only so far. Running them from the CLI, for tests and automation, is the natural next piece.
