@@ -2,7 +2,7 @@ import { getAsyncApiDocumentSecurityRequirements, getAsyncApiSecuritySchemes } f
 import { buildRequestSecurity, getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
 import { normalizeArazzoDocument } from '@bielu/scalar-arazzo/helpers/normalize'
-import { resolveStepTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import { resolveStepTarget, resolveWorkflow } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { ArazzoDocument, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 
 type AnyRecord = Record<string, any>
@@ -48,7 +48,7 @@ export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements:
 
 /**
  * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
- * also in the workflows it invokes. A step that sets the `Authorization` header itself, say with the token of a
+ * also in the workflows it invokes or depends on. A step that sets the `Authorization` header itself, say with the token of a
  * sign-in step, needs none.
  */
 export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkflow, documents: AnyRecord): SecuredSource[] => {
@@ -61,6 +61,12 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
       return
     }
     visited.add(current)
+    for (const workflowId of current.dependsOn ?? []) {
+      const needed = resolveWorkflow(document, workflowId, documents)
+      if (needed) {
+        visit(needed.document, needed.workflow)
+      }
+    }
     for (const step of current.steps ?? []) {
       const target = resolveStepTarget(document, step, documents)
       if (target?.kind === 'workflow') {

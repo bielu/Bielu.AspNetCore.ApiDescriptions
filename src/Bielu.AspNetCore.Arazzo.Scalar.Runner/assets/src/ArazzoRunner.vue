@@ -142,7 +142,10 @@ const toAuthorize = computed(() =>
 const steps = reactive<StepRun[]>([])
 /** What the run waits for the reader to say, and where the answer goes. */
 const question = shallowRef<
-  Question & { answer: (inputs: Record<string, unknown>) => void }
+  Question & {
+    values?: Record<string, unknown>
+    answer: (inputs: Record<string, unknown>) => void
+  }
 >()
 /**
  * The passwords this run was given, before it or when it asked, not to be shown. Not read from the form, which
@@ -160,9 +163,13 @@ const ask = (asked: Question) =>
     question.value = {
       ...asked,
       message: asked.message && String(mask(asked.message)),
+      values: asked.suggest
+        ? (exampleWithCheck(asked.schema, asked.document)?.value as
+            Record<string, unknown> | undefined)
+        : undefined,
       answer: (inputs) => {
         question.value = undefined
-        secrets.push(...passwordsIn(arazzo.value, asked.schema, inputs))
+        secrets.push(...passwordsIn(asked.document, asked.schema, inputs))
         resolve(inputs)
       },
     }
