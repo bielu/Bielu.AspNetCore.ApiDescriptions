@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { maskText, maskUrl, maskValue, passwordsIn } from '../src/secrets'
+import { HIDDEN, maskText, maskUrl, maskValue, passwordsIn } from '../src/secrets'
 
 const password = { type: 'string', format: 'password' }
 
