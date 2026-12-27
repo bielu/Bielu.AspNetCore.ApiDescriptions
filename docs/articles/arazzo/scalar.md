@@ -482,7 +482,7 @@ credentials and Scalar's proxy setting. There is no `.Aspire` package for the ru
 
 The [`ArazzoRunner` example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/ArazzoRunner)
 signs in, opens a page, waits for the Kafka messages that follow and gets the finished report. It needs a
-broker on `localhost:9092`: `docker run -p 9092:9092 apache/kafka`.
+broker on `localhost:9092`: `docker run -p 127.0.0.1:9092:9092 apache/kafka`.
 
 ## .NET Aspire
 

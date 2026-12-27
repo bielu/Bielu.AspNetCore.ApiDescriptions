@@ -51,16 +51,16 @@ internal static class Workflows
                 .WithDescription("Wait for the worker to finish the report.")
                 .WithCorrelationId("$steps.openPage.outputs.visitId")
                 .WithTimeout(20_000)
-                .SuccessCriteria("$message.payload#/status == 'Ready'")
-                .Output("rows", "$message.payload#/rows"))
+                .SuccessCriteria("$message.payload#/status == 'Ready'"))
             .Step("getReport", step => step
                 .Operation("getReport")
                 .WithDescription("Get the finished report.")
                 .Parameter("visitId", "$steps.openPage.outputs.visitId", ArazzoParameterLocation.Path)
                 .Parameter("Authorization", "Bearer {$steps.signIn.outputs.token}", ArazzoParameterLocation.Header)
-                .SuccessCriteria("$statusCode == 200"))
+                .SuccessCriteria("$statusCode == 200")
+                .Output("rows", "$response.body#/rows"))
             .Output("visitId", "$steps.openPage.outputs.visitId")
-            .Output("rows", "$steps.reportReady.outputs.rows"));
+            .Output("rows", "$steps.getReport.outputs.rows"));
 
         // No sign-in and no Authorization header: the calls get the credentials entered in the Authentication section.
         options.AddWorkflow("viewReportAuthorized", workflow => workflow
@@ -77,14 +77,14 @@ internal static class Workflows
                 .WithDescription("Wait for the worker to finish the report.")
                 .WithCorrelationId("$steps.openPage.outputs.visitId")
                 .WithTimeout(20_000)
-                .SuccessCriteria("$message.payload#/status == 'Ready'")
-                .Output("rows", "$message.payload#/rows"))
+                .SuccessCriteria("$message.payload#/status == 'Ready'"))
             .Step("getReport", step => step
                 .Operation("getReport")
                 .WithDescription("Get the finished report.")
                 .Parameter("visitId", "$steps.openPage.outputs.visitId", ArazzoParameterLocation.Path)
-                .SuccessCriteria("$statusCode == 200"))
-            .Output("rows", "$steps.reportReady.outputs.rows"));
+                .SuccessCriteria("$statusCode == 200")
+                .Output("rows", "$response.body#/rows"))
+            .Output("rows", "$steps.getReport.outputs.rows"));
 
         options.AddWorkflow("requestReport", workflow => workflow
             .WithSummary("Request a report over Kafka")

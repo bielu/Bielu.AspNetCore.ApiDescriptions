@@ -63,7 +63,7 @@ internal static class Topics
         {
             throw new InvalidOperationException(
                 $"Kafka is not reachable at {bootstrapServers} ({exception.Error.Reason}). "
-                + "Start a broker with: docker run -d -p 9092:9092 apache/kafka:4.4.0",
+                + "Start a broker with: docker run -d -p 127.0.0.1:9092:9092 apache/kafka:4.4.0",
                 exception);
         }
     }
@@ -133,10 +133,11 @@ internal sealed class ReportWorker(
                 {
                     // Someone waits for the answer, so handle the message again rather than go on to the next.
                     logger.LogWarning(
-                        exception, "Could not publish to {AnswerTopic} for the {Topic} message {Key}; trying again",
-                        exception.DeliveryResult.Topic, Topics.PageOpened, received!.Message.Key);
+                        exception, "Could not publish {Id} to {AnswerTopic} for a {Topic} message; trying again",
+                        // Of the answer: a message published from the browser may have no key.
+                        exception.DeliveryResult.Message.Key, exception.DeliveryResult.Topic, Topics.PageOpened);
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
-                    consumer.Seek(received.TopicPartitionOffset);
+                    consumer.Seek(received!.TopicPartitionOffset);
                 }
                 catch (Exception exception) when (exception is JsonException or KafkaException)
                 {
