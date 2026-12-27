@@ -61,6 +61,19 @@ const run = async (root: ParentNode) => {
   await vi.waitFor(() => expect(document.querySelector('[data-run-status]')?.getAttribute('data-run-status')).not.toMatch(/idle|running/))
   await flushPromises()
 }
+/** An input's field: a text input while it hides a password, Scalar's editable line otherwise. */
+const field = (name: string) => document.querySelector<HTMLElement>(`input[data-input="${name}"], [data-input="${name}"] [contenteditable]`)!
+const valueOf = (name: string) => (field(name) as HTMLInputElement).value ?? field(name).textContent
+const type = async (name: string, text: string) => {
+  const target = field(name)
+  if (target instanceof HTMLInputElement) {
+    target.value = text
+  } else {
+    target.textContent = text
+  }
+  target.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
 const statuses = () => [...document.querySelectorAll('.bar-step')].map((step) => `${step.getAttribute('data-step')} ${step.getAttribute('data-status')}`)
 
 describe('the runner plugin', () => {
@@ -137,18 +150,15 @@ describe('the runner plugin', () => {
     const workflow = { ...context.workflow, inputs }
     document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow, document: { ...arazzo, workflows: [workflow] } }))
     await flushPromises()
-    const field = (name: string) => document.querySelector<HTMLInputElement>(`input[data-input="${name}"], [data-input="${name}"] input`)!
     const used: string[] = []
 
     // Act
     for (const typed of [undefined, undefined, 'mine', undefined]) {
       if (typed) {
-        field('visitId').value = typed
-        field('visitId').dispatchEvent(new Event('input', { bubbles: true }))
-        await flushPromises()
+        await type('visitId', typed)
       }
       await run(document)
-      used.push(field('visitId').value)
+      used.push(valueOf('visitId')!)
     }
 
     // Assert
@@ -156,7 +166,140 @@ describe('the runner plugin', () => {
     expect(used[1]).toMatch(/^[0-9a-f-]{36}$/)
     expect(used[1]).not.toBe(used[0])
     expect(used.slice(2)).toEqual(['mine', 'mine'])
-    expect(field('fixed').value).toBe('f')
+    expect(valueOf('fixed')).toBe('f')
+  })
+
+  describe('with inputs of every kind', () => {
+    const inputs = {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string', default: 'a' }, count: { type: 'integer', default: 1 }, fast: { type: 'boolean', default: true }, note: { type: 'string', default: 'n' } },
+    }
+    const open = async () => {
+      const current = { ...workflow, inputs, steps: [{ stepId: 'signIn', operationId: 'signIn', requestBody: { payload: { name: '$inputs.name', count: '$inputs.count', fast: '$inputs.fast', note: '$inputs.note' } } }], outputs: {} }
+      document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: current, document: { ...arazzo, workflows: [current] } }))
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+      await flushPromises()
+    }
+    const sent = () => JSON.parse(fetchMock.mock.calls.at(-1)![1].body)
+
+    it('sends what was typed as the type the schema says', async () => {
+      // Arrange
+      await open()
+
+      // Act
+      await type('count', '1.50')
+      const shown = valueOf('count')
+      await run(document)
+
+      // Assert
+      expect(shown).toBe('1.50')
+      expect(sent()).toEqual({ name: 'a', count: 1.5, fast: true, note: 'n' })
+    })
+
+    it('leaves out a number that was emptied, but not a text', async () => {
+      // Arrange
+      await open()
+
+      // Act
+      await type('count', '')
+      await type('note', '')
+      await run(document)
+
+      // Assert
+      expect(sent()).toEqual({ name: 'a', fast: true, note: '' })
+    })
+
+    it('leaves out an optional input that is not ticked, and never a required one', async () => {
+      // Arrange
+      await open()
+      const box = (name: string) => document.querySelector<HTMLInputElement>(`input[aria-label="Include ${name}"]`)!
+
+      // Act
+      box('note').click()
+      await flushPromises()
+      await run(document)
+
+      // Assert
+      expect(box('name').disabled).toBe(true)
+      expect(box('note').checked).toBe(false)
+      expect(sent()).not.toHaveProperty('note')
+    })
+
+    it('offers a boolean as a list, and sends what was chosen as one', async () => {
+      // Arrange
+      await open()
+      const button = [...document.querySelectorAll<HTMLButtonElement>('.bar-inputs button')].find((entry) => entry.textContent?.trim() === 'true')!
+
+      // Act
+      button.click()
+      await flushPromises()
+      const option = await vi.waitFor(() => [...document.querySelectorAll<HTMLElement>('.bielu-arazzo-runner-modal [role^="menuitem"], .bielu-arazzo-runner-modal [role="option"]')].find((entry) => entry.textContent?.trim() === 'false') ?? expect.fail('no list'))
+      option.click()
+      await flushPromises()
+      await run(document)
+
+      // Assert
+      expect(sent().fast).toBe(false)
+    })
+
+    it('runs on Enter in a field', async () => {
+      // Arrange
+      await open()
+
+      // Act
+      field('name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+      // Assert
+      await vi.waitFor(() => expect(statuses()).toEqual(['signIn succeeded']))
+    })
+  })
+
+  it('shows Authentication for a source only when a step needs its credentials', async () => {
+    // Arrange
+    const shop = {
+      ...documents.shop,
+      components: { securitySchemes: { key: { type: 'apiKey', in: 'header', name: 'X-Key' } } },
+      paths: { '/sign-in': { post: { operationId: 'signIn' } }, '/page': { get: { operationId: 'openPage', security: [{ key: [] }] } } },
+    }
+    const open = { stepId: 'open', operationId: 'openPage' }
+    const nested = { workflowId: 'outer', steps: [{ stepId: 'inner', workflowId: 'needs' }] }
+    const needs = { workflowId: 'needs', steps: [open] }
+    const shown = async (current: object) => {
+      document.body.innerHTML = ''
+      document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: current, documents: { shop }, document: { ...arazzo, workflows: [workflow, needs, nested] } }))
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+      await flushPromises()
+      return [...document.querySelectorAll('.bar-authentication')].map((section) => section.getAttribute('data-source'))
+    }
+
+    // Act & Assert
+    expect(await shown(needs)).toEqual(['shop'])
+    expect(await shown(nested)).toEqual(['shop'])
+    // It signs in itself, and passes the token on.
+    expect(await shown(workflow)).toEqual([])
+  })
+
+  it('opens the list of authentication types in the dialog, not behind it', async () => {
+    // Arrange
+    const shop = {
+      ...documents.shop,
+      security: [{ key: [] }, { login: [] }],
+      components: { securitySchemes: { key: { type: 'apiKey', in: 'header', name: 'X-Key' }, login: { type: 'http', scheme: 'basic' } } },
+    }
+    const current = { workflowId: 'needs', steps: [{ stepId: 'open', operationId: 'openPage' }] }
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: current, documents: { shop }, document: { ...arazzo, workflows: [current] } }))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+    await flushPromises()
+
+    // Act
+    ;[...document.querySelectorAll<HTMLButtonElement>('.bar-authentication button')].find((button) => button.textContent?.includes('Auth Type'))!.click()
+
+    // Assert
+    await vi.waitFor(() => expect(document.querySelector('.bielu-arazzo-runner-modal #bielu-arazzo-runner-popups')?.textContent).toContain('login'))
   })
 
   it('offers nothing where the page hides Test Request', async () => {

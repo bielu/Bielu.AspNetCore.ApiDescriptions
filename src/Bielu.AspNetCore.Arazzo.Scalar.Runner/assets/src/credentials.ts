@@ -1,7 +1,14 @@
 import { getAsyncApiDocumentSecurityRequirements, getAsyncApiSecuritySchemes } from '@scalar/workspace-store/channel-example'
 import { buildRequestSecurity, getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
+import { normalizeArazzoDocument } from '@bielu/scalar-arazzo/helpers/normalize'
+import { resolveStepTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import type { ArazzoDocument, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
+
 type AnyRecord = Record<string, any>
+
+/** A source description and the document loaded for it. */
+export type SecuredSource = { name: string; document: AnyRecord }
 
 /**
  * What the runner reads the credentials of a page from: the part of Scalar's `PluginAuthState` it uses. Plugins get
@@ -38,6 +45,47 @@ export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements:
   root.asyncapi
     ? { schemes: getAsyncApiSecuritySchemes(root as any, { operations: {} }), requirements: getAsyncApiDocumentSecurityRequirements(root as any) as any }
     : { schemes: root.components?.securitySchemes ?? {}, requirements: root.security ?? [] }
+
+/**
+ * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
+ * also in the workflows it invokes. A step that sets the `Authorization` header itself, say with the token of a
+ * sign-in step, needs none.
+ */
+export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkflow, documents: AnyRecord): SecuredSource[] => {
+  const found = new Map<string, SecuredSource>()
+  const visited = new Set<unknown>()
+  const setsAuthorization = (parameters: unknown) =>
+    Array.isArray(parameters) && parameters.some((parameter) => parameter?.in === 'header' && String(parameter.name).toLowerCase() === 'authorization')
+  const visit = (document: ArazzoDocument, current: ArazzoWorkflow) => {
+    if (visited.has(current)) {
+      return
+    }
+    visited.add(current)
+    for (const step of current.steps ?? []) {
+      const target = resolveStepTarget(document, step, documents)
+      if (target?.kind === 'workflow') {
+        const other = target.documentName ? normalizeArazzoDocument(documents[target.documentName]) : document
+        if (target.workflow && other) {
+          visit(other, target.workflow)
+        }
+        continue
+      }
+      const root = target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined
+      if (!root || found.has(target!.documentName!)) {
+        continue
+      }
+      const { requirements } = securityOf(root)
+      // The bridge is called for the document as a whole, an HTTP operation for itself.
+      const needed = (target!.kind === 'operation' && !root.asyncapi ? getSecurityRequirements(requirements, (target as AnyRecord).operation?.security) : requirements) as AnyRecord[]
+      const own = target!.kind === 'operation' && (setsAuthorization(step.parameters) || setsAuthorization((current as AnyRecord).parameters))
+      if (!own && needed.some((requirement) => Object.keys(requirement).length)) {
+        found.set(target!.documentName!, { name: target!.sourceName ?? target!.documentName!, document: root })
+      }
+    }
+  }
+  visit(arazzo, workflow)
+  return [...found.values()]
+}
 
 /**
  * The credentials entered in Scalar's **Authentication** section, chosen as its own Test Request does: from the

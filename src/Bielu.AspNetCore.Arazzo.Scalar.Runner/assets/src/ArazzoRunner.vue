@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import {
+  DataTable,
+  DataTableCell,
+  DataTableCheckbox,
+  DataTableInput,
+  DataTableRow,
+} from '@scalar/api-client/components/data-table'
+import { CollapsibleSection } from '@scalar/api-client/components/layout'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarModal, useModal } from '@scalar/components/modal'
+import { ScalarTeleportRoot } from '@scalar/components/teleport'
 import { ScalarTextArea } from '@scalar/components/text-area'
-import { ScalarTextInput } from '@scalar/components/text-input'
 import {
   computed,
   onBeforeUnmount,
@@ -22,7 +30,8 @@ import type {
   PluginEventBus,
   PluginNavigationEntry,
 } from '@bielu/scalar-arazzo/types'
-import { scalarCredentials } from './credentials'
+import AuthenticationSections from './AuthenticationSections.vue'
+import { scalarCredentials, sourcesToAuthorize } from './credentials'
 import { runWorkflow, type RunResult, type StepRun } from './engine'
 import { runProgressEvent } from '@bielu/scalar-arazzo/helpers/run-progress'
 import RunStep from './RunStep.vue'
@@ -52,14 +61,21 @@ const arazzo = computed(() => normalizeArazzoDocument(props.document))
 
 type Field = {
   name: string
-  type: 'text' | 'password' | 'number' | 'checkbox'
+  type: 'text' | 'password' | 'number' | 'boolean'
+  /** The values to choose from, when there are only some. */
+  options?: string[]
+  required: boolean
   description?: string
 }
 
 const schema = computed(
   () =>
     resolveLocalRef(arazzo.value, props.workflow?.inputs) as
-      { properties?: Record<string, Record<string, unknown>> } | undefined,
+      | {
+          properties?: Record<string, Record<string, unknown>>
+          required?: string[]
+        }
+      | undefined,
 )
 
 /** A field per input when they are all plain values; otherwise the inputs are edited as JSON. */
@@ -67,22 +83,23 @@ const fields = computed((): Field[] | undefined => {
   const entries = Object.entries(schema.value?.properties ?? {})
   const result = entries.flatMap(([name, value]): Field[] => {
     const type = [value.type].flat().find((candidate) => candidate !== 'null')
-    const description =
-      typeof value.description === 'string' ? value.description : undefined
+    const field = {
+      name,
+      options: Array.isArray(value.enum) ? value.enum.map(String) : undefined,
+      required: schema.value?.required?.includes(name) ?? false,
+      description:
+        typeof value.description === 'string' ? value.description : undefined,
+    }
     switch (type) {
       case 'string':
         return [
-          {
-            name,
-            type: value.format === 'password' ? 'password' : 'text',
-            description,
-          },
+          { ...field, type: value.format === 'password' ? 'password' : 'text' },
         ]
       case 'integer':
       case 'number':
-        return [{ name, type: 'number', description }]
+        return [{ ...field, type: 'number' }]
       case 'boolean':
-        return [{ name, type: 'checkbox', description }]
+        return [{ ...field, type: 'boolean', options: ['true', 'false'] }]
       default:
         return []
     }
@@ -90,7 +107,10 @@ const fields = computed((): Field[] | undefined => {
   return result.length === entries.length ? result : undefined
 })
 
+/** What the fields hold. The table's inputs only know text: {@link inputsOf} makes numbers and booleans of it. */
 const values = ref<Record<string, unknown>>({})
+/** The optional inputs a run is started without. */
+const omitted = ref<Record<string, boolean>>({})
 const json = ref('{}')
 const inputError = ref<string>()
 
@@ -136,17 +156,49 @@ const reset = () => {
   }
   values.value = JSON.parse(JSON.stringify(example)) as Record<string, unknown>
   json.value = JSON.stringify(example, null, 2)
+  omitted.value = {}
   inputError.value = undefined
 }
 watch(schema, reset, { immediate: true })
 
-const setValue = (field: Field, value: unknown) => {
-  values.value = {
-    ...values.value,
-    [field.name]:
-      field.type === 'number' && value !== '' ? Number(value) : value,
-  }
+const setValue = (field: Field, value: string | number) => {
+  values.value = { ...values.value, [field.name]: value }
+  omitted.value = { ...omitted.value, [field.name]: false }
 }
+
+/** The inputs to run with: the ones ticked, each of the type its schema says. */
+const inputsOf = (all: Field[]) =>
+  Object.fromEntries(
+    all
+      .filter(
+        ({ name, type }) =>
+          !omitted.value[name] &&
+          // An emptied text is still a text; an emptied number or boolean is nothing.
+          (values.value[name] !== '' || ['text', 'password'].includes(type)),
+      )
+      .map(({ name, type }) => {
+        const value = values.value[name]
+        if (typeof value !== 'string') {
+          return [name, value]
+        }
+        if (type === 'boolean' && ['true', 'false'].includes(value)) {
+          return [name, value === 'true']
+        }
+        // What isn't a number goes as it is: the operation says what is wrong with it.
+        return type === 'number' &&
+          value.trim() &&
+          Number.isFinite(Number(value))
+          ? [name, Number(value)]
+          : [name, value]
+      }),
+  )
+
+/** The sources this workflow calls that ask for credentials. */
+const toAuthorize = computed(() =>
+  arazzo.value && props.workflow
+    ? sourcesToAuthorize(arazzo.value, props.workflow, props.documents ?? {})
+    : [],
+)
 
 const steps = reactive<StepRun[]>([])
 const result = shallowRef<RunResult>()
@@ -240,8 +292,10 @@ const run = async () => {
     values.value = { ...values.value, ...generate(), ...typed }
   }
   generatedUsed = true
-  let inputs = values.value
-  if (!fields.value) {
+  let inputs: Record<string, unknown>
+  if (fields.value) {
+    inputs = inputsOf(fields.value)
+  } else {
     try {
       inputs = JSON.parse(json.value) as Record<string, unknown>
       inputError.value = undefined
@@ -270,6 +324,13 @@ const run = async () => {
   } finally {
     clearInterval(ticker)
     running.value = false
+  }
+}
+
+const runOnEnter = (event: KeyboardEvent) => {
+  // Enter also picks a suggestion of an input method.
+  if (!event.isComposing) {
+    void run()
   }
 }
 
@@ -306,6 +367,9 @@ const mask = (value: unknown): unknown => {
   }
   return visit(value)
 }
+
+/** No variables: an input is sent as it is typed. */
+const environment = { color: '', variables: [] }
 
 const title = computed(
   () => props.workflow?.summary || props.workflow?.workflowId || '',
@@ -399,102 +463,133 @@ const available = computed(
             "
             :style="{ width: `${progress}%` }" />
         </div>
-        <div class="flex min-h-0 flex-1 flex-col md:flex-row">
-          <form
-            class="bar-inputs flex shrink-0 flex-col gap-3 overflow-auto border-b border-b-border p-4 md:w-72 md:border-r md:border-b-0 md:border-r-border"
-            @submit.prevent="run">
-            <div class="flex items-center justify-between">
-              <span class="bielu-caption">Inputs</span>
-              <button
-                v-if="schema"
-                class="cursor-pointer border-0 bg-transparent p-0 text-xs text-c-3 hover:text-c-1"
-                type="button"
-                @click="reset">
-                Reset
-              </button>
-            </div>
-            <p
-              v-if="fields && !fields.length"
-              class="m-0 text-xs text-c-3">
-              This workflow takes no inputs.
-            </p>
-            <template v-if="fields">
-              <label
-                v-for="field in fields"
-                :key="field.name"
-                class="flex flex-col gap-1 text-xs text-c-2"
-                :title="field.description">
-                {{ field.name }}
-                <input
-                  v-if="field.type === 'checkbox'"
-                  :checked="values[field.name] === true"
-                  class="self-start"
-                  type="checkbox"
-                  @change="
-                    setValue(field, ($event.target as HTMLInputElement).checked)
-                  " />
-                <ScalarTextInput
-                  v-else
-                  class="px-2 py-1.5 text-sm"
-                  :data-input="field.name"
-                  :modelValue="String(values[field.name] ?? '')"
-                  :type="field.type"
-                  @update:modelValue="setValue(field, $event)" />
-              </label>
-              <!-- Enter in a field runs the workflow. -->
-              <button
-                class="hidden"
-                type="submit" />
-            </template>
-            <ScalarTextArea
-              v-else
-              v-model="json"
-              aria-label="Inputs"
-              class="p-2.5 font-code text-xs"
-              rows="12"
-              spellcheck="false" />
-            <p
-              v-if="inputError"
-              class="m-0 text-xs text-red"
-              role="alert">
-              {{ inputError }}
-            </p>
-            <p class="m-0 mt-auto text-xs text-c-3">
-              Runs from this page: it calls the real operations and sends real
-              messages.
-            </p>
-          </form>
-          <div class="bar-progress-list min-h-0 min-w-0 flex-1 overflow-auto">
-            <p
-              v-if="!steps.length && !result"
-              class="m-0 p-4 text-sm text-c-3">
-              Each step shows up here as it runs.
-            </p>
-            <ol class="m-0 list-none p-0">
-              <RunStep
-                v-for="step in steps"
-                :key="step.path"
-                :mask="mask"
-                :now="now"
-                :step="step" />
-            </ol>
+        <!-- Lists open in here: at the end of the page, where they go otherwise, they are behind the dialog. -->
+        <ScalarTeleportRoot id="bielu-arazzo-runner-popups">
+          <div
+            class="bar-columns scalar-app scalar-client flex min-h-0 flex-1 flex-col leading-normal md:flex-row">
+            <!-- Laid out as Scalar's Test Request: what goes in on the left, what comes out on the right. -->
             <div
-              v-if="result"
-              class="bar-result p-4">
+              class="bar-request custom-scroll min-w-0 shrink-0 overflow-y-auto border-b md:w-1/2 md:border-r md:border-b-0">
+              <AuthenticationSections
+                :options="options"
+                sectionClass="bar-authentication"
+                :sources="toAuthorize" />
+              <CollapsibleSection
+                class="bar-inputs"
+                :itemCount="fields?.length">
+                <template #title>Inputs</template>
+                <template
+                  v-if="schema && (!fields || fields.length)"
+                  #actions>
+                  <ScalarButton
+                    class="bar-reset h-fit px-1 py-0.5"
+                    size="sm"
+                    variant="ghost"
+                    @click="reset">
+                    Reset
+                  </ScalarButton>
+                </template>
+                <p
+                  v-if="fields && !fields.length"
+                  class="m-0 border-t px-3 py-2 text-sm text-c-3">
+                  This workflow takes no inputs.
+                </p>
+                <DataTable
+                  v-else-if="fields"
+                  :columns="['32px', 'minmax(96px, 2fr)', '3fr']">
+                  <DataTableRow
+                    v-for="field in fields"
+                    :key="field.name">
+                    <DataTableCheckbox
+                      :ariaLabel="`Include ${field.name}`"
+                      class="!border-r"
+                      :disabled="field.required"
+                      :modelValue="!omitted[field.name]"
+                      @update:modelValue="
+                        omitted = { ...omitted, [field.name]: !$event }
+                      " />
+                    <DataTableCell :title="field.description">
+                      <span
+                        class="min-w-0 self-center truncate px-2"
+                        :class="omitted[field.name] ? 'text-c-3' : 'text-c-1'"
+                        >{{ field.name }}</span
+                      >
+                    </DataTableCell>
+                    <!-- Enter in a field runs the workflow. -->
+                    <DataTableInput
+                      :aria-label="field.name"
+                      :canAddCustomEnumValue="false"
+                      :data-input="field.name"
+                      :enum="field.options"
+                      :environment="environment"
+                      :modelValue="String(values[field.name] ?? '')"
+                      :required="field.required"
+                      :type="field.type === 'password' ? 'password' : 'text'"
+                      :withFakeData="false"
+                      v-bind="
+                        field.type === 'password'
+                          ? {}
+                          : { withVariables: false }
+                      "
+                      @keydown.enter="runOnEnter"
+                      @update:modelValue="setValue(field, $event)" />
+                  </DataTableRow>
+                </DataTable>
+                <ScalarTextArea
+                  v-else
+                  v-model="json"
+                  aria-label="Inputs"
+                  class="rounded-none border-t p-3 font-code text-xs shadow-none"
+                  rows="12"
+                  spellcheck="false" />
+              </CollapsibleSection>
               <p
-                v-if="result.error"
-                class="m-0 text-sm text-red">
+                v-if="inputError"
+                class="bar-input-error m-0 px-3 pt-2 text-sm text-red"
+                role="alert">
+                {{ inputError }}
+              </p>
+              <p class="m-0 px-3 py-2 text-xs text-c-3">
+                Runs from this page: it calls the real operations and sends real
+                messages.
+              </p>
+            </div>
+            <div
+              class="bar-progress-list custom-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
+              <CollapsibleSection :itemCount="steps.length">
+                <template #title>Steps</template>
+                <p
+                  v-if="!steps.length"
+                  class="m-0 border-t px-3 py-2 text-sm text-c-3">
+                  Each step shows up here as it runs.
+                </p>
+                <ol
+                  v-else
+                  class="m-0 list-none border-t p-0">
+                  <RunStep
+                    v-for="step in steps"
+                    :key="step.path"
+                    :mask="mask"
+                    :now="now"
+                    :step="step" />
+                </ol>
+              </CollapsibleSection>
+              <p
+                v-if="result?.error"
+                class="bar-result m-0 px-3 py-2 text-sm text-red">
                 {{ result.error }}
               </p>
-              <template v-if="Object.keys(outputs).length">
-                <div class="bielu-caption">Workflow outputs</div>
-                <pre class="bielu-result mt-1 border-l-green">{{
-                  formatValue(mask(outputs))
-                }}</pre>
-              </template>
+              <CollapsibleSection
+                v-if="result && Object.keys(outputs).length"
+                class="bar-result">
+                <template #title>Workflow outputs</template>
+                <pre
+                  class="m-0 border-t px-3 py-2 font-code text-xs wrap-anywhere whitespace-pre-wrap"
+                  >{{ formatValue(mask(outputs)) }}</pre>
+              </CollapsibleSection>
             </div>
           </div>
-        </div>
+        </ScalarTeleportRoot>
       </div>
     </ScalarModal>
   </div>

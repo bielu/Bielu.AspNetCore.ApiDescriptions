@@ -4,9 +4,36 @@
  * to its modal, which renders in a portal at the end of <body>.
  */
 @import "@bielu/scalar-core/tailwind.css";
+/*
+ * What Scalar's client components are styled with besides utilities, keyed to the version bundled here. Among it is
+ * the rule that hides a password: Scalar's field is a text input, so the page's stylesheet can't be relied on.
+ */
+@import "@scalar/api-client/vue-styles.css";
 
-@source "../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarModal,ScalarTextArea,ScalarTextInput}/*.js";
-@source "../../../../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarModal,ScalarTextArea,ScalarTextInput}/*.js";
+/* As @headlessui/tailwindcss defines them, for Scalar's collapsible sections. */
+@custom-variant ui-open {
+  &[data-headlessui-state~="open"] {
+    @slot;
+  }
+  :where([data-headlessui-state~="open"]) & {
+    @slot;
+  }
+}
+@custom-variant ui-not-open {
+  &[data-headlessui-state]:not([data-headlessui-state~="open"]) {
+    @slot;
+  }
+  :where([data-headlessui-state]:not([data-headlessui-state~="open"])) &:not([data-headlessui-state]) {
+    @slot;
+  }
+}
+
+@source "../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarIcon,ScalarIconButton,ScalarLoading,ScalarModal,ScalarTextArea}/*.js";
+@source "../../../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarIcon,ScalarIconButton,ScalarLoading,ScalarModal,ScalarTextArea}/*.js";
+@source "../node_modules/@scalar/api-client/dist/v2/components/{code-input,data-table,layout}/*.js";
+@source "../node_modules/@scalar/api-client/dist/v2/blocks/scalar-auth-selector-block/**/*.js";
+@source "../../../../node_modules/@scalar/api-client/dist/v2/components/{code-input,data-table,layout}/*.js";
+@source "../../../../node_modules/@scalar/api-client/dist/v2/blocks/scalar-auth-selector-block/**/*.js";
 @source "./*.vue";
 
 bielu-arazzo-runner,

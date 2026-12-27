@@ -455,12 +455,13 @@ app.MapScalarApiReference(options => options
     .WithArazzoRunner());
 ```
 
-**Run** asks for the workflow's inputs, with a new UUID for each run in an input of `format: uuid` that has no
-default. It then shows each step as it runs: its request, its response or
-message, its success criteria and its outputs. Closing the dialog doesn't stop the run: the button counts
+**Run** opens a dialog laid out like Scalar's own Test Request. **Inputs** has a row for each of the workflow's
+inputs: untick an optional one to leave it out. An input of `format: uuid` that has no default gets a new UUID for
+each run, and inputs that hold objects or arrays are edited as JSON. **Steps** then shows each step as it runs: its
+request, its response or message, its success criteria and its outputs. Closing the dialog doesn't stop the run: the button counts
 the steps, and the workflow overview colors them.
 
-![A finished run: every step with its status and duration, and the workflow outputs](../../images/arazzo/scalar-run-workflow.jpg)
+![A finished run: the inputs as a table on the left; on the right every step with its status and duration, and the workflow outputs](../../images/arazzo/scalar-run-workflow.jpg)
 
 - **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS.
 - **Kafka steps** publish and wait for messages through the
@@ -471,7 +472,10 @@ the steps, and the workflow overview colors them.
 - **Signing in:** the page gets Scalar's own Authentication section, once for every source that declares
   security, and uses what is entered there, or on the source's own page, for all workflows. OAuth 2 and
   OpenID Connect work too: register the Scalar page as a redirect URL at the provider. What you enter on
-  the workflows page is lost on reload.
+  the workflows page is lost on reload. The dialog shows the same section when a step needs credentials that the
+  workflow doesn't get itself, as from a sign-in step.
+
+  ![The dialog of a workflow that needs credentials, with Scalar's Authentication section above the inputs](../../images/arazzo/scalar-run-workflow-authentication.jpg)
 
 Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
 credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
