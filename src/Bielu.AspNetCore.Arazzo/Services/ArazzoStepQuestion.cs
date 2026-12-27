@@ -55,9 +55,19 @@ internal sealed class ArazzoStepQuestion(string message, IReadOnlyList<string> i
 
     private string? FirstUnknown(JsonObject? properties) => inputs.FirstOrDefault(input => properties?.ContainsKey(input) != true);
 
+    // What ends a Runtime Expression in a condition, which has no way to quote a name.
+    private static bool EndsExpression(char character) => char.IsWhiteSpace(character) || "{}()[]'\"`,;=<>!&|#".Contains(character);
+
     /// <summary>A success action that goes to a step when the reader gave an answer.</summary>
     public static ArazzoSuccessAction GoTo(string input, JsonValue answer, string stepId)
     {
+        if (input.Any(EndsExpression))
+        {
+            throw new ArgumentException(
+                $"A condition can't read the input '{input}', because of the characters in its name; give it a name such as '{string.Concat(input.Where(character => !EndsExpression(character)))}'.",
+                nameof(input));
+        }
+
         var text = answer.TryGetValue<string>(out var value) ? value : answer.ToJsonString();
         return new ArazzoSuccessAction
         {

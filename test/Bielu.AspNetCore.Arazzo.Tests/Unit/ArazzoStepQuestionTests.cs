@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Bielu.Arazzo.Models;
 using Bielu.AspNetCore.Arazzo.Extensions;
 using Bielu.AspNetCore.Arazzo.Services;
@@ -156,6 +157,51 @@ public class ArazzoStepQuestionTests
         await Should.ThrowAsync<ArgumentException>(() => BuildStepAsync(s => s.Ask("Pay?")));
         await Should.ThrowAsync<ArgumentException>(() => BuildStepAsync(s => s.Ask("Pay?", "decision", "")));
     }
+
+    [Theory]
+    [InlineData("decision label")]
+    [InlineData("a=b")]
+    [InlineData("it's")]
+    [InlineData("a#b")]
+    [InlineData("a[0]")]
+    public async Task OnAnswer_ForNameAConditionCannotRead_Throws(string input)
+        => (await Should.ThrowAsync<ArgumentException>(() => BuildStepAsync(
+                s => s.Ask("Pay?", input).OnAnswer(input, "approve", "next"),
+                w => w.WithInputs(InputsNamed(input)))))
+            .Message.ShouldContain($"can't read the input '{input}'");
+
+    [Theory]
+    [InlineData("decision-label")]
+    [InlineData("order.decision")]
+    [InlineData("decyzja_ż")]
+    public async Task OnAnswer_ForNameAConditionCanRead_WritesIt(string input)
+    {
+        // Act
+        var step = await BuildStepAsync(s => s.Ask("Pay?", input).OnAnswer(input, "approve", "next"), w => w.WithInputs(InputsNamed(input)));
+
+        // Assert
+        Condition(step).ShouldBe($"$inputs.{input} == 'approve'");
+    }
+
+    [Fact]
+    public async Task Ask_ForNameAConditionCannotRead_IsAllowed()
+    {
+        // Act
+        var step = await BuildStepAsync(s => s.Ask("Pay?", "decision label"), w => w.WithInputs(InputsNamed("decision label")));
+
+        // Assert
+        step.Extensions!.ShouldContainKey("x-ask");
+    }
+
+    private static JsonTypeInfo InputsNamed(string name) => new JsonSerializerOptions
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers = { type => type.Properties.Where(property => property.Name == "Value").ToList().ForEach(property => property.Name = name) },
+        },
+    }.GetTypeInfo(typeof(Named));
+
+    private sealed record Named(string Value);
 
     [Fact]
     public async Task OnAnswer_WithInvalidArguments_Throws()

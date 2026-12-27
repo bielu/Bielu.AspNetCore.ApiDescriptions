@@ -502,7 +502,10 @@ public sealed class ArazzoStepBuilder
     /// Goes to a step when the reader gives an answer to what <see cref="Ask"/> asked. Without a match, the
     /// workflow goes on with the next step.
     /// </summary>
-    /// <param name="input">The name of the input asked for.</param>
+    /// <param name="input">
+    /// The name of the input asked for. A name with spaces, operators, quotes, brackets or <c>#</c> in it throws, since a
+    /// condition can't read it.
+    /// </param>
     /// <param name="answer">The answer, one of the values of the input's <c>enum</c> if it has one.</param>
     /// <param name="stepId">The step to go to, in this workflow.</param>
     public ArazzoStepBuilder OnAnswer(string input, string answer, string stepId)
