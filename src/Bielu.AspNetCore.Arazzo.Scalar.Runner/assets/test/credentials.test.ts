@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ArazzoAuthentication from '../src/ArazzoAuthentication.vue'
 import { createWorkflowAuth, workflowAuth } from '../src/workflow-auth'
-import { scalarCredentials, type AuthState } from '../src/credentials'
+import { scalarCredentials, sourcesToAuthorize, type AuthState } from '../src/credentials'
 import { brokerTransport, httpTransport } from '../src/transports'
 
 const operation = (security?: unknown) => ({ operationId: 'open', ...(security ? { security } : {}) })
@@ -28,6 +28,27 @@ const bearer = { type: 'http', 'x-scalar-secret-username': '', 'x-scalar-secret-
 const stateOf = (secrets: Record<string, unknown>, selected?: unknown, document = 'shop'): AuthState => ({
   getAuthSecrets: (documentName, scheme) => (documentName === document ? secrets[scheme] : undefined),
   getAuthSelectedSchemas: ({ documentName }) => (documentName === document ? selected : undefined),
+})
+
+describe('sourcesToAuthorize', () => {
+  it('has the sources of the workflows a workflow depends on, also when they depend on each other', () => {
+    // Arrange
+    const arazzo = {
+      arazzo: '1.1.0',
+      sourceDescriptions: [{ name: 'shop', url: 'http://shop.test/openapi.json', type: 'openapi' }],
+      workflows: [
+        { workflowId: 'main', dependsOn: ['init', 'gone'], steps: [] },
+        { workflowId: 'init', dependsOn: ['main'], steps: [{ stepId: 'open', operationId: 'open' }] },
+      ],
+    }
+    const documents = { shop: { ...shop, paths: { '/open': { get: operation() } } } }
+
+    // Act
+    const result = sourcesToAuthorize(arazzo, arazzo.workflows[0]!, documents)
+
+    // Assert
+    expect(result.map((source) => source.name)).toEqual(['shop'])
+  })
 })
 
 describe('scalarCredentials', () => {
