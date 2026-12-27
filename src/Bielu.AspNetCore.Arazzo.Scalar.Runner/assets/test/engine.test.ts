@@ -739,6 +739,46 @@ describe('runWorkflow: retry', () => {
     expect(calls.at(-1)!.parameters).toEqual([{ name: 'token', in: 'header', value: 'new' }])
     expect(records.map((record) => [record.stepId, record.depth])).toEqual([['a', 0], ['b', 0], ['c', 0], ['login', 1]])
   })
+
+  it.each<[string, AnyRecord, string[], string]>([
+    ['the step it names fails', { stepId: 'a' }, ['a', 'b', 'a'], 'Step b was not retried, step a failed: HTTP 503'],
+    ['the workflow it names fails', { workflowId: 'broken' }, ['a', 'b', 'c'], 'Step b was not retried, workflow broken failed: Step c failed: HTTP 500'],
+    ['the workflow it names cannot start', { workflowId: 'blocked' }, ['a', 'b'], 'Step b was not retried, workflow blocked failed: The runner cannot run broken first, which workflow blocked depends on'],
+    ['the step it names is unknown', { stepId: 'nowhere' }, ['a', 'b'], 'Action again retries after the unknown step nowhere'],
+    ['the workflow it names is unknown', { workflowId: 'nowhere' }, ['a', 'b'], 'Action again retries after the unknown workflow nowhere'],
+  ])('does not try again when %s', async (_, first, expected, error) => {
+    // Arrange
+    const main = workflow([{ stepId: 'a', operationId: 'a' }, { stepId: 'b', operationId: 'b', onFailure: [{ name: 'again', type: 'retry', retryLimit: 3, ...first }] as ArazzoStep['onFailure'] }])
+    const broken: ArazzoWorkflow = { workflowId: 'broken', steps: [{ stepId: 'c', operationId: 'c' }] }
+    const blocked: ArazzoWorkflow = { workflowId: 'blocked', dependsOn: ['broken'], steps: [{ stepId: 'login', operationId: 'login' }] }
+
+    // Act
+    const { result, steps } = await run([main, broken, blocked], { answers: { a: [answer(), answer(503)], b: answer(500), c: answer(500) } })
+
+    // Assert
+    expect(log).toEqual(expected)
+    expect(result).toMatchObject({ status: 'failed', error })
+    expect(steps.find((step) => step.path === 'b')).toMatchObject({ status: 'failed', activity: undefined })
+  })
+
+  it.each([
+    ['tries again when the step it names chooses the same action', 'open', ['a', 'c', 'b', 'a', 'b']],
+    ['follows the step it names when that chooses another action', 'closed', ['a', 'c', 'b', 'a']],
+  ])('%s', async (_, state, expected) => {
+    // Arrange: a step between the two, which a retry must not repeat.
+    const main = workflow([
+      { stepId: 'a', operationId: 'a', onSuccess: [{ name: 'closed', type: 'end', criteria: [{ condition: "$response.body#/state == 'closed'" }] }, { name: 'open', type: 'goto', stepId: 'c' }] },
+      { stepId: 'c', operationId: 'c' },
+      { stepId: 'b', operationId: 'b', onFailure: [{ name: 'again', type: 'retry', stepId: 'a' }] },
+    ])
+
+    // Act
+    const { result } = await run([main], { answers: { a: [answer(200, { state: 'open' }), answer(200, { state })], b: [answer(500), answer()] } })
+
+    // Assert
+    expect(log).toEqual(expected)
+    expect(result).toEqual({ status: 'succeeded', outputs: {}, error: undefined })
+  })
 })
 
 describe('runWorkflow: nested workflows', () => {
@@ -1417,6 +1457,90 @@ describe('runWorkflow: asking the reader', () => {
       expect(log).toEqual(['a', 'b', 'a', 'b'])
       expect(ask.mock.calls.map(([question]) => question.message)).toEqual(['Pay 250 to Ada?', 'Pay 900 to Ada?'])
       expect(result.status).toBe('succeeded')
+    })
+
+    const [details, approve, reject] = retried.steps as [ArazzoStep, ArazzoStep, ArazzoStep]
+    const [approved, rejected] = details.onSuccess as [AnyRecord, AnyRecord]
+    const deciding = (...onSuccess: AnyRecord[]) => ({ ...details, onSuccess }) as ArazzoStep
+
+    it.each<[string, ArazzoStep[], string[]]>([
+      ['a step', [details, approve, reject], ['a', 'b', 'a', 'c']],
+      ['the end', [deciding(approved, { ...rejected, type: 'end', stepId: undefined }), approve, reject], ['a', 'b', 'a']],
+      ['another workflow', [deciding(approved, { ...rejected, stepId: undefined, workflowId: 'other' }), approve, reject], ['a', 'b', 'a', 'login']],
+      ['no action, so to the next step', [deciding(approved), reject, approve], ['a', 'b', 'a', 'c', 'b']],
+    ])('follows another answer than the last, which leads to %s', async (_, steps, expected) => {
+      // Arrange: where rejecting goes on to approving, that has its own way out.
+      const given = ['approve', 'reject']
+      const other: ArazzoWorkflow = { workflowId: 'other', steps: [{ stepId: 'login', operationId: 'login' }] }
+
+      // Act
+      const { result, steps: records } = await run([{ ...retried, steps }, other], { answers: refreshed, ask: async () => ({ decision: given.shift() }) })
+
+      // Assert
+      expect(log).toEqual(expected)
+      expect(result).toMatchObject({ status: 'succeeded', error: undefined })
+      expect(records.filter((record) => record.status === 'waiting' || record.activity)).toEqual([])
+    })
+
+    it('keeps to the retry limit when the new answer leads to the step again', async () => {
+      // Arrange
+      const given = [{ decision: 'approve' }, { decision: 'approve', reason: 'Still fine' }]
+
+      // Act
+      const { result } = await run([retried], { answers: { ...refreshed, b: answer(503) }, ask: async () => given.shift()! })
+
+      // Assert
+      expect(log).toEqual(['a', 'b', 'a', 'b'])
+      expect(result).toMatchObject({ status: 'failed', error: 'Step approve failed: HTTP 503' })
+    })
+
+    it.each<[string, AnyRecord[], string, string[]]>([
+      ['tries again when it has no actions', [], 'reject', ['b', 'a', 'b']],
+      ['tries again when the answer leads back', [approved], 'approve', ['b', 'a', 'b']],
+      ['follows the answer', [{ ...rejected, type: 'end', stepId: undefined }], 'reject', ['b', 'a']],
+      ['goes on to the next step when the answer has no action', [approved], 'reject', ['b', 'a', 'c']],
+    ])('%s, after a question only asked for the retry', async (_, actions, decision, expected) => {
+      // Act
+      const { result } = await run([{ ...retried, steps: [approve, deciding(...actions), reject] }], { answers: { ...refreshed, b: [answer(503), answer()] }, ask: async () => ({ decision }) })
+
+      // Assert
+      expect(log).toEqual(expected)
+      expect(result.status).toBe('succeeded')
+    })
+
+    describe('in a workflow it invokes', () => {
+      const asks: ArazzoWorkflow = { ...review, workflowId: 'review', steps: [{ ...details, onSuccess: undefined } as ArazzoStep] }
+      const when = (decision: string, action: AnyRecord) => ({ name: decision, criteria: [{ condition: `$workflows.review.inputs.decision == '${decision}'` }], ...action })
+      const nested: ArazzoStep = { stepId: 'nested', workflowId: 'review' }
+      const act = { ...approve, onFailure: [{ name: 'refresh', type: 'retry', stepId: 'nested' }] } as ArazzoStep
+
+      it.each([
+        ['approve', ['a', 'login', 'b', 'a', 'b']],
+        ['reject', ['a', 'login', 'b', 'a', 'login', 'c']],
+      ])('follows only another answer than the last, which a later step acts on (%s)', async (second, expected) => {
+        // Arrange
+        const load = { stepId: 'load', operationId: 'login', onSuccess: [when('approve', { type: 'goto', stepId: 'approve' }), when('reject', { type: 'goto', stepId: 'reject' })] } as ArazzoStep
+        const given = ['approve', second]
+
+        // Act
+        const { result } = await run([workflow([nested, load, act, reject]), asks], { answers: refreshed, ask: async () => ({ decision: given.shift() }) })
+
+        // Assert
+        expect(log).toEqual(expected)
+        expect(result.status).toBe('succeeded')
+      })
+
+      it('follows an answer that is only asked for the retry', async () => {
+        // Arrange
+        const confirm = { ...nested, onSuccess: [when('reject', { type: 'end' })] } as ArazzoStep
+
+        // Act
+        const { result } = await run([workflow([act, confirm]), asks], { answers: refreshed, ask: async () => ({ decision: 'reject' }) })
+
+        // Assert
+        expect(log).toEqual(['b', 'a'])
+        expect(result.status).toBe('succeeded')
+      })
     })
 
     it('does not try again without an answer', async () => {

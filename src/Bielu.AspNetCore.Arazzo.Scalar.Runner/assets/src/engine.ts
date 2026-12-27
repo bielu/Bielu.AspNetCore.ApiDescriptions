@@ -246,6 +246,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   /** The workflows that succeeded in this run, for those that depend on them. */
   const completed = new Set<ArazzoWorkflow>()
 
+  /** Every answer the reader gave in this run, in order: those a step led to are the ones added while it ran. */
+  const replies: unknown[] = []
+
   /** Why a workflow cannot start: it depends on others that did not run before it. */
   const unmetDependencies = (document: ArazzoDocument, workflow: ArazzoWorkflow): string | undefined => {
     const unmet = (workflow.dependsOn ?? []).filter((workflowId) => {
@@ -314,6 +317,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         }),
         until,
       ).finally(() => deadlines.forEach((limit) => limit.resume()))
+      replies.push(names.map((name) => answers[name] ?? null))
       // One left out this time has no value, whatever it had the last time round.
       scope.inputs = { ...scope.inputs, ...Object.fromEntries(names.map((name) => [name, answers[name]])) }
       Object.assign(record, { status: 'succeeded', activity: undefined })
@@ -339,6 +343,85 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     }
 
     let index = 0
+    const jump = (action: ArazzoSuccessAction | ArazzoFailureAction): boolean => {
+      const next = order.findIndex((candidate) => candidate.stepId === action.stepId)
+      if (next < 0) {
+        error = `Action ${action.name} goes to the unknown step ${action.stepId}`
+        return false
+      }
+      index = next
+      return true
+    }
+
+    /** What each step chose the last time it succeeded: its action, and the answers given in it or in a workflow it invoked. */
+    const choices = new Map<string, string>()
+    const choiceOf = (action: ArazzoSuccessAction | undefined, given: unknown[]) => JSON.stringify([action?.name ?? null, given])
+
+    /** Goes where a step that succeeded says: on to a step (`true`), to the end of the workflow, or to another workflow. */
+    const follow = async (step: ArazzoStep, record: StepRun, action: ArazzoSuccessAction | undefined, given: unknown[]): Promise<boolean | Invocation> => {
+      // Of an earlier attempt.
+      error = undefined
+      choices.set(step.stepId, choiceOf(action, given))
+      if (!action) {
+        index = order.indexOf(step) + 1
+        return true
+      }
+      record.action = `${action.name} (${action.type})`
+      if (action.type === 'end') {
+        return false
+      }
+      return action.workflowId ? goTo(action, record) : jump(action)
+    }
+
+    /**
+     * Runs what a `retry` names first. The failed step is only repeated (`true`) when that succeeded and still leads to
+     * it: a step that now chooses something else, by the reader's answer or by what it found, is followed instead.
+     */
+    const prepare = async (action: ArazzoFailureAction, step: ArazzoStep, record: StepRun): Promise<boolean | Invocation> => {
+      if (!action.workflowId && (!action.stepId || action.stepId === step.stepId)) {
+        return true
+      }
+      // It no longer waits, and may not be repeated.
+      Object.assign(record, { status: 'failed', activity: undefined })
+      if (action.workflowId) {
+        const first = resolveWorkflow(document, action.workflowId, documents)
+        if (!first) {
+          error = `Action ${action.name} retries after the unknown workflow ${action.workflowId}`
+          return false
+        }
+        const result = await invoke(first.document, first.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
+        // Its context is returned to the step, which may read a new token from it.
+        scope.workflows[first.workflow.workflowId] = scope.workflows[action.workflowId] = { inputs: result.inputs, outputs: result.outputs }
+        if (result.status !== 'succeeded') {
+          error = `Step ${step.stepId} was not retried, workflow ${first.workflow.workflowId} failed: ${result.error}`
+          return false
+        }
+        return true
+      }
+      const before = order.find((candidate) => candidate.stepId === action.stepId)
+      if (!before) {
+        error = `Action ${action.name} retries after the unknown step ${action.stepId}`
+        return false
+      }
+      const beforeRecord = steps.find((candidate) => candidate.path === `${prefix}${before.stepId}`)!
+      const asked = replies.length
+      if (!(await execute(document, workflow, before, beforeRecord, scope, depth, until))) {
+        error = `Step ${step.stepId} was not retried, step ${before.stepId} failed: ${beforeRecord.error}`
+        return false
+      }
+      // The last answer was about what the step had found then.
+      if (!(await answered(before, beforeRecord))) {
+        return false
+      }
+      const actions = effectiveSuccessActions(document, workflow, before)
+      const next = actions.find(applies)
+      const given = replies.slice(asked)
+      const last = choices.get(before.stepId)
+      // One that only runs for the retry has chosen nothing yet: it leads back, unless it asked and acts on the answer.
+      const changed = last === undefined ? actions.length > 0 && given.length > 0 : last !== choiceOf(next, given)
+      return changed ? follow(before, beforeRecord, next, given) : true
+    }
+
     run: while (index < order.length) {
       const step = order[index]!
       const record = steps.find((candidate) => candidate.path === `${prefix}${step.stepId}`)!
@@ -347,19 +430,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         error = record.error = `Stopped after ${MAX_STEPS} steps: the workflow seems to loop`
         break
       }
+      const asked = replies.length
       const succeeded = await execute(document, workflow, step, record, scope, depth, until)
-      const jump = (action: ArazzoSuccessAction | ArazzoFailureAction): boolean => {
-        const next = order.findIndex((candidate) => candidate.stepId === action.stepId)
-        if (next < 0) {
-          error = `Action ${action.name} goes to the unknown step ${action.stepId}`
-          return false
-        }
-        index = next
-        return true
-      }
 
       if (succeeded) {
-        // Of an earlier attempt.
         error = undefined
         for (const key of [...retries.keys()].filter((key) => key.startsWith(`${step.stepId}\n`))) {
           retries.delete(key)
@@ -367,19 +441,11 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         if (!(await answered(step, record))) {
           break
         }
-        const action = effectiveSuccessActions(document, workflow, step).find(applies)
-        if (!action) {
-          index++
-          continue
+        const next = await follow(step, record, effectiveSuccessActions(document, workflow, step).find(applies), replies.slice(asked))
+        if (typeof next === 'object') {
+          return next
         }
-        record.action = `${action.name} (${action.type})`
-        if (action.type === 'end') {
-          break
-        }
-        if (action.workflowId) {
-          return goTo(action, record)
-        }
-        if (!jump(action)) {
+        if (!next) {
           break
         }
         continue
@@ -404,21 +470,12 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
             Object.assign(record, { status: 'failed', activity: undefined, error: signal.aborted ? 'Stopped' : messageOf(reason) })
             throw reason
           }
-          const first = action.workflowId ? resolveWorkflow(document, action.workflowId, documents) : undefined
-          if (first) {
-            const result = await invoke(first.document, first.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
-            // Its context is returned to the step, which may read a new token from it.
-            scope.workflows[first.workflow.workflowId] = scope.workflows[action.workflowId!] = { inputs: result.inputs, outputs: result.outputs }
-          } else if (action.stepId && action.stepId !== step.stepId) {
-            const before = order.find((candidate) => candidate.stepId === action.stepId)
-            const beforeRecord = steps.find((candidate) => candidate.path === `${prefix}${action.stepId}`)
-            if (before && beforeRecord) {
-              const ready = await execute(document, workflow, before, beforeRecord, scope, depth, until)
-              // The last answer was about what the step had found then.
-              if (ready && !(await answered(before, beforeRecord))) {
-                break run
-              }
-            }
+          const next = await prepare(action, step, record)
+          if (typeof next === 'object') {
+            return next
+          }
+          if (!next) {
+            break run
           }
           continue run
         }

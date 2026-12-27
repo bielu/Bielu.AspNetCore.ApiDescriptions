@@ -67,6 +67,9 @@ no `.Aspire` package for the runner.
 The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a
 call, unless they succeeded earlier in the same run, as steps of the workflow that invokes it.
 
+When a `retry` action names a step or workflow to run first and that fails or isn't found, the run fails without trying the
+step again. It doesn't try again either when the named step now chooses another action than before: the run follows that one.
+
 ## Example
 
 The [`ArazzoRunner` example](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/tree/main/src/examples/ArazzoRunner)
