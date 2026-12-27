@@ -464,7 +464,8 @@ the steps, and the workflow overview colors them.
 - **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
-  driver. The bridge must read from the start of a topic, or a step can miss a message published just
+  driver. A channel is reached over the bridge connection with the name of its AsyncAPI server; a step whose
+  channel matches none, or more than one, fails and publishes nothing. The bridge must read from the start of a topic, or a step can miss a message published just
   before it: set `AutoOffsetReset.Earliest` in `ConfigureConsumer`.
 - **Signing in:** the page gets Scalar's own Authentication section, once for every source that declares
   security, and uses what is entered there, or on the source's own page, for all workflows. OAuth 2 and

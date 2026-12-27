@@ -195,8 +195,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     steps.splice(after ? steps.findIndex((record) => record.path === after.path) + 1 : steps.length, 0, ...recordsOf(document, workflow, prefix, depth))
   }
 
-  /** Every channel the workflow, and the workflows it can reach, may receive from, with the step of the first workflow that leads there. */
-  const receives = (document: ArazzoDocument, workflow: ArazzoWorkflow, seen = new Set<ArazzoWorkflow>(), from?: ArazzoStep): { target: ChannelTarget; from: ArazzoStep }[] => {
+  /** Every channel the workflow, and the workflows it can reach, may receive from. */
+  const receives = (document: ArazzoDocument, workflow: ArazzoWorkflow, seen = new Set<ArazzoWorkflow>()): ChannelTarget[] => {
     if (seen.has(workflow)) {
       return []
     }
@@ -205,14 +205,18 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       const target = resolveStepTarget(document, step, documents)
       const reached = [step.workflowId, ...[...effectiveSuccessActions(document, workflow, step), ...effectiveFailureActions(document, workflow, step)].map((action) => action.workflowId)]
       return [
-        ...(target?.kind === 'channel' && actionOf(step, target) === 'receive' ? [{ target, from: from ?? step }] : []),
+        ...(target?.kind === 'channel' && actionOf(step, target) === 'receive' ? [target] : []),
         ...reached.flatMap((workflowId) => {
           const next = resolveWorkflow(document, workflowId, documents)
-          return next ? receives(next.document, next.workflow, seen, from ?? step) : []
+          return next ? receives(next.document, next.workflow, seen) : []
         }),
       ]
     })
   }
+
+  /** Why a channel cannot be received from. Only a step that gets there fails with it: the run may never do. */
+  const unavailable = new Map<string, unknown>()
+  const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
 
   /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
   const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<RunResult> => {
@@ -382,6 +386,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           if (step.correlationId !== undefined && (correlation === undefined || correlation === null || correlation === '')) {
             throw new Error(`The correlation id ${step.correlationId} has no value, so no message can be matched`)
           }
+          if (unavailable.has(channelKey(target))) {
+            throw unavailable.get(channelKey(target))
+          }
           record.status = 'waiting'
           record.activity = `Waiting for a message${correlation === undefined ? '' : ` about ${correlation}`}, up to ${limit! / 1000} s`
           const message = await channels.receive(target, root, correlation, controller.signal)
@@ -448,29 +455,20 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     list(start.document, start.workflow, '', 0)
     signal.throwIfAborted()
     // Listen first: a message may be sent as soon as the first step's call is made.
-    const opened = await Promise.allSettled(
-      receives(start.document, start.workflow).map(async ({ target, from }) => {
+    await Promise.all(
+      receives(start.document, start.workflow).map(async (target) => {
         const root = target.documentName ? (documents[target.documentName] as AnyRecord) : undefined
         try {
-          if (!root) {
-            throw new Error(`${target.identifier} was not found in the loaded documents`)
+          // Without its document, the step says so itself.
+          if (root) {
+            await channels.open(target, root, listening.signal)
           }
-          await channels.open(target, root, listening.signal)
         } catch (error) {
-          const record = steps.find((candidate) => candidate.path === from.stepId)
-          if (record && !signal.aborted) {
-            record.status = 'failed'
-            record.error = messageOf(error)
-          }
-          throw error
+          unavailable.set(channelKey(target), error)
         }
       }),
     )
     signal.throwIfAborted()
-    const failure = opened.find((result) => result.status === 'rejected')
-    if (failure) {
-      return { status: 'failed', outputs: {}, error: `Nothing was called: ${messageOf(failure.reason)}` }
-    }
     return await invokeRoot()
   } catch (error) {
     return signal.aborted ? { status: 'stopped', outputs: {}, error: 'Stopped' } : { status: 'failed', outputs: {}, error: messageOf(error) }

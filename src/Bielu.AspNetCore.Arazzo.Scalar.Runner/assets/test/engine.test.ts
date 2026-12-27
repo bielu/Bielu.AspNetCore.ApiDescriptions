@@ -316,7 +316,7 @@ describe('runWorkflow: the way through', () => {
 describe('runWorkflow: what stops it before it starts', () => {
   const receiveThenCall = workflow([{ stepId: 'call', operationId: 'a' }, { stepId: 'wait', operationId: 'onOrderPlaced' }, { stepId: 'after', operationId: 'b' }])
 
-  it('calls nothing when a channel cannot be listened to', async () => {
+  it('fails the step that receives from a channel it cannot listen to', async () => {
     // Arrange
     const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
 
@@ -324,13 +324,39 @@ describe('runWorkflow: what stops it before it starts', () => {
     const { result, steps } = await run([receiveThenCall], { channels })
 
     // Assert
-    expect(result).toEqual({ status: 'failed', outputs: {}, error: 'Nothing was called: No broker bridge' })
-    expect(log).toEqual([])
-    expect(statuses(steps)).toEqual({ call: 'skipped', wait: 'failed', after: 'skipped' })
+    expect(result).toMatchObject({ status: 'failed', error: 'Step wait failed: No broker bridge' })
+    expect(log).toEqual(['a'])
+    expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'failed', after: 'skipped' })
     expect(steps[1]!.error).toBe('No broker bridge')
   })
 
-  it('shows a channel of a nested workflow that cannot be listened to on the step leading there', async () => {
+  it('finishes without the channel when no step gets to receive from it', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
+    const early = workflow([{ stepId: 'call', operationId: 'a', onSuccess: [{ name: 'done', type: 'end' }] }, { stepId: 'wait', operationId: 'onOrderPlaced' }])
+
+    // Act
+    const { result, steps } = await run([early], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'skipped' })
+  })
+
+  it('lets the failure action of the step deal with a channel it cannot listen to', async () => {
+    // Arrange
+    const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
+    const poll = workflow([{ stepId: 'wait', operationId: 'onOrderPlaced', onFailure: [{ name: 'poll', type: 'goto', stepId: 'ask' }] }, { stepId: 'ask', operationId: 'a' }])
+
+    // Act
+    const { result } = await run([poll], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['a'])
+  })
+
+  it('shows a channel of a nested workflow that cannot be listened to on its own step', async () => {
     // Arrange: the nested step shares its id with an unrelated one.
     const { channels } = channelsWith({ open: async () => Promise.reject(new Error('No broker bridge')) })
     const main = workflow([{ stepId: 'wait', operationId: 'a' }, { stepId: 'nested', workflowId: 'inner' }])
@@ -340,8 +366,8 @@ describe('runWorkflow: what stops it before it starts', () => {
     const { steps } = await run([main, inner], { channels })
 
     // Assert
-    expect(statuses(steps)).toEqual({ wait: 'skipped', nested: 'failed' })
-    expect(steps[1]!.error).toBe('No broker bridge')
+    expect(steps.map(({ path, status }) => [path, status])).toEqual([['wait', 'succeeded'], ['nested', 'failed'], ['nested/wait', 'failed']])
+    expect(steps[2]!.error).toBe('No broker bridge')
   })
 
   it('opens the channels of every workflow it can reach', async () => {
@@ -1146,7 +1172,7 @@ describe('runWorkflow: with Vue', () => {
     stopping.stop()
 
     // Assert
-    expect(failing.seen).toEqual(['wait: pending', 'after: pending', 'wait: failed', 'after: skipped'])
+    expect(failing.seen).toEqual(['wait: pending', 'after: pending', 'wait: running', 'wait: failed', 'after: skipped'])
     expect(stopping.seen.at(-1)).toBe('after: skipped')
     expect(stopping.seen).toContain('wait: failed')
   })

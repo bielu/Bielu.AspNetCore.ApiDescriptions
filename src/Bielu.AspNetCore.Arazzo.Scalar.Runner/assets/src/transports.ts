@@ -1,4 +1,4 @@
-import { deref, operationParameters, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { CredentialsProvider } from './credentials'
 import type { Exchange } from './evaluate'
 
@@ -24,7 +24,7 @@ export type ChannelMessage = { header: Record<string, string>; payload: unknown;
 
 /** The channels of one run: opened before its first step, so a message sent by an earlier step is not missed. */
 export type ChannelTransport = {
-  /** Starts listening. Rejects when the channel cannot be reached, which stops the run before it calls anything. */
+  /** Starts listening. Rejects when the channel cannot be reached, which fails the steps that receive from it. */
   open: (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => Promise<void>
   send: (target: ChannelTarget, root: AnyRecord, message: ChannelMessage, signal: AbortSignal) => Promise<void>
   /** The next message not received yet, answering `correlation` when it is given. */
@@ -62,8 +62,9 @@ const send = async (input: string, init: RequestInit): Promise<Response> => {
     if (init.signal?.aborted) {
       throw init.signal.reason
     }
-    // The browser says no more than "Failed to fetch", whichever it was.
-    throw new Error(`No response from ${input}: the server is not reachable, or does not allow calls from this page (CORS)`)
+    // The browser says no more than "Failed to fetch", whichever it was. The query may hold an API key.
+    const { origin, pathname } = new URL(input)
+    throw new Error(`No response from ${origin}${pathname}: the server is not reachable, or does not allow calls from this page (CORS)`)
   }
 }
 
@@ -203,6 +204,47 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   return { protocol, address: named || target.channel?.address || target.channelName! }
 }
 
+/** The names of the document's servers a channel is on, and whether it names them itself: one that doesn't is on all of them. */
+const channelServers = (target: ChannelTarget, root: AnyRecord): { explicit: boolean; names: string[] } => {
+  const servers = (root.servers ?? {}) as Record<string, unknown>
+  const own = target.channel?.servers as unknown[] | undefined
+  if (!own?.length) {
+    return { explicit: false, names: Object.keys(servers) }
+  }
+  const names = own.map((server) => {
+    const ref = (server as { $ref?: unknown } | null)?.$ref
+    return typeof ref === 'string' && ref.startsWith('#/servers/')
+      ? parseJsonPointer(ref.slice(1))[1]
+      : // Resolved already: the server it is a copy of.
+        Object.keys(servers).find((name) => JSON.stringify(deref(root, servers[name])) === JSON.stringify(deref(root, server)))
+  })
+  return { explicit: true, names: names.filter((name) => name !== undefined).map(String) }
+}
+
+/** The bridge's connection to a broker the channel is on: the one named like its server. Rather none than another broker's. */
+const connectionFor = (target: ChannelTarget, root: AnyRecord, protocol: string, connections: { name: string; protocol: string }[]) => {
+  const { explicit, names } = channelServers(target, root)
+  const candidates = connections.filter((connection) => connection.protocol === protocol)
+  const matching = candidates.filter((connection) => names.includes(connection.name))
+  if (matching.length === 1) {
+    return matching[0]!
+  }
+  const channel = `channel “${target.channelName ?? target.identifier}”`
+  if (!candidates.length) {
+    throw new Error(`The broker bridge has no connection for ${protocol}`)
+  }
+  if (matching.length) {
+    throw new Error(`The broker bridge has several connections ${channel} may mean (${matching.map(({ name }) => name).join(', ')}): the channel has to name one server`)
+  }
+  if (explicit) {
+    throw new Error(`The broker bridge has no ${protocol} connection named like a server of ${channel} (${names.join(', ') || 'none found in the document'}), only ${candidates.map(({ name }) => name).join(', ')}`)
+  }
+  if (candidates.length > 1) {
+    throw new Error(`The broker bridge has several connections for ${protocol}, and none named like a server of the document`)
+  }
+  return candidates[0]!
+}
+
 /** Whether any value inside a payload is `wanted`, compared as text. */
 const contains = (value: unknown, wanted: string): boolean =>
   value !== null && typeof value === 'object' ? Object.values(value).some((item) => contains(item, wanted)) : value !== undefined && String(value) === wanted
@@ -287,12 +329,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
       throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not on a Kafka, MQTT or AMQP broker`)
     }
     const { list, since } = await connect(root, signal)
-    const candidates = list.filter((connection) => connection.protocol === channel.protocol)
-    const connection = candidates.length === 1 ? candidates[0] : candidates.find((candidate) => candidate.name in ((root.servers ?? {}) as object))
-    if (!connection) {
-      throw new Error(`The broker bridge has ${candidates.length ? 'several connections' : 'no connection'} for ${channel.protocol}, and none named like a server of the document`)
-    }
-    return { connection: connection.name, address: channel.address, since }
+    return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }
   }
 
   const keyOf = (located: { connection: string; address: string }) => `${located.connection}\n${located.address}`

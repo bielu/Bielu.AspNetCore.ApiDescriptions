@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChannelTarget, OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
-import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, serverOf } from '../src/transports'
+import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, serverOf } from '../src/transports'
 
 type AnyRecord = Record<string, any>
 
@@ -298,6 +298,19 @@ describe('fetchTransport', () => {
 
     // Assert
     await expect(act).rejects.toThrow('No response from https://api.test/v1/orders: the server is not reachable, or does not allow calls from this page (CORS)')
+  })
+
+  it('keeps credentials in the query out of that message', async () => {
+    // Arrange
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const transport = httpTransport(() => ({ header: {}, query: { apiKey: 'secret' }, schemes: ['key'] }))
+
+    // Act
+    const error = await transport({ target: { kind: 'operation', identifier: 'get', path: '/orders', method: 'get', operation: {} } as unknown as OperationTarget, root: { servers: [{ url: 'https://api.test' }] }, parameters: [{ name: 'token', in: 'query', value: 'own' }], signal: new AbortController().signal }).catch((reason: Error) => reason.message)
+
+    // Assert
+    expect(error).toContain('No response from https://api.test/orders: ')
+    expect(error).not.toMatch(/secret|own/)
   })
 
   it('passes on why it was stopped', async () => {
@@ -634,6 +647,52 @@ describe('brokerTransport', () => {
 
     // Assert
     expect(fetchMock.mock.calls.at(-1)![0]).toBe('https://page.test/custom/tail?connection=main&channel=orders')
+  })
+
+  const east = { $ref: '#/servers/east' }
+  const twoBrokers = { asyncapi: '3.0.0', servers: { east: { host: 'east:9092', protocol: 'kafka' }, west: { host: 'west:9092', protocol: 'kafka' } } }
+  const onServers = (...servers: unknown[]): ChannelTarget => ({ ...target, channel: { ...target.channel, servers } as ChannelTarget['channel'] })
+
+  it.each([
+    ['a reference', east],
+    ['a copy Scalar resolved', { host: 'east:9092', protocol: 'kafka' }],
+  ])('publishes to the broker the channel is on, named by %s', async (_, server) => {
+    // Arrange
+    const { published } = bridge({ connections: [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }] })
+
+    // Act
+    await brokerTransport().send(onServers(server), twoBrokers, { header: {}, payload: {} }, signal())
+
+    // Assert
+    expect(published).toMatchObject([{ connection: 'east' }])
+  })
+
+  it.each([
+    ['its server has no connection, though there is just one', onServers(east), [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced” (east), only west'],
+    ['it is on two servers with a connection', onServers(east, { $ref: '#/servers/west' }), [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }], 'several connections channel “orderPlaced” may mean (west, east)'],
+    ['it names no server and the document has two', target, [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }], 'the channel has to name one server'],
+    ['its server is not in the document', onServers({ $ref: '#/servers/north' }), [{ name: 'west', protocol: 'kafka' }], '(north), only west'],
+  ])('publishes nothing when %s', async (_, channel, connections, message) => {
+    // Arrange
+    const { published } = bridge({ connections })
+
+    // Act
+    const act = brokerTransport().send(channel, twoBrokers, { header: {}, payload: {} }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow(message)
+    expect(published).toEqual([])
+  })
+
+  it('keeps the credentials in the query out of the error when the bridge cannot be reached', async () => {
+    // Arrange
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    // Act
+    const act = brokerTransport(undefined, () => ({ header: {}, query: { apiKey: 'secret' }, schemes: ['key'] })).open(target, root, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow(`No response from ${base}/connections: `)
   })
 
   it('refuses a channel that is on no broker', async () => {
