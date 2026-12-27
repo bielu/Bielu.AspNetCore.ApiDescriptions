@@ -65,6 +65,17 @@ workflow doesn't get itself, as from a sign-in step.
 
 ![The dialog of a workflow that needs credentials, with Scalar's Authentication section above the inputs](../../images/arazzo/scalar-run-workflow-authentication.jpg)
 
+## Workflows that depend on others
+
+The workflows in a workflow's `dependsOn` run first, in the order they are listed, each once per run. One that already succeeded
+in the same run, as a step of the workflow that invokes it, is not run again. Their inputs and outputs are read as
+`$workflows.<id>.inputs` and `$workflows.<id>.outputs`. If one fails, the workflow that depends on it isn't started; if one
+isn't found, or they depend on each other, it fails before any of them makes a call.
+
+Nobody passes inputs to a workflow that runs first, so it gets their defaults. When a required one has no default, the run
+asks for them before that workflow starts. An input of the same name in the workflow that depends on it is not used, as it
+may mean something else: declare the shared step as a `workflowId` step to pass inputs on.
+
 ## Asking the reader during a run
 
 A workflow can stop after a step and ask for a decision, such as approving a case once its details have arrived. See
@@ -80,9 +91,6 @@ namespace write `*:order`. A replacement sets the text of the elements or attrib
 ## Limits
 
 There is no `.Aspire` package for the runner.
-
-The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a
-call, unless they succeeded earlier in the same run, as steps of the workflow that invokes it.
 
 When a `retry` action names a step or workflow to run first and that fails or isn't found, the run fails without trying the
 step again. It doesn't try again either when the named step now chooses another action than before: the run follows that one.

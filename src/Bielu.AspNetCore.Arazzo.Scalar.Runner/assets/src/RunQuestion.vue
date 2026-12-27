@@ -6,8 +6,13 @@ import type { Question } from './ask'
 import { fieldsOf, inputsOf } from './fields'
 import InputTable from './InputTable.vue'
 
-/** What a run waits for the reader to say. Nothing is chosen beforehand, so nobody approves by accident. */
-const props = defineProps<{ question: Question }>()
+/**
+ * What a run waits for the reader to say. Only the inputs of a workflow that runs first come with `values`: a decision
+ * is never chosen beforehand, so nobody approves by accident.
+ */
+const props = defineProps<{
+  question: Question & { values?: Record<string, unknown> }
+}>()
 const emit = defineEmits<{ answer: [inputs: Record<string, unknown>] }>()
 
 const fields = computed(() => fieldsOf(props.question.schema) ?? [])
@@ -20,11 +25,15 @@ const others = computed(() =>
   fields.value.filter((field) => field !== choice.value),
 )
 
-const values = ref<Record<string, unknown>>({})
+const values = ref<Record<string, unknown>>({ ...props.question.values })
 const omitted = ref<Record<string, boolean>>({})
 const incomplete = computed(() =>
   others.value
-    .filter((field) => field.required && !values.value[field.name])
+    .filter(
+      (field) =>
+        field.required &&
+        ['', undefined, null].includes(values.value[field.name] as string),
+    )
     .map((field) => field.name),
 )
 

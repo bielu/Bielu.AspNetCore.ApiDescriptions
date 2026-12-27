@@ -19,6 +19,10 @@ export type Question = {
   message?: string
   /** The schema of just the inputs asked for. */
   schema: InputsSchema
+  /** The document that schema is in, for its references. */
+  document: ArazzoDocument
+  /** Whether to fill in the defaults and examples of the inputs: not for a decision, which nobody should make by accident. */
+  suggest?: boolean
 }
 
 export const askOf = (step: ArazzoStep, extension = ASK_EXTENSION): Ask | undefined => {
