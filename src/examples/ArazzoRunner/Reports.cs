@@ -36,8 +36,11 @@ internal static class Topics
 {
     public const string PageOpened = "page.opened";
     public const string ReportReady = "report.ready";
+    public const string CaseCreated = "case.created";
+    public const string CaseDetailsAdded = "case.details-added";
+    public const string CaseClosed = "case.closed";
 
-    public static readonly string[] All = [PageOpened, ReportReady];
+    public static readonly string[] All = [PageOpened, ReportReady, CaseCreated, CaseDetailsAdded, CaseClosed];
 
     // Windows resolves localhost to ::1 first, and a container published on 127.0.0.1 only doesn't answer there:
     // every new connection would lose two seconds before trying IPv4.
@@ -75,10 +78,10 @@ internal static class KafkaJson
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     public static Task PublishAsync<T>(
-        this IProducer<string, string> producer, string topic, Guid visitId, T message, CancellationToken cancellationToken) =>
+        this IProducer<string, string> producer, string topic, Guid id, T message, CancellationToken cancellationToken) =>
         producer.ProduceAsync(
             topic,
-            new Message<string, string> { Key = visitId.ToString(), Value = JsonSerializer.Serialize(message, Options) },
+            new Message<string, string> { Key = id.ToString(), Value = JsonSerializer.Serialize(message, Options) },
             cancellationToken);
 }
 
@@ -93,11 +96,12 @@ internal sealed class ReportStore
     public void Save(ReportReady report) => _reports[report.VisitId] = report;
 }
 
-/// <summary>Makes a report for every page.opened message and announces it with report.ready.</summary>
-internal sealed class ReportWorker(
-    string bootstrapServers, IProducer<string, string> producer, ReportStore reports, ILogger<ReportWorker> logger)
-    : BackgroundService
+/// <summary>Handles every message of a topic, one after the other.</summary>
+internal abstract class TopicWorker<TMessage>(string bootstrapServers, string topic, string groupId, ILogger logger) : BackgroundService
+    where TMessage : class
 {
+    protected abstract Task HandleAsync(TMessage message, CancellationToken cancellationToken);
+
     // Consume blocks, so the loop gets a thread of its own instead of holding up the app's start.
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.Run(() => RunAsync(stoppingToken), stoppingToken);
 
@@ -107,7 +111,7 @@ internal sealed class ReportWorker(
         {
             BootstrapServers = bootstrapServers,
             BrokerAddressFamily = Topics.AddressFamily,
-            GroupId = "report-worker",
+            GroupId = groupId,
             AutoOffsetReset = AutoOffsetReset.Earliest,
             // A message counts as read once it is handled, so one the app was stopped at comes again.
             EnableAutoOffsetStore = false,
@@ -116,7 +120,7 @@ internal sealed class ReportWorker(
             SessionTimeoutMs = 6_000,
             HeartbeatIntervalMs = 2_000,
         }).Build();
-        consumer.Subscribe(Topics.PageOpened);
+        consumer.Subscribe(topic);
 
         try
         {
@@ -126,7 +130,12 @@ internal sealed class ReportWorker(
                 try
                 {
                     received = consumer.Consume(stoppingToken);
-                    await HandleAsync(received.Message.Value, stoppingToken);
+                    if (received.Message.Value is { } json
+                        && JsonSerializer.Deserialize<TMessage>(json, KafkaJson.Options) is { } message)
+                    {
+                        await HandleAsync(message, stoppingToken);
+                    }
+
                     consumer.StoreOffset(received);
                 }
                 catch (ProduceException<string, string> exception)
@@ -135,14 +144,14 @@ internal sealed class ReportWorker(
                     logger.LogWarning(
                         exception, "Could not publish {Id} to {AnswerTopic} for a {Topic} message; trying again",
                         // Of the answer: a message published from the browser may have no key.
-                        exception.DeliveryResult.Message.Key, exception.DeliveryResult.Topic, Topics.PageOpened);
+                        exception.DeliveryResult.Message.Key, exception.DeliveryResult.Topic, topic);
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
                     consumer.Seek(received!.TopicPartitionOffset);
                 }
                 catch (Exception exception) when (exception is JsonException or KafkaException)
                 {
                     // Anything can be published from the browser: one bad message must not stop the worker.
-                    logger.LogWarning(exception, "Skipped a {Topic} message", Topics.PageOpened);
+                    logger.LogWarning(exception, "Skipped a {Topic} message", topic);
                     if (received is not null)
                     {
                         consumer.StoreOffset(received);
@@ -158,14 +167,15 @@ internal sealed class ReportWorker(
             consumer.Close();
         }
     }
+}
 
-    private async Task HandleAsync(string? json, CancellationToken cancellationToken)
+/// <summary>Makes a report for every page.opened message and announces it with report.ready.</summary>
+internal sealed class ReportWorker(
+    string bootstrapServers, IProducer<string, string> producer, ReportStore reports, ILogger<ReportWorker> logger)
+    : TopicWorker<PageOpened>(bootstrapServers, Topics.PageOpened, "report-worker", logger)
+{
+    protected override async Task HandleAsync(PageOpened opened, CancellationToken cancellationToken)
     {
-        if (json is null || JsonSerializer.Deserialize<PageOpened>(json, KafkaJson.Options) is not { } opened)
-        {
-            return;
-        }
-
         // Making the report takes a while, so the running workflow can be seen waiting for it.
         await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
 

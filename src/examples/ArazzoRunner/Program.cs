@@ -26,8 +26,9 @@ builder.Services.AddSingleton<IProducer<string, string>>(_ =>
         BrokerAddressFamily = Topics.AddressFamily,
     }).Build());
 builder.Services.AddSingleton<ReportStore>();
+builder.Services.AddSingleton<CaseStore>();
 builder.Services.AddCors();
-// Worker:Enabled=false leaves the page's message unanswered, to see a workflow step time out.
+// Worker:Enabled=false leaves the pages' and the cases' messages unanswered, to see a workflow step time out.
 if (builder.Configuration.GetValue("Worker:Enabled", true))
 {
     builder.Services.AddHostedService(services => new ReportWorker(
@@ -35,6 +36,11 @@ if (builder.Configuration.GetValue("Worker:Enabled", true))
         services.GetRequiredService<IProducer<string, string>>(),
         services.GetRequiredService<ReportStore>(),
         services.GetRequiredService<ILogger<ReportWorker>>()));
+    builder.Services.AddHostedService(services => new CaseWorker(
+        kafka,
+        services.GetRequiredService<IProducer<string, string>>(),
+        services.GetRequiredService<CaseStore>(),
+        services.GetRequiredService<ILogger<CaseWorker>>()));
 }
 
 builder.Services.AddOpenApi(options =>
@@ -83,9 +89,9 @@ builder.Services.AddAsyncApi(options =>
         options.AddChannelBinding(topic, new KafkaChannelBinding { Topic = topic, Partitions = 1, Replicas = 1 });
     }
 });
-builder.Services.AddArazzo(options => options.AddReportWorkflows());
+builder.Services.AddArazzo(options => options.AddReportWorkflows().AddCaseWorkflows());
 
-// Lets the Scalar page publish to and tail these two topics, and no others.
+// Lets the Scalar page publish to and tail these topics, and no others.
 builder.Services.AddScalarBrokerBridge(broker => broker
     .AllowChannels(Topics.All)
     .AddKafkaConnection("kafka", kafka, connection =>
@@ -191,6 +197,8 @@ app.MapGet("/reports/{visitId:guid}", (
     .Produces<ReportReady>()
     .Produces(StatusCodes.Status401Unauthorized)
     .Produces(StatusCodes.Status404NotFound);
+
+app.MapCases(UserOf);
 
 app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription();
 
