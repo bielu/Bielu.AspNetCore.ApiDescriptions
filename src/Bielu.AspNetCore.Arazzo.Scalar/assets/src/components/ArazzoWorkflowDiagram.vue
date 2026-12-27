@@ -45,11 +45,16 @@ const props = defineProps<{
     string,
     { severity: 'error' | 'warning'; count: number; messages: string[] }
   >
+  /** stepId → how far a run of this workflow is with that step, coloured on its box. */
+  runStatuses?: Record<string, string>
 }>()
 
 /** The problems of a top-level step box; a step of an expanded workflow is checked in that workflow's own section. */
 const problemsOf = (node: LaidOutNode) =>
   !node.group && node.stepId ? props.problems?.[node.stepId] : undefined
+
+const runStatusOf = (node: LaidOutNode) =>
+  !node.group && node.stepId ? props.runStatuses?.[node.stepId] : undefined
 
 const emit = defineEmits<{
   /** A workflow node's +/− was used: show or hide the steps of the workflow it invokes. */
@@ -195,7 +200,9 @@ const nodeTitle = (node: LaidOutNode): string | undefined => {
     (retry) =>
       `Retries itself: ${retry.label}${retry.action ? ` (${retry.action})` : ''}`,
   )
-  return retries.length ? [title, ...retries].filter(Boolean).join('\n') : title
+  const status = runStatusOf(node)
+  const lines = [title, ...retries, status && `Run: ${status}`].filter(Boolean)
+  return lines.length ? lines.join('\n') : undefined
 }
 
 const technicalTitle = (node: LaidOutNode): string | undefined => {
@@ -469,7 +476,7 @@ const label = computed(
         :key="node.id"
         :aria-label="
           isStepLink(node)
-            ? `Go to step ${node.label}${node.spec ? ` (${specName(node.spec)})` : ''}`
+            ? `Go to step ${node.label}${node.spec ? ` (${specName(node.spec)})` : ''}${runStatusOf(node) ? `, ${runStatusOf(node)}` : ''}`
             : undefined
         "
         :class="[
@@ -481,6 +488,7 @@ const label = computed(
           },
         ]"
         :data-node-id="node.id"
+        :data-run-status="runStatusOf(node)"
         :role="isStepLink(node) ? 'link' : undefined"
         :tabindex="isStepLink(node) ? 0 : undefined"
         @click="onNodeClick(node)"

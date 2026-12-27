@@ -266,3 +266,28 @@
 .bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-http { fill: color-mix(in srgb, var(--ba-kind-http) 70%, var(--scalar-color-1)); }
 .bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-payload { fill: color-mix(in srgb, var(--ba-kind-payload) 70%, var(--scalar-color-1)); }
 .bielu-arazzo .ba-diagram-edge-label .ba-flow-tag-message-header { fill: color-mix(in srgb, var(--ba-kind-message-header) 70%, var(--scalar-color-1)); }
+
+/* How far a run started with **Run** is: the outline of each step's box. */
+.bielu-arazzo .ba-diagram-node[data-run-status] > rect:first-of-type {
+  stroke-width: 2px;
+}
+.bielu-arazzo .ba-diagram-node:is([data-run-status="pending"], [data-run-status="skipped"]) {
+  opacity: 0.55;
+}
+/* Skipped is final, unlike pending: its name is struck through. */
+.bielu-arazzo .ba-diagram-node[data-run-status="skipped"] > text {
+  text-decoration: line-through;
+}
+.bielu-arazzo .ba-diagram-node[data-run-status="running"] > rect:first-of-type {
+  stroke: var(--scalar-color-accent);
+}
+.bielu-arazzo .ba-diagram-node[data-run-status="waiting"] > rect:first-of-type {
+  stroke: var(--scalar-color-orange);
+  stroke-dasharray: 6 4;
+}
+.bielu-arazzo .ba-diagram-node[data-run-status="succeeded"] > rect:first-of-type {
+  stroke: var(--scalar-color-green);
+}
+.bielu-arazzo .ba-diagram-node[data-run-status="failed"] > rect:first-of-type {
+  stroke: var(--scalar-color-red);
+}
