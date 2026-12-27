@@ -794,6 +794,33 @@ describe('runWorkflow: nested workflows', () => {
     expect(steps).toHaveLength(3)
   })
 
+  describe('that depend on others', () => {
+    const init: ArazzoWorkflow = { workflowId: 'init', steps: [{ stepId: 'login', operationId: 'login' }] }
+    const child: ArazzoWorkflow = { workflowId: 'child', dependsOn: ['init'], steps: [{ stepId: 'b', operationId: 'b' }] }
+
+    it.each([
+      ['has not run', [], {}, []],
+      ['failed', [{ stepId: 'init', workflowId: 'init', onFailure: [{ name: 'anyway', type: 'goto', stepId: 'child' }] }], { login: answer(500) }, ['login']],
+    ])('are not started when the other %s', async (_, before, answers, called) => {
+      // Act
+      const { result, steps } = await run([workflow([...(before as ArazzoStep[]), { stepId: 'child', workflowId: 'child' }]), child, init], { answers })
+
+      // Assert
+      expect(log).toEqual(called)
+      expect(result).toMatchObject({ status: 'failed', error: 'Step child failed: The runner cannot run init first, which workflow child depends on' })
+      expect(statuses(steps)).toMatchObject({ child: 'failed', 'child/b': 'skipped' })
+    })
+
+    it('run once the other has succeeded in this run', async () => {
+      // Act
+      const { result } = await run([workflow([{ stepId: 'init', workflowId: 'init' }, { stepId: 'child', workflowId: 'child' }]), child, init])
+
+      // Assert
+      expect(log).toEqual(['login', 'b'])
+      expect(result.status).toBe('succeeded')
+    })
+  })
+
   it('fails a step whose workflow is not loaded', async () => {
     // Act
     const { steps } = await run([workflow([{ stepId: 'x', workflowId: 'gone' }])])
