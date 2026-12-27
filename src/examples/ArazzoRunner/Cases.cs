@@ -10,7 +10,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ArazzoRunner;
 
-internal sealed record Case(Guid CaseId, string Subject, string Status, string? Priority = null, decimal? Amount = null, string? Reason = null);
+internal sealed record Case(Guid CaseId, string Subject, string Status, string? Priority = null, decimal? Amount = null, string? Reason = null)
+{
+    /// <summary>The case is decided on, but <c>case.closed</c> may not be published yet.</summary>
+    [JsonIgnore]
+    public bool ClosePending { get; init; }
+}
 
 internal sealed record NewCase(string Subject);
 
@@ -187,16 +192,20 @@ internal static class Cases
             .Produces(StatusCodes.Status409Conflict);
     }
 
-    // 409 before the details are in, and for a second decision.
+    // 409 before the details are in, and for a second decision. The same decision again is let through until its event is
+    // published: a workflow waits for it, and the caller got an error. So the event may come twice, but never not at all.
     private static async Task<IResult> CloseAsync(
         Guid caseId, string status, string? reason, CaseStore store, IProducer<string, string> producer, CancellationToken cancellationToken)
     {
-        if (store.Change(caseId, CaseStore.AwaitingDecision, found => found with { Status = status, Reason = reason }) is not { } closed)
+        var closed = store.Change(caseId, CaseStore.AwaitingDecision, found => found with { Status = status, Reason = reason, ClosePending = true })
+            ?? store.Find(caseId);
+        if (closed is not { ClosePending: true } || closed.Status != status || closed.Reason != reason)
         {
             return Results.Conflict();
         }
 
         await producer.PublishAsync(Topics.CaseClosed, caseId, new CaseClosed(caseId, status, reason, DateTimeOffset.UtcNow), cancellationToken);
+        store.Change(caseId, status, found => found with { ClosePending = false });
         return Results.Ok(closed);
     }
 
