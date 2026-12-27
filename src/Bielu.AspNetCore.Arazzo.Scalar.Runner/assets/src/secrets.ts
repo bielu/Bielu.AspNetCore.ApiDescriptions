@@ -60,11 +60,14 @@ export const maskText = (text: string, secrets: string[]): string => {
 }
 
 /**
- * A value without the passwords and the credentials of an Authorization header. Passwords are found by their value
+ * A value without the passwords, the credentials of an Authorization header and the cookies, one of which may be a session. Passwords are found by their value
  * alone: a request may send one under any name, and an answer repeat it.
  */
 export const maskValue = (value: unknown, secrets: string[], key?: string): unknown => {
   if (typeof value === 'string') {
+    if (key?.toLowerCase() === 'cookie') {
+      return HIDDEN
+    }
     return key?.toLowerCase() === 'authorization' ? value.replace(/^(\S+\s+)?.+$/s, `$1${HIDDEN}`) : maskText(value, secrets)
   }
   if (typeof value === 'number') {

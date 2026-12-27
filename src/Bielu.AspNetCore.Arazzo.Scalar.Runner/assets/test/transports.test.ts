@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChannelTarget, OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
-import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, serverOf } from '../src/transports'
+import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, missingParameters, serverOf, withParameters } from '../src/transports'
 
 type AnyRecord = Record<string, any>
 
@@ -154,7 +154,7 @@ describe('fetchTransport', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses a cookie, which a page cannot set, and a target that is not under paths', async () => {
+  it('refuses a cookie without a proxy, which a page cannot set, and a target that is not under paths', async () => {
     // Act
     const results = await Promise.allSettled([call({ parameters: [{ name: 'session', in: 'cookie', value: 's' }] }), call({ target: { ...operation('/x'), path: undefined, webhook: 'x' } })])
 
@@ -326,6 +326,66 @@ describe('fetchTransport', () => {
     expect(fetchMock.mock.calls[0]![0]).toBe('https://ada:pw@api.test/v1/reset/s%26cret')
   })
 
+  describe('with a proxy', () => {
+    const through = (proxyUrl: string, url = 'https://api.test/v1', parameters: HttpCall['parameters'] = []) =>
+      httpTransport(undefined, proxyUrl)({ target: operation('/orders'), root: { servers: [{ url }] }, parameters, signal: new AbortController().signal })
+
+    it.each([
+      ['another origin', 'https://proxy.example.com', 'https://api.shop.com/v1', 'https://proxy.example.com/?scalar_url=https%3A%2F%2Fapi.shop.com%2Fv1%2Forders'],
+      ['any server when the proxy is on this page', '/proxy', 'http://localhost:5000', '/proxy?scalar_url=http%3A%2F%2Flocalhost%3A5000%2Forders'],
+      ['not a local server, which a remote proxy cannot reach', 'https://proxy.example.com', 'http://localhost:5000', 'http://localhost:5000/orders'],
+      ['not a server on the proxy’s own origin', 'https://api.shop.com/proxy', 'https://api.shop.com', 'https://api.shop.com/orders'],
+      ['nothing when it is empty', '', 'https://api.shop.com', 'https://api.shop.com/orders'],
+    ])('calls %s through it, and shows the URL of the API', async (_, proxyUrl, url, expected) => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      const exchange = await through(proxyUrl, url)
+
+      // Assert
+      expect(sent().url).toBe(expected)
+      expect(exchange.url).toBe(`${url}/orders`)
+    })
+
+    it('hands it the headers a page cannot set, and shows those the API sent', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}', { headers: { 'x-scalar-modified-headers': 'content-security-policy', 'content-security-policy': 'sandbox', 'x-scalar-original-content-security-policy': "default-src 'self'" } }))
+
+      // Act
+      const exchange = await through('/proxy', undefined, [{ name: 'User-Agent', in: 'header', value: 'runner' }, { name: 'X-Trace', in: 'header', value: '1' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-user-agent': 'runner', 'X-Trace': '1' })
+      expect(exchange.request!.header).toEqual({ 'User-Agent': 'runner', 'X-Trace': '1' })
+      expect(exchange.response!.header).toEqual({ 'content-type': 'application/json', 'content-security-policy': "default-src 'self'" })
+    })
+
+    it('hands it the cookies, also those of a header the step sets', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+      const cookies: HttpCall['parameters'] = [{ name: 'session', in: 'cookie', value: 's=1' }, { name: 'ids', in: 'cookie', value: [1, 2] }]
+
+      // Act
+      const exchange = await through('/proxy', undefined, cookies)
+      const alone = sent().headers
+      await through('/proxy', undefined, [{ name: 'cookie', in: 'header', value: 'theme=dark' }, ...cookies])
+
+      // Assert
+      expect(alone).toEqual({ 'x-scalar-cookie': 'session=s=1; ids=1,2' })
+      expect(exchange.request!.header).toEqual({ Cookie: 'session=s=1; ids=1,2' })
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=s=1; ids=1,2' })
+    })
+
+    it('says that it is the proxy that did not answer', async () => {
+      // Arrange
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      // Act + Assert
+      await expect(through('/proxy')).rejects.toThrow("No response for https://api.test/v1/orders from Scalar's proxy: it is not reachable, or does not allow calls from this page (CORS)")
+    })
+  })
+
   it('passes on why it was stopped', async () => {
     // Arrange
     const controller = new AbortController()
@@ -378,6 +438,69 @@ describe('brokerChannel', () => {
 
     // Assert: without servers of its own a channel is on all of the document's.
     expect(results).toEqual(['kafka', 'mqtt', undefined])
+  })
+})
+
+describe('withParameters', () => {
+  const root = { components: { parameters: { Region: { default: 'eu' } } } }
+  const target = (details: AnyRecord = {}): ChannelTarget => ({
+    kind: 'channel',
+    identifier: 'c',
+    sourceName: 'events',
+    documentName: 'events',
+    channelName: 'orders',
+    channel: { address: 'orders.{region}.{id}', parameters: { id: { location: '$message.payload#/id' }, region: { $ref: '#/components/parameters/Region' } }, bindings: { kafka: {} }, ...details },
+    operation: undefined,
+  })
+  const addressOf = (channel: ChannelTarget) => brokerChannel(channel, root)?.address
+
+  it.each<[string, HttpCall['parameters'], string]>([
+    ['what the step gives, as it is', [{ name: 'id', in: 'path', value: 'a/b 1' }, { name: 'region', value: 'us' }], 'orders.us.a/b 1'],
+    ['where the message has it, and its default', [], 'orders.eu.located $message.payload#/id'],
+    ['not a header, or an empty value', [{ name: 'region', in: 'header', value: 'us' }, { name: 'id', in: 'path', value: '' }], 'orders.eu.located $message.payload#/id'],
+    ['zero', [{ name: 'id', in: 'path', value: 0 }], 'orders.eu.0'],
+  ])('fills in %s', (_, given, expected) => {
+    // Act + Assert
+    expect(addressOf(withParameters(target(), root, given, (expression) => `located ${expression}`))).toBe(expected)
+  })
+
+  it.each([
+    ['topic', { kafka: { topic: 'o-{id}' } }],
+    ['queue', { amqp: { queue: { name: 'o-{id}' } } }],
+    ['exchange', { amqp: { exchange: { name: 'o-{id}' } } }],
+  ])('fills in the %s of the binding, and leaves the document as it is', (_, bindings) => {
+    // Arrange
+    const channel = target({ bindings })
+    const before = JSON.stringify(channel)
+
+    // Act
+    const result = withParameters(channel, root, [{ name: 'id', value: 7 }])
+
+    // Assert
+    expect(addressOf(result)).toBe('o-7')
+    expect(JSON.stringify(channel)).toBe(before)
+  })
+
+  it('says which have no value, and none is called', async () => {
+    // Arrange
+    const channel = withParameters(target(), root, [])
+
+    // Act
+    const act = brokerTransport().send(channel, root, { header: {}, payload: 1 }, new AbortController().signal)
+
+    // Assert
+    expect(missingParameters(channel, root)).toEqual(['id'])
+    await expect(act).rejects.toThrow('The address of channel “orders” has no value for id')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves a channel alone whose address only looks like it has parameters', () => {
+    // Arrange
+    const channel = target({ address: '{x}', parameters: undefined })
+
+    // Act + Assert
+    expect(withParameters(channel, root, [{ name: 'x', value: 1 }])).toBe(channel)
+    expect(missingParameters(channel, root)).toEqual([])
   })
 })
 
