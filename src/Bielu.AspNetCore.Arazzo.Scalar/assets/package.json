@@ -26,6 +26,8 @@
     },
     "./plugin.js": "./dist/plugin.js",
     "./scalar-plugin.mjs": "./dist/scalar-plugin.mjs",
+    "./helpers/*": "./src/helpers/*.ts",
+    "./types": "./src/types.ts",
     "./package.json": "./package.json"
   },
   "keywords": [

@@ -45,11 +45,16 @@ const props = defineProps<{
     string,
     { severity: 'error' | 'warning'; count: number; messages: string[] }
   >
+  /** stepId → how far a run of this workflow is with that step, coloured on its box. */
+  runStatuses?: Record<string, string>
 }>()
 
 /** The problems of a top-level step box; a step of an expanded workflow is checked in that workflow's own section. */
 const problemsOf = (node: LaidOutNode) =>
   !node.group && node.stepId ? props.problems?.[node.stepId] : undefined
+
+const runStatusOf = (node: LaidOutNode) =>
+  !node.group && node.stepId ? props.runStatuses?.[node.stepId] : undefined
 
 const emit = defineEmits<{
   /** A workflow node's +/− was used: show or hide the steps of the workflow it invokes. */
@@ -481,6 +486,7 @@ const label = computed(
           },
         ]"
         :data-node-id="node.id"
+        :data-run-status="runStatusOf(node)"
         :role="isStepLink(node) ? 'link' : undefined"
         :tabindex="isStepLink(node) ? 0 : undefined"
         @click="onNodeClick(node)"

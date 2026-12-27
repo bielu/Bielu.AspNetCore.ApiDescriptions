@@ -18,6 +18,11 @@ import {
 import { normalizeArazzoDocument } from '../helpers/normalize'
 import { sourcesLoaded } from '../helpers/resolve-target'
 import type { ArazzoPluginOptions } from '../helpers/plugin-options'
+import {
+  DOCUMENT_AUTHENTICATION_VIEW,
+  pluginActions,
+  WORKFLOW_ACTIONS_VIEW,
+} from '../helpers/plugin-actions'
 import { filterWorkflows } from '../helpers/search'
 import {
   countStepsBySpec,
@@ -34,6 +39,7 @@ import { provideDiagnostics } from '../helpers/diagnostics-scope'
 import ArazzoComponents from './ArazzoComponents.vue'
 import ArazzoDiagnostics from './ArazzoDiagnostics.vue'
 import ArazzoExtensions from './ArazzoExtensions.vue'
+import ArazzoPluginActions from './ArazzoPluginActions.vue'
 import ArazzoWorkflow from './ArazzoWorkflow.vue'
 
 /**
@@ -169,6 +175,16 @@ const workflowNavIds = computed(() =>
   Object.fromEntries(
     workflows.value.map((view) => [view.workflow.workflowId, view.id]),
   ),
+)
+
+/** The buttons plugins add to every workflow's header, such as **Run**. */
+const workflowActions = computed(() =>
+  pluginActions(props.options, WORKFLOW_ACTIONS_VIEW),
+)
+
+/** What plugins add for the document as a whole: the credentials its workflows run with. */
+const authenticationViews = computed(() =>
+  pluginActions(props.options, DOCUMENT_AUTHENTICATION_VIEW),
 )
 
 /** The components section's sidebar id; `undefined` when the document declares no components. */
@@ -401,6 +417,15 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
       </div>
+      <ArazzoPluginActions
+        v-if="authenticationViews.length"
+        :actions="authenticationViews"
+        :context="{
+          document,
+          documents: loadedDocuments,
+          eventBus,
+          options,
+        }" />
       <ArazzoDiagnostics :diagnostics="diagnostics" />
       <div
         v-if="workflows.length"
@@ -442,6 +467,8 @@ onBeforeUnmount(() => {
       :documents="loadedDocuments"
       :eventBus="eventBus"
       :layout="layout"
+      :options="options"
+      :pluginActions="workflowActions"
       :view="view"
       :workflowNavIds="workflowNavIds" />
 

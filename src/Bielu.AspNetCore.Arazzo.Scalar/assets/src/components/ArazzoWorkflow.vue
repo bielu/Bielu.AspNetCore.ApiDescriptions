@@ -25,7 +25,13 @@ import { exampleWithCheck } from '../helpers/example-input'
 import { formatValue, schemaPropertyRows } from '../helpers/format'
 import { resolveLocalRef } from '../helpers/extensions'
 import { renderMarkdown } from '@bielu/scalar-core/markdown'
-import { STEP_EXPAND_EVENT, type WorkflowView } from '../helpers/navigation'
+import {
+  STEP_EXPAND_EVENT,
+  WORKFLOW_KIND,
+  type WorkflowView,
+} from '../helpers/navigation'
+import type { ActionViewComponent } from '../helpers/plugin-actions'
+import { RUN_PROGRESS_EVENT, type RunProgress } from '../helpers/run-progress'
 import { buildDataFlowGraph } from '../helpers/data-flow'
 import { buildSequence } from '../helpers/sequence'
 import { describeFlow } from '../helpers/data-flow-values'
@@ -68,6 +74,7 @@ import ArazzoDiagramExport from './ArazzoDiagramExport.vue'
 import ArazzoSequenceDiagram from './ArazzoSequenceDiagram.vue'
 import ArazzoExtensions from './ArazzoExtensions.vue'
 import ArazzoKeyValues from './ArazzoKeyValues.vue'
+import ArazzoPluginActions from './ArazzoPluginActions.vue'
 import ArazzoSchemaProperties from './ArazzoSchemaProperties.vue'
 import ArazzoSpecLegend from './ArazzoSpecLegend.vue'
 import ArazzoStep from './ArazzoStep.vue'
@@ -95,6 +102,10 @@ const props = defineProps<{
   documentName?: string
   /** The components section's sidebar id, so `$components` expressions link to it. */
   componentsId?: string
+  /** The header actions plugins contribute (`arazzo.workflow.actions`). */
+  pluginActions?: ActionViewComponent[]
+  /** Scalar's configuration, handed on to them. */
+  options?: Record<string, unknown>
 }>()
 
 const workflow = computed(() => props.view.workflow)
@@ -373,6 +384,30 @@ onBeforeUnmount(() =>
   root.value?.removeEventListener(STEP_EXPAND_EVENT, openForStep),
 )
 
+/** What plugins' header actions are about: the props Scalar gives them, and the documents the steps' targets are in. */
+const actionContext = computed(() => ({
+  document: props.document,
+  documents: props.documents,
+  entry: {
+    id: props.view.id,
+    title: workflow.value.summary || workflow.value.workflowId,
+    kind: WORKFLOW_KIND,
+  },
+  workflow: workflow.value,
+  eventBus: props.eventBus,
+  options: props.options,
+}))
+
+/** stepId → how far a run started from the header is, coloured on the step's box in the overview. */
+const runStatuses = ref<RunProgress['steps']>({})
+const onRunProgress = (event: Event) => {
+  runStatuses.value = (event as CustomEvent<RunProgress>).detail.steps
+}
+onMounted(() => root.value?.addEventListener(RUN_PROGRESS_EVENT, onRunProgress))
+onBeforeUnmount(() =>
+  root.value?.removeEventListener(RUN_PROGRESS_EVENT, onRunProgress),
+)
+
 /**
  * Folds or unfolds every step of the workflow at once; each step can still be toggled on its own
  * afterwards. A new `version` is what the steps react to, so pressing the button twice works.
@@ -487,6 +522,10 @@ const closeFlowOnBackdrop = (event: MouseEvent) => {
         </ArazzoAnchor>
       </div>
       <div class="ba-workflow-actions flex flex-wrap justify-end gap-1.5">
+        <ArazzoPluginActions
+          v-if="pluginActions?.length"
+          :actions="pluginActions"
+          :context="actionContext" />
         <button
           v-if="view.steps.length"
           class="ba-toggle"
@@ -666,6 +705,7 @@ const closeFlowOnBackdrop = (event: MouseEvent) => {
               ref="inline"
               :layout="diagram"
               :problems="stepProblems"
+              :runStatuses="runStatuses"
               :stepSectionIds="stepSectionIds"
               :workflowId="workflow.workflowId"
               @openFlow="openFlow"
@@ -773,6 +813,7 @@ const closeFlowOnBackdrop = (event: MouseEvent) => {
             fit
             :layout="diagram"
             :problems="stepProblems"
+            :runStatuses="runStatuses"
             :stepSectionIds="stepSectionIds"
             :workflowId="workflow.workflowId"
             @openFlow="openFlow"
