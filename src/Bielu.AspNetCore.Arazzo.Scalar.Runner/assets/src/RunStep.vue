@@ -6,6 +6,7 @@ import {
   formatValue,
 } from '@bielu/scalar-arazzo/helpers/format'
 import type { StepRun } from './engine'
+import { HIDDEN } from './secrets'
 
 /** One step of a run: its status, and what it sent, got back, checked and passed on. */
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
   now: number
   /** Hides a secret (a password input, a token in a header) in what is shown. */
   mask: (value: unknown) => unknown
+  /** Hides the passwords in a URL, and the query parameters with these names. */
+  maskUrl: (url: string, names: string[]) => string
 }>()
 
 const open = ref(false)
@@ -56,28 +59,15 @@ const sentHeaders = computed(() => {
       Object.entries(header).map(([name, value]) => [
         name,
         secrets.value.includes(name) && name.toLowerCase() !== 'authorization'
-          ? '••••••'
+          ? HIDDEN
           : value,
       ]),
     )
   )
 })
-const sentUrl = computed(() => {
-  const [base, query] = (props.step.exchange?.url ?? '').split('?')
-  return query
-    ? `${base}?${query
-        .split('&')
-        .map((pair) => {
-          const name = pair.split('=')[0]!
-          return secrets.value.includes(
-            new URLSearchParams(pair).keys().next().value ?? '',
-          )
-            ? `${name}=••••••`
-            : pair
-        })
-        .join('&')}`
-    : base
-})
+const sentUrl = computed(() =>
+  props.maskUrl(props.step.exchange?.url ?? '', secrets.value),
+)
 
 /** The parts of the exchange there is something to show of. */
 const sections = computed(() => {
