@@ -274,6 +274,10 @@
 .bielu-arazzo .ba-diagram-node:is([data-run-status="pending"], [data-run-status="skipped"]) {
   opacity: 0.55;
 }
+/* Skipped is final, unlike pending: its name is struck through. */
+.bielu-arazzo .ba-diagram-node[data-run-status="skipped"] > text {
+  text-decoration: line-through;
+}
 .bielu-arazzo .ba-diagram-node[data-run-status="running"] > rect:first-of-type {
   stroke: var(--scalar-color-accent);
 }

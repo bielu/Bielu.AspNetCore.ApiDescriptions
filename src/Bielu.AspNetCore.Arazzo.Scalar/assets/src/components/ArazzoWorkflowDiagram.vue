@@ -200,7 +200,9 @@ const nodeTitle = (node: LaidOutNode): string | undefined => {
     (retry) =>
       `Retries itself: ${retry.label}${retry.action ? ` (${retry.action})` : ''}`,
   )
-  return retries.length ? [title, ...retries].filter(Boolean).join('\n') : title
+  const status = runStatusOf(node)
+  const lines = [title, ...retries, status && `Run: ${status}`].filter(Boolean)
+  return lines.length ? lines.join('\n') : undefined
 }
 
 const technicalTitle = (node: LaidOutNode): string | undefined => {
@@ -474,7 +476,7 @@ const label = computed(
         :key="node.id"
         :aria-label="
           isStepLink(node)
-            ? `Go to step ${node.label}${node.spec ? ` (${specName(node.spec)})` : ''}`
+            ? `Go to step ${node.label}${node.spec ? ` (${specName(node.spec)})` : ''}${runStatusOf(node) ? `, ${runStatusOf(node)}` : ''}`
             : undefined
         "
         :class="[

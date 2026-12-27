@@ -60,8 +60,8 @@ function createdOnce(plugin: unknown): unknown {
     return plugin
   }
   let instance: unknown
-  // Along with what the factory is tagged with (`pluginName`).
-  return Object.assign(() => (instance ??= plugin()), plugin)
+  // A proxy keeps everything the factory is tagged with: the next hook looks for its `pluginName`.
+  return new Proxy(plugin, { apply: (create, self, args) => (instance ??= Reflect.apply(create, self, args)) })
 }
 
 /**

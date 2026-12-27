@@ -401,7 +401,11 @@ const actionContext = computed(() => ({
 /** stepId → how far a run started from the header is, coloured on the step's box in the overview. */
 const runStatuses = ref<RunProgress['steps']>({})
 const onRunProgress = (event: Event) => {
-  runStatuses.value = (event as CustomEvent<RunProgress>).detail.steps
+  const { workflowId, steps } = (event as CustomEvent<RunProgress>).detail
+  // A plugin may also report a workflow this one calls, and may reuse one record for all its events: a copy is a change.
+  if (workflowId === workflow.value.workflowId) {
+    runStatuses.value = { ...steps }
+  }
 }
 onMounted(() => root.value?.addEventListener(RUN_PROGRESS_EVENT, onRunProgress))
 onBeforeUnmount(() =>
