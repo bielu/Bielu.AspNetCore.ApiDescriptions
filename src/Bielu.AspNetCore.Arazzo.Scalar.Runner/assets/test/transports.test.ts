@@ -313,6 +313,19 @@ describe('fetchTransport', () => {
     expect(error).not.toMatch(/secret|own/)
   })
 
+  it('keeps the values of path parameters, and the login of a server, out of that message', async () => {
+    // Arrange
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const target = { kind: 'operation', identifier: 'reset', path: '/reset/{code}', method: 'post', operation: {} } as unknown as OperationTarget
+
+    // Act
+    const act = fetchTransport({ target, root: { servers: [{ url: 'https://ada:pw@api.test/v1/' }] }, parameters: [{ name: 'code', in: 'path', value: 's&cret' }], signal: new AbortController().signal })
+
+    // Assert
+    await expect(act).rejects.toThrow('No response from https://api.test/v1/reset/{code}: ')
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://ada:pw@api.test/v1/reset/s%26cret')
+  })
+
   it('passes on why it was stopped', async () => {
     // Arrange
     const controller = new AbortController()

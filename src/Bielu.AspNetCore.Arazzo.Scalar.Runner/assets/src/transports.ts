@@ -56,16 +56,16 @@ const declaredContentType = (root: AnyRecord, target: OperationTarget): string |
   return types.find((type) => /json/i.test(type)) ?? types[0]
 }
 
-const send = async (input: string, init: RequestInit): Promise<Response> => {
+/** Fetches. `shown` is the URL an error may show: without the query, which may hold an API key, or a value filled in. */
+const send = async (input: string, init: RequestInit, shown: string): Promise<Response> => {
   try {
     return await fetch(input, init)
   } catch {
     if (init.signal?.aborted) {
       throw init.signal.reason
     }
-    // The browser says no more than "Failed to fetch", whichever it was. The query may hold an API key.
-    const { origin, pathname } = new URL(input)
-    throw new Error(`No response from ${origin}${pathname}: the server is not reachable, or does not allow calls from this page (CORS)`)
+    // The browser says no more than "Failed to fetch", whichever it was.
+    throw new Error(`No response from ${shown}: the server is not reachable, or does not allow calls from this page (CORS)`)
   }
 }
 
@@ -155,7 +155,10 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
     }
     return asSimple(path[name], encodeURIComponent)
   })
-  const url = `${serverOfOperation(root, target).replace(/\/+$/, '')}${pathname}${search.size ? `?${search}` : ''}`
+  const server = serverOfOperation(root, target).replace(/\/+$/, '')
+  const url = `${server}${pathname}${search.size ? `?${search}` : ''}`
+  // Without the user and password a server's URL may have.
+  const { origin, pathname: basePath } = new URL(server)
   const method = target.method.toUpperCase()
   // One content type, however a header parameter spells its name: fetch would join two into an invalid one.
   const given = Object.keys(headers).find((name) => name.toLowerCase() === 'content-type')
@@ -166,7 +169,7 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
   if (type && !/multipart\/form-data/i.test(type)) {
     headers['Content-Type'] = type
   }
-  const response = await send(url, { method, headers, signal, ...(type ? { body: encodeBody(body, type) } : {}) })
+  const response = await send(url, { method, headers, signal, ...(type ? { body: encodeBody(body, type) } : {}) }, `${origin}${basePath.replace(/\/+$/, '')}${target.path}`)
   // An Authorization the step sets is its own way in, and leaves nothing missing.
   const missing = Object.keys(headers).some((name) => name.toLowerCase() === 'authorization') ? undefined : granted?.missing
   return {
@@ -330,7 +333,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const { header = {}, query = {} } = credentials?.(root) ?? {}
     const url = new URL(`${base}/${path}`)
     Object.entries(query).forEach(([name, value]) => url.searchParams.set(name, value))
-    return send(url.href, Object.keys(header).length ? { ...init, headers: { ...header, ...init.headers } } : init)
+    return send(url.href, Object.keys(header).length ? { ...init, headers: { ...header, ...init.headers } } : init, url.origin + url.pathname)
   }
 
   const askConnections = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
