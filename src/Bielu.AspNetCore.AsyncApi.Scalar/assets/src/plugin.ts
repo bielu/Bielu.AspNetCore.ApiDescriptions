@@ -1,4 +1,5 @@
 import { setAuthState } from './auth'
+import { OPERATION_ACTIONS_VIEW } from './operation-actions'
 import type { ConsolePluginSpec, DocumentRef } from './types'
 
 /**
@@ -36,6 +37,7 @@ export const createConsolePlugin = (spec: ConsolePluginSpec, documents?: Documen
       onConfigChange: ({ auth }: { auth?: unknown }) => setAuthState(auth),
     },
     views: {
+      ...(spec.operationActionTag ? { [OPERATION_ACTIONS_VIEW]: [{ component: spec.operationActionTag }] } : {}),
       'content.end': [
         {
           component: spec.elementTag,

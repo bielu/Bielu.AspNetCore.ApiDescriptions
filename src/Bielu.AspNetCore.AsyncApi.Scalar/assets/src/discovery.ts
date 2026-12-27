@@ -12,7 +12,7 @@ import type { DiscoveryOptions, DocumentRef } from './types'
  * We replicate only the subset we need (no options, no deduplication suffix)
  * to avoid a hard dependency on `@scalar/helpers`.
  */
-function scalarSlugify(v: string): string {
+export function scalarSlugify(v: string): string {
   return v
     .slice(0, 255)
     .trim()

@@ -18,6 +18,7 @@ export { createConsolePlugin } from './plugin'
 export type { ApiReferencePlugin } from './plugin'
 export { createPluginModule, documentsFromModuleUrl } from './plugin-module'
 export { exampleFromSchema } from './schema-example'
+export { OPERATION_ACTIONS_VIEW, operationKey, operationKeyOf } from './operation-actions'
 export type {
   ConsoleBundleSpec,
   ConsoleModuleSpec,

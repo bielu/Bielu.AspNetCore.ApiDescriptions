@@ -11,9 +11,16 @@
  * in the repository root's node_modules when the workspace is installed from there (the .NET build);
  * Tailwind skips whichever path does not exist.
  */
-@source "../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarTextArea,ScalarTextInput}/*.js";
-@source "../../../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarTextArea,ScalarTextInput}/*.js";
+@source "../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarModal,ScalarTextArea,ScalarTextInput}/*.js";
+@source "../../../../node_modules/@scalar/components/dist/components/{ScalarButton,ScalarForm,ScalarLoading,ScalarModal,ScalarTextArea,ScalarTextInput}/*.js";
 
-bielu-signalr-console {
+bielu-signalr-console,
+bielu-signalr-request,
+.bielu-signalr-modal {
   @tailwind utilities source("./components");
+}
+
+/* The dialog renders in a portal at the end of <body>. ScalarModal's own scoped style, copied from @scalar/components 0.35.1. */
+.bielu-signalr-modal .scalar-modal[data-v-b002945c] {
+  box-shadow: var(--scalar-shadow-2);
 }

@@ -73,3 +73,6 @@ export type SignalRHubModel = {
   /** Security schemes declared in this hub's AsyncAPI document, keyed by scheme name. */
   securitySchemes?: Record<string, SecuritySchemeModel>
 }
+
+/** A line of the console's message log. */
+export type LogEntry = { time: string; dir: 'in' | 'out' | 'sys'; text: string }
