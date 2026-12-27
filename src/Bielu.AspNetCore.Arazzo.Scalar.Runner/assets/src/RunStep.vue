@@ -179,6 +179,8 @@ const hasDetails = computed(
       class="bar-activity m-0 mt-1 ml-7.5 text-xs text-c-2">
       {{ step.activity }}
     </p>
+    <!-- What the run waits for the reader to say, after this step. -->
+    <slot />
     <p
       v-if="step.error"
       class="bar-error m-0 mt-1 ml-7.5 text-xs text-red">

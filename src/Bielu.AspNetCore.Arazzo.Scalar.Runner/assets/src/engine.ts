@@ -5,6 +5,7 @@ import { parseJsonPointer, resolveStepTarget, resolveWorkflow, type ChannelTarge
 import { resolveReusables } from '@bielu/scalar-arazzo/helpers/reusable'
 import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
+import { askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
 import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
 
@@ -52,6 +53,10 @@ export type RunOptions = {
   /** Filled with a record per step before the first one runs. Pass a reactive array to show progress. */
   steps: StepRun[]
   signal: AbortSignal
+  /** Puts a step's question (`x-ask`) to the reader, and resolves to the inputs they give. */
+  ask?: (question: Question) => Promise<Record<string, unknown>>
+  /** The extension steps ask with, when it isn't `x-ask`. */
+  askExtension?: string
 }
 
 /** How long the first step waits for the channels to open. One that takes longer only holds up the step receiving from it. */
@@ -96,6 +101,23 @@ const untilStopped = <T>(promise: Promise<T>, signal: AbortSignal): Promise<T> =
       stop()
     }
   })
+
+/** A time limit that can be put on hold. Runs from the start. */
+const deadline = (milliseconds: number, passed: () => void) => {
+  let left = Math.min(milliseconds, MAX_DELAY)
+  let since = 0
+  let timer: ReturnType<typeof setTimeout>
+  const resume = () => {
+    since = Date.now()
+    timer = setTimeout(passed, left)
+  }
+  const pause = () => {
+    clearTimeout(timer)
+    left = Math.max(0, left - (Date.now() - since))
+  }
+  resume()
+  return { pause, resume }
+}
 
 /** The seconds a `Retry-After` header asks to wait (RFC 9110: a number of them, or a date), if it says so. */
 const retryAfterOf = (value: unknown): number | undefined => {
@@ -228,6 +250,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     })
   }
 
+  /** The time limits of the steps under way: a step that invokes a workflow, and those that workflow is in turn at. */
+  const deadlines = new Set<ReturnType<typeof deadline>>()
+
   /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
   const opening = new Map<string, Promise<void>>()
   const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
@@ -239,6 +264,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     // Prototype-free, so a step may be called anything.
     const scope: RunScope = { document, inputs, outputs: {}, steps: Object.create(null), workflows: Object.create(null) }
     const retries = new Map<string, number>()
+    // Whoever started the workflow answered these already. Not `scope.inputs`: a loop asks again.
+    const given = new Set(Object.keys(inputs).filter((name) => inputs[name] !== undefined))
     let error: string | undefined
 
     /** Hands the run over to the workflow a `goto` names: its outcome is this one's. */
@@ -252,6 +279,37 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     const actionInputs = (action: ArazzoSuccessAction | ArazzoFailureAction) =>
       Object.fromEntries(resolveReusables<ArazzoParameter>(document, action.parameters).map((parameter) => [parameter.name, fillIn(parameter.value, scope)]))
     const applies = (action: ArazzoSuccessAction | ArazzoFailureAction) => (action.criteria ?? []).every((criterion) => checkCriterion(criterion, scope).met)
+
+    /** Asks what a step that succeeded wants to know, and adds the answers to the workflow's inputs. */
+    const askReader = async (question: Ask, record: StepRun): Promise<void> => {
+      const names = question.inputs.filter((name) => !given.has(name))
+      if (!names.length) {
+        return
+      }
+      const schema = inputsSchema(document, workflow) ?? {}
+      const unknown = names.filter((name) => !schema.properties?.[name])
+      if (unknown.length) {
+        throw new Error(`It asks for ${unknown.join(', ')}, which the workflow has no input for`)
+      }
+      if (!options.ask) {
+        throw new Error(`It needs ${names.join(', ')}, and nobody can be asked`)
+      }
+      const message = question.message === undefined ? undefined : fillIn(question.message, scope, record.missing)
+      Object.assign(record, { status: 'waiting', activity: 'Waiting for your answer' })
+      // The reader's time is nobody's: not of the steps that invoked this workflow either.
+      deadlines.forEach((limit) => limit.pause())
+      const answers = await untilStopped(
+        options.ask({
+          path: record.path,
+          message: message === undefined ? undefined : typeof message === 'string' ? message : JSON.stringify(message, null, 2),
+          schema: pickInputs(schema, (name) => names.includes(name)),
+        }),
+        until,
+      ).finally(() => deadlines.forEach((limit) => limit.resume()))
+      // One left out this time has no value, whatever it had the last time round.
+      scope.inputs = { ...scope.inputs, ...Object.fromEntries(names.map((name) => [name, answers[name]])) }
+      Object.assign(record, { status: 'succeeded', activity: undefined })
+    }
 
     let index = 0
     run: while (index < order.length) {
@@ -278,6 +336,19 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         error = undefined
         for (const key of [...retries.keys()].filter((key) => key.startsWith(`${step.stepId}\n`))) {
           retries.delete(key)
+        }
+        const question = askOf(step, options.askExtension)
+        if (question) {
+          try {
+            await askReader(question, record)
+          } catch (reason) {
+            Object.assign(record, { status: 'failed', activity: undefined, error: signal.aborted ? 'Stopped' : messageOf(reason) })
+            if (until.aborted) {
+              throw reason
+            }
+            error = `Step ${step.stepId} failed: ${record.error}`
+            break
+          }
         }
         const action = effectiveSuccessActions(document, workflow, step).find(applies)
         if (!action) {
@@ -368,7 +439,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     const stop = () => controller.abort(until.reason)
     until.addEventListener('abort', stop)
     let awaited = receiving ? 'No matching message' : 'No answer'
-    const timer = limit === undefined ? undefined : setTimeout(() => controller.abort(new Error(`${awaited} within ${limit / 1000} s`)), Math.min(limit, MAX_DELAY))
+    const timer = limit === undefined ? undefined : deadline(limit, () => controller.abort(new Error(`${awaited} within ${limit / 1000} s`)))
+    if (timer) {
+      deadlines.add(timer)
+    }
     try {
       const parameters: ParameterValue[] = parametersOf(document, workflow, step).map((parameter) => ({
         name: parameter.name,
@@ -447,7 +521,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       }
       return false
     } finally {
-      clearTimeout(timer)
+      if (timer) {
+        timer.pause()
+        deadlines.delete(timer)
+      }
       until.removeEventListener('abort', stop)
       record.exchange ??= scope.exchange
       record.missing = [...new Set(missing)]

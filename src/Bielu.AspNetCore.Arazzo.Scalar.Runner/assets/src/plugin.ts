@@ -22,6 +22,8 @@ export const AUTHENTICATION_ELEMENT_SPEC = {
 export type ArazzoRunnerOptions = {
   /** Where `MapScalarBrokerAssets()` serves the broker bridge. */
   brokerPath?: string
+  /** The extension a step asks the reader for inputs with, during the run. Defaults to `x-ask`. */
+  askExtension?: string
 }
 
 /**

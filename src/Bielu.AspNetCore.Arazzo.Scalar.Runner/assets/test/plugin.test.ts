@@ -259,6 +259,92 @@ describe('the runner plugin', () => {
     })
   })
 
+  describe('asks the reader during the run', () => {
+    const review = (properties: object, required: string[] = []) => ({
+      ...workflow,
+      inputs: { type: 'object', properties: { ...workflow.inputs.properties, ...properties }, required },
+      steps: [
+        { ...workflow.steps[0]!, 'x-ask': { message: 'What now, {$inputs.userName}?', inputs: Object.keys(properties) } },
+        { ...workflow.steps[1]!, operationId: 'decide', parameters: [], requestBody: { payload: Object.fromEntries(Object.keys(properties).map((name) => [name, `$inputs.${name}`])) } },
+        { stepId: 'other', operationId: 'openPage' },
+      ].map((step) => (step.stepId === 'open' ? { ...step, onSuccess: [{ name: 'done', type: 'end' }] } : step)),
+    })
+    const begin = async (asking: ReturnType<typeof review>) => {
+      const shop = { ...documents.shop, paths: { ...documents.shop.paths, '/decide': { post: { operationId: 'decide' } } } }
+      document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { document: { ...arazzo, workflows: [asking] }, documents: { shop }, workflow: asking }))
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+      await flushPromises()
+      const before = document.querySelector('.bar-request')!.textContent
+      document.querySelector<HTMLButtonElement>('.bar-run')!.click()
+      await vi.waitFor(() => expect(document.querySelector('.bar-question')).not.toBeNull())
+      return before
+    }
+    const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.bar-choice')]
+    const ended = () => vi.waitFor(() => expect(document.querySelector('[data-run-status]')!.getAttribute('data-run-status')).toBe('succeeded'))
+
+    it('with a button per choice, whose call follows', async () => {
+      // Act
+      const before = await begin(review({ priority: { enum: ['low', 'normal', 'urgent'] }, note: { type: 'string' } }, ['priority']))
+      const asked = { text: document.querySelector('.bar-question-message')!.textContent!.trim(), buttons: buttons().map((button) => button.textContent!.trim()), open: document.querySelector('.bar-open')!.textContent!.trim(), summary: document.querySelector('.bar-summary')!.textContent, calls: fetchMock.mock.calls.length }
+      buttons()[2]!.click()
+      await ended()
+
+      // Assert: neither is asked for before the run, and nothing was sent before the click.
+      expect(before).toContain('Asked during the run: priority, note')
+      expect(before).not.toContain('Include')
+      expect(asked).toEqual({ text: 'What now, demo?', buttons: ['Low', 'Normal', 'Urgent'], open: 'Answer needed', summary: 'Waiting for your answer', calls: 1 })
+      expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ priority: 'urgent' })
+      expect(document.querySelector('.bar-question')).toBeNull()
+      expect(statuses()).toEqual(['signIn succeeded', 'open succeeded', 'other skipped'])
+      expect(document.querySelector('[role=progressbar]')!.getAttribute('aria-valuenow')).toBe('100')
+    })
+
+    it('with only the answers to a yes or no question that the schema allows, sent as a boolean', async () => {
+      // Act
+      await begin(review({ approval: { type: 'boolean', enum: [true] } }, ['approval']))
+      const offered = buttons().map((button) => button.textContent!.trim())
+      buttons()[0]!.click()
+      await ended()
+
+      // Assert
+      expect(offered).toEqual(['True'])
+      expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ approval: true })
+    })
+
+    it('with fields, and only goes on once the required ones are filled in', async () => {
+      // Act
+      await begin(review({ amount: { type: 'integer' }, pin: { type: 'string', format: 'password' } }, ['amount', 'pin']))
+      const button = () => document.querySelector<HTMLButtonElement>('.bar-answer')!
+      button().click()
+      await flushPromises()
+      const blocked = [button().getAttribute('aria-disabled'), fetchMock.mock.calls.length]
+      await type('amount', '5')
+      await type('pin', '4711')
+      button().click()
+      await ended()
+      document.querySelectorAll<HTMLButtonElement>('.bar-step-toggle').forEach((toggle) => toggle.click())
+      await flushPromises()
+
+      // Assert
+      expect(blocked).toEqual(['true', 1])
+      expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ amount: 5, pin: '4711' })
+      expect(document.body.textContent).not.toContain('4711')
+    })
+
+    it('until the run is stopped', async () => {
+      // Act
+      await begin(review({ priority: { type: 'string', enum: ['low', 'urgent'] } }, ['priority']))
+      document.querySelector<HTMLButtonElement>('.bar-stop')!.click()
+      await vi.waitFor(() => expect(document.querySelector('.bar-summary')!.textContent).toBe('Stopped'))
+
+      // Assert
+      expect(document.querySelector('.bar-question')).toBeNull()
+      expect(document.querySelector('.bar-open')!.textContent!.trim()).toBe('Run')
+      expect(fetchMock).toHaveBeenCalledOnce()
+    })
+  })
+
   it('shows Authentication for a source only when a step needs its credentials', async () => {
     // Arrange
     const shop = {

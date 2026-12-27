@@ -1208,3 +1208,142 @@ describe('runWorkflow: with Vue', () => {
     expect(stopping.seen).toContain('wait: failed')
   })
 })
+
+describe('runWorkflow: asking the reader', () => {
+  const inputs = { type: 'object', properties: { user: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] }, reason: { type: 'string' } }, required: ['decision'] }
+  const review = workflow(
+    [
+      {
+        stepId: 'details',
+        operationId: 'a',
+        outputs: { amount: '$response.body#/amount' },
+        'x-ask': { message: 'Pay {$steps.details.outputs.amount} to {$inputs.user}?', inputs: ['decision', 'reason'] },
+        onSuccess: [
+          { name: 'approved', type: 'goto', stepId: 'approve', criteria: [{ condition: "$inputs.decision == 'approve'" }] },
+          { name: 'rejected', type: 'goto', stepId: 'reject', criteria: [{ condition: "$inputs.decision == 'reject'" }] },
+        ],
+      } as ArazzoStep,
+      { stepId: 'approve', operationId: 'b', onSuccess: [{ name: 'done', type: 'end' }] },
+      { stepId: 'reject', operationId: 'c', requestBody: { payload: { reason: '$inputs.reason' } } },
+    ],
+    { inputs, outputs: { decision: '$inputs.decision' } },
+  )
+  const answers = { a: answer(200, { amount: 250 }) }
+
+  it('waits after the step, with its question filled in, and branches on the answer', async () => {
+    // Arrange
+    const ask = vi.fn(async () => ({ decision: 'reject', reason: 'Too much' }))
+
+    // Act
+    const { steps, result } = await run([review], { answers, inputs: { user: 'Ada' }, ask })
+
+    // Assert
+    expect(ask.mock.calls).toEqual([[{ path: 'details', message: 'Pay 250 to Ada?', schema: { type: 'object', properties: { decision: inputs.properties.decision, reason: inputs.properties.reason }, required: ['decision'] } }]])
+    expect(statuses(steps)).toEqual({ details: 'succeeded', approve: 'skipped', reject: 'succeeded' })
+    expect(calls.at(-1)!.body).toEqual({ reason: 'Too much' })
+    expect(result).toMatchObject({ status: 'succeeded', outputs: { decision: 'reject' } })
+  })
+
+  it('lets the reader think for longer than the step may take, and stops while waiting', async () => {
+    // Arrange
+    const slow = { ...review, steps: [{ ...review.steps![0]!, timeout: 1000 }, ...review.steps!.slice(1)] }
+    const { steps, controller, done } = start([slow], { answers, ask: () => new Promise(() => undefined) })
+
+    // Act
+    await vi.advanceTimersByTimeAsync(600_000)
+    const waiting = { ...steps[0]! }
+    controller.abort(new Error('Stopped'))
+    const result = await done
+
+    // Assert
+    expect(waiting).toMatchObject({ status: 'waiting', activity: 'Waiting for your answer' })
+    expect(statuses(steps)).toEqual({ details: 'failed', approve: 'skipped', reject: 'skipped' })
+    expect(steps[0]!.error).toBe('Stopped')
+    expect(result.status).toBe('stopped')
+  })
+
+  it('puts the time limit of the steps invoking the workflow on hold as well, and no longer than that', async () => {
+    // Arrange: the outer limits have 400 ms left when the reader is asked, and what follows takes longer.
+    const after = (milliseconds: number): HttpTransport => () => new Promise((resolve) => setTimeout(() => resolve(answer(200, { amount: 250 })), milliseconds))
+    const main = workflow([{ stepId: 'nested', workflowId: 'middle', timeout: 1000 }])
+    const middle: ArazzoWorkflow = { workflowId: 'middle', steps: [{ stepId: 'inner', workflowId: 'review', timeout: 1000 }] }
+    const begin = (rest: number) => {
+      const ask = vi.fn(() => new Promise<AnyRecord>((resolve) => setTimeout(() => resolve({ decision: 'approve' }), 60_000)))
+      return run([main, middle, { ...review, workflowId: 'review' }], { answers: { a: after(600), b: after(rest) }, ask })
+    }
+
+    // Act
+    const [inTime, late] = [await begin(300), await begin(500)]
+
+    // Assert
+    expect(inTime.result.status).toBe('succeeded')
+    expect(late.result).toMatchObject({ status: 'failed', error: 'Step nested failed: No answer within 1 s' })
+  })
+
+  it('stops while a nested workflow asks, and leaves no time limit behind', async () => {
+    // Arrange
+    const main = workflow([{ stepId: 'nested', workflowId: 'review', timeout: 1000 }])
+    const { steps, controller, done } = start([main, { ...review, workflowId: 'review' }], { answers, ask: () => new Promise(() => undefined) })
+    await vi.advanceTimersByTimeAsync(600_000)
+
+    // Act
+    controller.abort(new Error('Stopped'))
+
+    // Assert
+    expect((await done).status).toBe('stopped')
+    expect(statuses(steps)).toEqual({ nested: 'failed', 'nested/details': 'failed', 'nested/approve': 'skipped', 'nested/reject': 'skipped' })
+  })
+
+  it('does not ask for what the run was started with', async () => {
+    // Arrange
+    const ask = vi.fn(async () => ({}))
+
+    // Act
+    const { steps } = await run([review], { answers, inputs: { decision: 'approve', reason: '' }, ask })
+
+    // Assert
+    expect(ask).not.toHaveBeenCalled()
+    expect(statuses(steps)).toEqual({ details: 'succeeded', approve: 'succeeded', reject: 'skipped' })
+  })
+
+  it('asks again when the workflow comes back to the step, without the last answer', async () => {
+    // Arrange: rejecting starts over.
+    const again = { ...review, steps: [...review.steps!.slice(0, 2), { ...review.steps![2]!, onSuccess: [{ name: 'again', type: 'goto', stepId: 'details' }] }] }
+    const given = [{ decision: 'reject', reason: 'Why?' }, { decision: 'reject' }, { decision: 'approve' }]
+    const ask = vi.fn(async () => given.shift()!)
+
+    // Act
+    const { result } = await run([again], { answers, ask })
+
+    // Assert
+    expect(ask).toHaveBeenCalledTimes(3)
+    expect(calls.filter((call) => call.target.operation!.operationId === 'c').map((call) => call.body)).toEqual([{ reason: 'Why?' }, {}])
+    expect(result).toMatchObject({ status: 'succeeded', outputs: { decision: 'approve' } })
+  })
+
+  it.each([
+    ['nobody can be asked', review, undefined, 'It needs decision, reason, and nobody can be asked'],
+    ['the workflow has no such input', { ...review, inputs: { type: 'object', properties: { decision: {} } } }, async () => ({}), 'It asks for reason, which the workflow has no input for'],
+    ['the question cannot be put', review, () => Promise.reject(new Error('No form')), 'No form'],
+  ])('fails the step when %s', async (_, asking, ask, error) => {
+    // Act
+    const { steps, result } = await run([asking], { answers, ask })
+
+    // Assert
+    expect(steps[0]).toMatchObject({ status: 'failed', error })
+    expect(result).toMatchObject({ status: 'failed', error: `Step details failed: ${error}` })
+    expect(statuses(steps)).toMatchObject({ approve: 'skipped', reject: 'skipped' })
+  })
+
+  it('asks with the extension it is told to', async () => {
+    // Arrange
+    const { 'x-ask': question, ...step } = review.steps![0] as AnyRecord
+    const ask = vi.fn(async () => ({ decision: 'approve' }))
+
+    // Act
+    await run([{ ...review, steps: [{ ...step, 'x-question': question } as ArazzoStep, ...review.steps!.slice(1)] }], { answers, ask, askExtension: 'x-question' })
+
+    // Assert
+    expect(ask).toHaveBeenCalledOnce()
+  })
+})
