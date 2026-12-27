@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const factoryExport = process.argv[2]
@@ -31,7 +31,24 @@ try {
   assert.equal(typeof root[factoryExport], 'function')
   assert.equal(typeof plugin.default, 'function')
   assert.ok(existsSync(require.resolve(`${name}/plugin.js`)))
-  assert.ok(existsSync(join(scope, packageName, 'dist', 'types', 'index.d.ts')))
+  // Every declaration the root's lead to is in the package, and none needs a package a consumer doesn't get.
+  const types = join(scope, packageName, 'dist', 'types')
+  const { dependencies = {}, peerDependencies = {} } = JSON.parse(readFileSync(join(scope, packageName, 'package.json'), 'utf8'))
+  const declarations = [join(types, 'index.d.ts')]
+  for (const file of declarations) {
+    assert.ok(existsSync(file), `${file} is missing`)
+    for (const [, from] of readFileSync(file, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      if (from.startsWith('.')) {
+        const target = `${join(dirname(file), from)}.d.ts`
+        if (!declarations.includes(target)) {
+          declarations.push(target)
+        }
+      } else {
+        const needed = from.split('/').slice(0, from.startsWith('@') ? 2 : 1).join('/')
+        assert.ok(needed in { ...dependencies, ...peerDependencies }, `${file} imports ${from}, which is not a dependency`)
+      }
+    }
+  }
   console.log(`Packed ${name} exports and declarations verified.`)
 } finally {
   assert.equal(resolve(scratch).startsWith(resolve(tmpdir())), true)
