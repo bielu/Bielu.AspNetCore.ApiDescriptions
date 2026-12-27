@@ -173,6 +173,7 @@ public class ArazzoStepQuestionTests
     [Theory]
     [InlineData("decision-label")]
     [InlineData("order.decision")]
+    [InlineData("decision.")]
     [InlineData("decyzja_ż")]
     public async Task OnAnswer_ForNameAConditionCanRead_WritesIt(string input)
     {

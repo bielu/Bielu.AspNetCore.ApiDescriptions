@@ -81,7 +81,8 @@ export const evaluateExpression = (expression: string, scope: RunScope): unknown
   const [head, first = '', ...others] = (hash < 0 ? expression : expression.slice(0, hash)).split('.')
   const rest = others.join('.')
   const at = (value: unknown) => (hash < 0 ? value : pointer(value, expression.slice(hash + 1)))
-  const after = rest ? `${first}.${rest}` : first
+  // By the parts, not by `rest`: a name may end in `.`, which leaves an empty part.
+  const after = others.length ? `${first}.${rest}` : first
   const { exchange } = scope
   switch (head) {
     case '$url':
