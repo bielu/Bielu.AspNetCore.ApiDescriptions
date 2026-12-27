@@ -171,10 +171,11 @@ const inputsOf = (all: Field[]) =>
   Object.fromEntries(
     all
       .filter(
-        ({ name, type }) =>
+        ({ name, type, options }) =>
           !omitted.value[name] &&
-          // An emptied text is still a text; an emptied number or boolean is nothing.
-          (values.value[name] !== '' || ['text', 'password'].includes(type)),
+          // An emptied text is still a text; an emptied number, boolean or choice is nothing.
+          (values.value[name] !== '' ||
+            (!options && ['text', 'password'].includes(type))),
       )
       .map(({ name, type }) => {
         const value = values.value[name]
@@ -463,13 +464,13 @@ const available = computed(
             "
             :style="{ width: `${progress}%` }" />
         </div>
-        <!-- Lists open in here: at the end of the page, where they go otherwise, they are behind the dialog. -->
+        <!-- On a narrow screen the two sides are below each other and scroll as one. Lists open in here: at the end of the page, where they go otherwise, they are behind the dialog. -->
         <ScalarTeleportRoot id="bielu-arazzo-runner-popups">
           <div
-            class="bar-columns scalar-app scalar-client flex min-h-0 flex-1 flex-col leading-normal md:flex-row">
+            class="bar-columns scalar-app scalar-client flex min-h-0 flex-1 flex-col overflow-y-auto leading-normal md:flex-row md:overflow-hidden">
             <!-- Laid out as Scalar's Test Request: what goes in on the left, what comes out on the right. -->
             <div
-              class="bar-request custom-scroll min-w-0 shrink-0 overflow-y-auto border-b md:w-1/2 md:border-r md:border-b-0">
+              class="bar-request custom-scroll min-w-0 shrink-0 border-b md:w-1/2 md:overflow-y-auto md:border-r md:border-b-0">
               <AuthenticationSections
                 :options="options"
                 sectionClass="bar-authentication"
@@ -555,7 +556,7 @@ const available = computed(
               </p>
             </div>
             <div
-              class="bar-progress-list custom-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
+              class="bar-progress-list custom-scroll min-w-0 shrink-0 md:min-h-0 md:flex-1 md:overflow-y-auto">
               <CollapsibleSection :itemCount="steps.length">
                 <template #title>Steps</template>
                 <p

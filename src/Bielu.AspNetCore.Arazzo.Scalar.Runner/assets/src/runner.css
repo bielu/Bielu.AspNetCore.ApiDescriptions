@@ -1,7 +1,7 @@
 /*
  * The runner's styles, on Scalar's theme (see @bielu/scalar-core's tailwind.css). They are the runner's own, not the
- * document view's: it has to look the same in a header someone else renders. Every rule is scoped to the element and
- * to its modal, which renders in a portal at the end of <body>.
+ * document view's: it has to look the same in a header someone else renders. The rules here are scoped to the
+ * element and to its modal, which renders in a portal at the end of <body>; Scalar's own, imported below, are not.
  */
 @import "@bielu/scalar-core/tailwind.css";
 /*

@@ -173,10 +173,10 @@ describe('the runner plugin', () => {
     const inputs = {
       type: 'object',
       required: ['name'],
-      properties: { name: { type: 'string', default: 'a' }, count: { type: 'integer', default: 1 }, fast: { type: 'boolean', default: true }, note: { type: 'string', default: 'n' } },
+      properties: { name: { type: 'string', default: 'a' }, count: { type: 'integer', default: 1 }, fast: { type: 'boolean', default: true }, note: { type: 'string', default: 'n' }, region: { type: 'string', enum: ['eu', 'us'] } },
     }
     const open = async () => {
-      const current = { ...workflow, inputs, steps: [{ stepId: 'signIn', operationId: 'signIn', requestBody: { payload: { name: '$inputs.name', count: '$inputs.count', fast: '$inputs.fast', note: '$inputs.note' } } }], outputs: {} }
+      const current = { ...workflow, inputs, steps: [{ stepId: 'signIn', operationId: 'signIn', requestBody: { payload: { name: '$inputs.name', count: '$inputs.count', fast: '$inputs.fast', note: '$inputs.note', region: '$inputs.region' } } }], outputs: {} }
       document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: current, document: { ...arazzo, workflows: [current] } }))
       await flushPromises()
       document.querySelector<HTMLButtonElement>('.bar-open')!.click()
@@ -195,16 +195,19 @@ describe('the runner plugin', () => {
 
       // Assert
       expect(shown).toBe('1.50')
-      expect(sent()).toEqual({ name: 'a', count: 1.5, fast: true, note: 'n' })
+      expect(sent()).toEqual({ name: 'a', count: 1.5, fast: true, note: 'n', region: 'eu' })
     })
 
-    it('leaves out a number that was emptied, but not a text', async () => {
+    it('leaves out a number or a choice that is empty, but not a text', async () => {
       // Arrange
       await open()
 
       // Act
       await type('count', '')
       await type('note', '')
+      const region = document.querySelector('input[aria-label="Include region"]')!.closest('tr')!
+      ;[...region.querySelectorAll('button')].find((button) => /clear/i.test(button.textContent + (button.getAttribute('aria-label') ?? '')))!.click()
+      await flushPromises()
       await run(document)
 
       // Assert
