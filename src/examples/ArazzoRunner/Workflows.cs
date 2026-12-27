@@ -10,6 +10,22 @@ internal static class Workflows
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Signs in with the workflow's userName and password, and keeps the token.</summary>
+    public static void SignIn(ArazzoStepBuilder step) => step
+        .Operation("signIn")
+        .WithDescription("Sign in and keep the access token.")
+        .Payload(new JsonObject { ["userName"] = null, ["password"] = null }, "application/json")
+        .Replacement("/userName", "$inputs.userName")
+        .Replacement("/password", "$inputs.password")
+        .SuccessCriteria("$statusCode == 200")
+        .OnFailure(new ArazzoFailureAction
+        {
+            Name = "badCredentials",
+            Type = "end",
+            Criteria = [new ArazzoCriterion { Condition = "$statusCode == 401" }],
+        })
+        .Output("token", "$response.body#/accessToken");
+
     public static ArazzoOptions AddReportWorkflows(this ArazzoOptions options)
     {
         options.WithInfo("Report workflows", "1.0.0");
@@ -21,20 +37,7 @@ internal static class Workflows
             .WithDescription(
                 "Signs in and opens the page over HTTP, waits for the two Kafka messages that follow, and gets the finished report.")
             .WithInputs<ViewReportInputs>(Json)
-            .Step("signIn", step => step
-                .Operation("signIn")
-                .WithDescription("Sign in and keep the access token.")
-                .Payload(new JsonObject { ["userName"] = null, ["password"] = null }, "application/json")
-                .Replacement("/userName", "$inputs.userName")
-                .Replacement("/password", "$inputs.password")
-                .SuccessCriteria("$statusCode == 200")
-                .OnFailure(new ArazzoFailureAction
-                {
-                    Name = "badCredentials",
-                    Type = "end",
-                    Criteria = [new ArazzoCriterion { Condition = "$statusCode == 401" }],
-                })
-                .Output("token", "$response.body#/accessToken"))
+            .Step("signIn", SignIn)
             .Step("openPage", step => step
                 .Operation("openPage")
                 .WithDescription("Open the page, which publishes `page.opened`.")
@@ -115,8 +118,14 @@ internal static class Workflows
         // The schema generated from the record can't say that the password is one, so a form would show it.
         options.AddDocumentTransformer((document, _, _) =>
         {
-            var inputs = document.Workflows.First(workflow => workflow.WorkflowId == "viewReport").Inputs;
-            inputs!["properties"]!["password"]!["format"] = "password";
+            foreach (var workflow in document.Workflows)
+            {
+                if (workflow.Inputs?["properties"]?["password"] is JsonObject password)
+                {
+                    password["format"] = "password";
+                }
+            }
+
             return Task.CompletedTask;
         });
 
