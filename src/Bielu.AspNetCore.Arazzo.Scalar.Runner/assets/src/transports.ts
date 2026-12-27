@@ -217,6 +217,21 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   return { protocol, address: named || target.channel?.address || target.channelName! }
 }
 
+/** What a value says, however it is written: with its references resolved, and whatever the order of its properties. */
+const contentOf = (root: AnyRecord, value: unknown, inside: unknown[] = []): unknown => {
+  const item = deref(root, value)
+  if (Array.isArray(item)) {
+    return item.map((entry) => contentOf(root, entry, inside))
+  }
+  if (!item || typeof item !== 'object' || inside.includes(item)) {
+    return item && typeof item === 'object' ? null : item
+  }
+  return Object.entries(item)
+    .filter(([, entry]) => entry !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([name, entry]) => [name, contentOf(root, entry, [...inside, item])])
+}
+
 /** The names of the document's servers a channel is on: all of them when it names none. `undefined` when there are none to be on. */
 const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | undefined => {
   const servers = (root.servers ?? {}) as Record<string, unknown>
@@ -225,12 +240,13 @@ const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | unde
     const all = Object.keys(servers)
     return all.length ? all : undefined
   }
+  const contents = (server: unknown) => JSON.stringify(contentOf(root, server))
   const names = own.flatMap((server): unknown[] => {
     const ref = (server as { $ref?: unknown } | null)?.$ref
     return typeof ref === 'string' && ref.startsWith('#/servers/')
       ? [parseJsonPointer(ref.slice(1))[1]]
       : // Resolved already: the server it is a copy of, or every one it may be when some are the same.
-        Object.keys(servers).filter((name) => JSON.stringify(deref(root, servers[name])) === JSON.stringify(deref(root, server)))
+        Object.keys(servers).filter((name) => contents(servers[name]) === contents(server))
   })
   return names.filter((name) => name !== undefined).map(String)
 }
