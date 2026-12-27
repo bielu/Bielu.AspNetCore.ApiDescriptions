@@ -40,6 +40,10 @@ Kafka steps go through the app's broker bridge, which the Scalar container doesn
 `WithArazzoRunnerOptions(runner => runner.BrokerPath = "http://localhost:5000/bielu/scalar/broker")` instead of
 `WithArazzoRunner()`, and allow the page with CORS in the app.
 
+HTTP steps go through the container's own proxy, which is on by default. It doesn't send cookies: it passes Scalar's
+`X-Scalar-Cookie` header on as it is, so an API that needs a cookie turns the call down, as it does Scalar's own Test Request.
+Set `ProxyUrl` to a [Scalar proxy](https://github.com/scalar/scalar/tree/main/projects/proxy-scalar-com) for those.
+
 ## The run dialog
 
 **Run** opens a dialog laid out like Scalar's own Test Request. **Inputs** has a row for each of the workflow's
