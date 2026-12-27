@@ -180,6 +180,18 @@ describe('matchesPattern', () => {
     expect(performance.now() - started).toBeLessThan(100)
   })
 
+  it('reads a pattern with many unclosed group names in linear time', () => {
+    // Arrange: reading on to the end for each of them takes seconds.
+    const pattern = '(?<'.repeat(100_000)
+
+    // Act
+    const started = performance.now()
+    patternShape(pattern)
+
+    // Assert
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
   it('does not run a group repeated a fixed number of times around an optional part', () => {
     // Arrange: each of the 30 copies of `a?` takes `a` or not, 2³⁰ ways, though the pattern has one `?`.
     const value = 'a'.repeat(30)
