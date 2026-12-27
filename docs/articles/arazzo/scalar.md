@@ -480,8 +480,8 @@ the steps, and the workflow overview colors them.
 ### Asking the reader during a run
 
 Some workflows need a decision that depends on what happened so far, such as approving a case once its details have
-arrived. Arazzo has no step for a person, so the runner reads an extension, `x-ask`, on the step after which it has to
-ask:
+arrived. `Ask` has the runner stop after a step and ask for inputs of the workflow, and `OnAnswer` goes to a step by the
+answer:
 
 ```csharp
 .WithInputs<ReviewCaseInputs>(json)                       // has Decision (approve or reject) and Reason
@@ -489,32 +489,35 @@ ask:
     .Channel("events", "case.details-added", ArazzoStepAction.Receive)
     .WithCorrelationId("$steps.createCase.outputs.caseId")
     .Output("amount", "$message.payload#/amount")
-    .WithExtension("x-ask", new JsonObject
-    {
-        ["message"] = "Pay {$steps.detailsAdded.outputs.amount}?",
-        ["inputs"] = new JsonArray("decision", "reason"),
-    })
-    .OnSuccess(new ArazzoSuccessAction
-    {
-        Name = "approved",
-        Type = "goto",
-        StepId = "approveCase",
-        Criteria = [new ArazzoCriterion { Condition = "$inputs.decision == 'approve'" }],
-    }))
+    .Ask("Pay {$steps.detailsAdded.outputs.amount}?", "decision", "reason")
+    .OnAnswer("decision", "approve", "approveCase")
+    .OnAnswer("decision", "reject", "rejectCase"))
 ```
 
 ![A run waiting for an answer: the question under its step, a field for the reason, and the buttons Approve and Reject](../../images/arazzo/scalar-run-workflow-question.jpg)
 
-- `inputs` names inputs of the workflow. They are asked for once the step has succeeded instead of before the run, and
-  read as `$inputs.decision` like any other, in the step's own success actions too. The document stays plain Arazzo:
-  a runner that doesn't know the extension takes them up front.
-- `message` is what the reader has to know to answer. It is plain text and may hold Runtime Expressions, which can
+- The names are inputs of the workflow. They are asked for once the step has succeeded instead of before the run, and
+  read as `$inputs.decision` like any other, in the step's own success actions too.
+- A name the workflow has no input for, or an answer its `enum` doesn't have, fails when the document is built. Inputs
+  set with `WithInputsReference` aren't checked.
+- The message is what the reader has to know to answer. It is plain text and may hold Runtime Expressions, which can
   read the step's outputs.
 - An input with an `enum`, or a boolean, becomes a button per value, and clicking one goes on with the run. With no
   such input, or several, there is a **Continue** button instead. Nothing is chosen beforehand.
 - The step's `timeout` doesn't count while the reader thinks. With the dialog closed, the workflow's button says
   **Answer needed**.
 - A step that is reached again asks again.
+
+Arazzo has no step for a person, so `Ask` writes an extension, and the document stays valid Arazzo. A runner that
+doesn't know the extension takes these inputs before the run. In a document that isn't written with the builder, add it
+yourself:
+
+```json
+"x-ask": {
+  "message": "Pay {$steps.detailsAdded.outputs.amount}?",
+  "inputs": ["decision", "reason"]
+}
+```
 
 Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
 credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.

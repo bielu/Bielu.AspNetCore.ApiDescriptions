@@ -12,6 +12,7 @@ public sealed class ArazzoWorkflowBuilder
 {
     private readonly string _workflowId;
     private readonly List<ArazzoStep> _steps = [];
+    private readonly List<ArazzoStepBuilder> _stepBuilders = [];
     private readonly List<string> _dependsOn = [];
     private readonly List<ArazzoReferenceable<ArazzoParameter>> _parameters = [];
     private readonly List<ArazzoReferenceable<ArazzoSuccessAction>> _successActions = [];
@@ -266,6 +267,7 @@ public sealed class ArazzoWorkflowBuilder
         var builder = new ArazzoStepBuilder(stepId);
         configure(builder);
         _steps.Add(builder.Build());
+        _stepBuilders.Add(builder);
         return this;
     }
 
@@ -284,6 +286,12 @@ public sealed class ArazzoWorkflowBuilder
         {
             throw new InvalidOperationException(
                 $"Workflow '{_workflowId}' has no steps; add at least one via Step(...).");
+        }
+
+        // Not in Step(...): the inputs may be set after the steps.
+        foreach (var step in _stepBuilders)
+        {
+            step.ValidateQuestion(_workflowId, Inputs);
         }
 
         return new ArazzoWorkflow
