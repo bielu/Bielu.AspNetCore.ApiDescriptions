@@ -35,8 +35,8 @@ the steps, and the workflow overview colors them.
 - **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
-  driver. A channel is reached over the bridge connection with the name of its AsyncAPI server; one that names no
-  server is on all of the document's. A step whose channel matches no connection, or more than one, fails and publishes
+  driver. A channel is reached over the bridge connection with the name and the protocol of its AsyncAPI server; one that
+  names no server is on all of the document's. A step whose channel matches no connection, or more than one, fails and publishes
   nothing. Only when the document has no servers at all is the bridge's one connection used, whatever its name.
 - **Receiving:** the bridge must read from the start of a topic, or a step can miss a message published just before it:
   set `AutoOffsetReset.Earliest` in `ConfigureConsumer`. A run waits up to 5 seconds for the bridge before its first step.

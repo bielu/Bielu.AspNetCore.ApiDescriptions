@@ -189,12 +189,21 @@ export const DEFAULT_BROKER_PATH = '/bielu/scalar/broker'
 
 const BROKER_PROTOCOLS = ['kafka', 'mqtt', 'amqp']
 
+/** The names AsyncAPI servers give the same protocols: over TLS, or of one version. */
+const PROTOCOL_VARIANTS = new Map(Object.entries({ 'kafka-secure': 'kafka', mqtts: 'mqtt', 'secure-mqtt': 'mqtt', mqtt5: 'mqtt', amqps: 'amqp' }))
+
+/** The broker protocol a server speaks, as bindings and the bridge name it. */
+const protocolOf = (root: AnyRecord, server: unknown): string | undefined => {
+  const protocol = (deref(root, server) as AnyRecord | undefined)?.protocol
+  return typeof protocol === 'string' ? (PROTOCOL_VARIANTS.get(protocol.toLowerCase()) ?? protocol.toLowerCase()) : undefined
+}
+
 /** The broker channel a target stands for: its protocol, and the topic or queue the broker knows it by. */
 export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protocol: string; address: string } | undefined => {
   const bindings = (deref(root, target.channel?.bindings) ?? {}) as AnyRecord
   // A channel that names no servers is on all of the document's.
   const on = target.channel?.servers?.length ? target.channel.servers : Object.values(root.servers ?? {})
-  const servers = (on as unknown[]).map((server) => (deref(root, server) as AnyRecord | undefined)?.protocol)
+  const servers = (on as unknown[]).map((server) => protocolOf(root, server))
   const protocol = BROKER_PROTOCOLS.find((name) => bindings[name] !== undefined) ?? BROKER_PROTOCOLS.find((name) => servers.includes(name))
   if (!protocol) {
     return undefined
@@ -223,13 +232,15 @@ const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | unde
 }
 
 /**
- * The bridge's connection to a broker the channel is on: the one named like its server. Rather none than another
- * broker's; only a document without servers leaves nothing to compare, and gets the one connection there is.
+ * The bridge's connection to a broker the channel is on: the one named like its server for that protocol. Rather none
+ * than another broker's; only a document without servers leaves nothing to compare, and gets the one connection there is.
  */
 const connectionFor = (target: ChannelTarget, root: AnyRecord, protocol: string, connections: { name: string; protocol: string }[]) => {
   const names = channelServers(target, root)
   const candidates = connections.filter((connection) => connection.protocol === protocol)
-  const matching = candidates.filter((connection) => names?.includes(connection.name))
+  // A channel may be on servers of several protocols: the name of its MQTT server says nothing about Kafka.
+  const compatible = names?.filter((name) => protocolOf(root, root.servers?.[name]) === protocol)
+  const matching = candidates.filter((connection) => compatible?.includes(connection.name))
   if (matching.length === 1) {
     return matching[0]!
   }
@@ -241,7 +252,9 @@ const connectionFor = (target: ChannelTarget, root: AnyRecord, protocol: string,
     throw new Error(`The broker bridge has several connections ${channel} may mean (${matching.map(({ name }) => name).join(', ')}): the channel has to name one server`)
   }
   if (names) {
-    throw new Error(`The broker bridge has no ${protocol} connection named like a server of ${channel} (${names.join(', ') || 'none found in the document'}), only ${candidates.map(({ name }) => name).join(', ')}`)
+    // With those of another protocol only when that is all there is, to say what was looked at.
+    const listed = compatible?.length ? compatible : names
+    throw new Error(`The broker bridge has no ${protocol} connection named like a ${protocol} server of ${channel} (${listed.join(', ') || 'none found in the document'}), only ${candidates.map(({ name }) => name).join(', ')}`)
   }
   if (candidates.length > 1) {
     throw new Error(`The broker bridge has several connections for ${protocol}, and the document has no servers to tell which`)

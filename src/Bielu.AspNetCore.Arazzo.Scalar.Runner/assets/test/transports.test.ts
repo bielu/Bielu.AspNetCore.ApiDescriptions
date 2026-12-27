@@ -626,7 +626,7 @@ describe('brokerTransport', () => {
 
   it.each([
     ['no connection for its protocol', [{ name: 'm', protocol: 'mqtt' }], 'no connection for kafka'],
-    ['none named like the only server, though there is just one', [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced” (main), only west'],
+    ['none named like the only server, though there is just one', [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a kafka server of channel “orderPlaced” (main), only west'],
   ])('says when the bridge has %s', async (_, connections, message) => {
     // Arrange
     bridge({ connections })
@@ -683,9 +683,9 @@ describe('brokerTransport', () => {
   })
 
   it.each([
-    ['its server has no connection, though there is just one', onServers(east), [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced” (east), only west'],
+    ['its server has no connection, though there is just one', onServers(east), [{ name: 'west', protocol: 'kafka' }], 'no kafka connection named like a kafka server of channel “orderPlaced” (east), only west'],
     ['it is on two servers with a connection', onServers(east, { $ref: '#/servers/west' }), [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }], 'several connections channel “orderPlaced” may mean (west, east)'],
-    ['it names no server and none of the document’s has a connection', target, [{ name: 'other', protocol: 'kafka' }], 'no kafka connection named like a server of channel “orderPlaced”'],
+    ['it names no server and none of the document’s has a connection', target, [{ name: 'other', protocol: 'kafka' }], 'no kafka connection named like a kafka server of channel “orderPlaced”'],
     ['it names no server and the document has two', target, [{ name: 'west', protocol: 'kafka' }, { name: 'east', protocol: 'kafka' }], 'the channel has to name one server'],
     ['its server is not in the document', onServers({ $ref: '#/servers/north' }), [{ name: 'west', protocol: 'kafka' }], '(north), only west'],
   ])('publishes nothing when %s', async (_, channel, connections, message) => {
@@ -698,6 +698,39 @@ describe('brokerTransport', () => {
     // Assert
     await expect(act).rejects.toThrow(message)
     expect(published).toEqual([])
+  })
+
+  describe('with servers of several protocols', () => {
+    const west = { $ref: '#/servers/west' }
+    const mixed = { asyncapi: '3.0.0', servers: { east: { host: 'east:9092', protocol: 'kafka-secure' }, west: { host: 'west:1883', protocol: 'mqtt' } } }
+
+    it.each([
+      ['the channel is on all of them', target, '(east)'],
+      ['the channel names both', onServers(east, west), '(east)'],
+      ['the channel names a copy of both', onServers(mixed.servers.east, mixed.servers.west), '(east)'],
+      ['the channel only names the one of another protocol', onServers(west), '(west)'],
+    ])('publishes nothing to a connection named like the server of another protocol, when %s', async (_, channel, servers) => {
+      // Arrange
+      const { published } = bridge({ connections: [{ name: 'west', protocol: 'kafka' }] })
+
+      // Act
+      const act = brokerTransport().send(channel, mixed, { header: {}, payload: {} }, signal())
+
+      // Assert
+      await expect(act).rejects.toThrow(`no kafka connection named like a kafka server of channel “orderPlaced” ${servers}, only west`)
+      expect(published).toEqual([])
+    })
+
+    it('publishes to the one of the channel’s protocol, over TLS or not', async () => {
+      // Arrange
+      const { published } = bridge({ connections: [{ name: 'west', protocol: 'kafka' }, { name: 'west', protocol: 'mqtt' }, { name: 'east', protocol: 'kafka' }] })
+
+      // Act
+      await brokerTransport().send(target, mixed, { header: {}, payload: {} }, signal())
+
+      // Assert
+      expect(published).toMatchObject([{ connection: 'east' }])
+    })
   })
 
   it('keeps the credentials in the query out of the error when the bridge cannot be reached', async () => {
