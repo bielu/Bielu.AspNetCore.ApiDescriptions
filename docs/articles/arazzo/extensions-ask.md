@@ -36,8 +36,9 @@ none: read it as `$inputs.decision` there.
 - No `timeout` counts while the reader thinks: not the step's, nor that of a step that invoked the workflow. With the dialog closed, the workflow's button says
   **Answer needed**.
 - A step that is reached again asks again, also when a `retry` action runs it first. The failed step is then only tried
-  again when the answer is the same as last time. Otherwise the run follows the new one: rejecting now goes where
-  rejecting leads.
+  again when the same question got the same answer as last time. Otherwise the run follows the new one:
+  rejecting now goes where rejecting leads. A `retry` that names a workflow always goes back to the failed step. If the
+  answer has to decide, name the step that invokes that workflow instead.
 
 ## In the document
 

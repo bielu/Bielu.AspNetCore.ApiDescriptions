@@ -1530,6 +1530,40 @@ describe('runWorkflow: asking the reader', () => {
         expect(result.status).toBe('succeeded')
       })
 
+      it.each([
+        ['tries again after the same question', 'open', ['b', 'c', 'login', 'a', 'b', 'c', 'a']],
+        ['follows the same answer to another question', 'withdrawn', ['b', 'c', 'login', 'a', 'b', 'c', 'login', 'getOrder']],
+      ])('%s', async (_, second, expected) => {
+        // Arrange: a withdrawn order is asked about in a step of its own.
+        const question = (stepId: string, input: string): ArazzoStep => ({ stepId, operationId: 'c', 'x-ask': { inputs: [input] }, onSuccess: [{ name: 'done', type: 'end' }] }) as ArazzoStep
+        const either: ArazzoWorkflow = {
+          workflowId: 'review',
+          inputs: { type: 'object', properties: { approve: { type: 'boolean' }, reject: { type: 'boolean' } } },
+          steps: [
+            { stepId: 'state', operationId: 'b', onSuccess: [{ name: 'withdrawn', type: 'goto', stepId: 'cancel', criteria: [{ condition: "$response.body#/state == 'withdrawn'" }] }] },
+            question('sign', 'approve'),
+            question('cancel', 'reject'),
+          ],
+        }
+        const to = (input: string) => ({ name: input, type: 'goto', stepId: input, criteria: [{ condition: `$workflows.review.inputs.${input} == true` }] })
+        const main = workflow([
+          nested,
+          { stepId: 'verify', operationId: 'login', onSuccess: [to('reject'), to('approve')] } as ArazzoStep,
+          { ...act, operationId: 'a' },
+          { stepId: 'reject', operationId: 'getOrder' },
+        ])
+
+        // Act
+        const { result } = await run([main, either], {
+          answers: { b: [answer(200, { state: 'open' }), answer(200, { state: second })], a: [answer(503), answer()] },
+          ask: async ({ schema }) => Object.fromEntries(Object.keys(schema.properties!).map((name) => [name, true])),
+        })
+
+        // Assert
+        expect(log).toEqual(expected)
+        expect(result.status).toBe('succeeded')
+      })
+
       it('follows an answer that is only asked for the retry', async () => {
         // Arrange
         const confirm = { ...nested, onSuccess: [when('reject', { type: 'end' })] } as ArazzoStep
