@@ -477,6 +477,45 @@ the steps, and the workflow overview colors them.
 
   ![The dialog of a workflow that needs credentials, with Scalar's Authentication section above the inputs](../../images/arazzo/scalar-run-workflow-authentication.jpg)
 
+### Asking the reader during a run
+
+Some workflows need a decision that depends on what happened so far, such as approving a case once its details have
+arrived. Arazzo has no step for a person, so the runner reads an extension, `x-ask`, on the step after which it has to
+ask:
+
+```csharp
+.WithInputs<ReviewCaseInputs>(json)                       // has Decision (approve or reject) and Reason
+.Step("detailsAdded", step => step
+    .Channel("events", "case.details-added", ArazzoStepAction.Receive)
+    .WithCorrelationId("$steps.createCase.outputs.caseId")
+    .Output("amount", "$message.payload#/amount")
+    .WithExtension("x-ask", new JsonObject
+    {
+        ["message"] = "Pay {$steps.detailsAdded.outputs.amount}?",
+        ["inputs"] = new JsonArray("decision", "reason"),
+    })
+    .OnSuccess(new ArazzoSuccessAction
+    {
+        Name = "approved",
+        Type = "goto",
+        StepId = "approveCase",
+        Criteria = [new ArazzoCriterion { Condition = "$inputs.decision == 'approve'" }],
+    }))
+```
+
+![A run waiting for an answer: the question under its step, a field for the reason, and the buttons Approve and Reject](../../images/arazzo/scalar-run-workflow-question.jpg)
+
+- `inputs` names inputs of the workflow. They are asked for once the step has succeeded instead of before the run, and
+  read as `$inputs.decision` like any other, in the step's own success actions too. The document stays plain Arazzo:
+  a runner that doesn't know the extension takes them up front.
+- `message` is what the reader has to know to answer. It is plain text and may hold Runtime Expressions, which can
+  read the step's outputs.
+- An input with an `enum`, or a boolean, becomes a button per value, and clicking one goes on with the run. With no
+  such input, or several, there is a **Continue** button instead. Nothing is chosen beforehand.
+- The step's `timeout` doesn't count while the reader thinks. With the dialog closed, the workflow's button says
+  **Answer needed**.
+- A step that is reached again asks again.
+
 Not supported yet: XPath conditions, a workflow's `dependsOn`, channel address parameters, cookie
 credentials and Scalar's proxy setting. There is no `.Aspire` package for the runner.
 

@@ -5,6 +5,7 @@ import { parseJsonPointer, resolveStepTarget, resolveWorkflow, type ChannelTarge
 import { resolveReusables } from '@bielu/scalar-arazzo/helpers/reusable'
 import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
+import { askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
 import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
 
@@ -52,6 +53,10 @@ export type RunOptions = {
   /** Filled with a record per step before the first one runs. Pass a reactive array to show progress. */
   steps: StepRun[]
   signal: AbortSignal
+  /** Puts a step's question (`x-ask`) to the reader, and resolves to the inputs they give. */
+  ask?: (question: Question) => Promise<Record<string, unknown>>
+  /** The extension steps ask with, when it isn't `x-ask`. */
+  askExtension?: string
 }
 
 /** How long the first step waits for the channels to open. One that takes longer only holds up the step receiving from it. */
@@ -239,6 +244,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     // Prototype-free, so a step may be called anything.
     const scope: RunScope = { document, inputs, outputs: {}, steps: Object.create(null), workflows: Object.create(null) }
     const retries = new Map<string, number>()
+    // Whoever started the workflow answered these already. Not `scope.inputs`: a loop asks again.
+    const given = new Set(Object.keys(inputs).filter((name) => inputs[name] !== undefined))
     let error: string | undefined
 
     /** Hands the run over to the workflow a `goto` names: its outcome is this one's. */
@@ -252,6 +259,35 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     const actionInputs = (action: ArazzoSuccessAction | ArazzoFailureAction) =>
       Object.fromEntries(resolveReusables<ArazzoParameter>(document, action.parameters).map((parameter) => [parameter.name, fillIn(parameter.value, scope)]))
     const applies = (action: ArazzoSuccessAction | ArazzoFailureAction) => (action.criteria ?? []).every((criterion) => checkCriterion(criterion, scope).met)
+
+    /** Asks what a step that succeeded wants to know, and adds the answers to the workflow's inputs. */
+    const askReader = async (question: Ask, record: StepRun): Promise<void> => {
+      const names = question.inputs.filter((name) => !given.has(name))
+      if (!names.length) {
+        return
+      }
+      const schema = inputsSchema(document, workflow) ?? {}
+      const unknown = names.filter((name) => !schema.properties?.[name])
+      if (unknown.length) {
+        throw new Error(`It asks for ${unknown.join(', ')}, which the workflow has no input for`)
+      }
+      if (!options.ask) {
+        throw new Error(`It needs ${names.join(', ')}, and nobody can be asked`)
+      }
+      const message = question.message === undefined ? undefined : fillIn(question.message, scope, record.missing)
+      Object.assign(record, { status: 'waiting', activity: 'Waiting for your answer' })
+      const answers = await untilStopped(
+        options.ask({
+          path: record.path,
+          message: message === undefined ? undefined : typeof message === 'string' ? message : JSON.stringify(message, null, 2),
+          schema: pickInputs(schema, (name) => names.includes(name)),
+        }),
+        until,
+      )
+      // One left out this time has no value, whatever it had the last time round.
+      scope.inputs = { ...scope.inputs, ...Object.fromEntries(names.map((name) => [name, answers[name]])) }
+      Object.assign(record, { status: 'succeeded', activity: undefined })
+    }
 
     let index = 0
     run: while (index < order.length) {
@@ -278,6 +314,19 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         error = undefined
         for (const key of [...retries.keys()].filter((key) => key.startsWith(`${step.stepId}\n`))) {
           retries.delete(key)
+        }
+        const question = askOf(step, options.askExtension)
+        if (question) {
+          try {
+            await askReader(question, record)
+          } catch (reason) {
+            Object.assign(record, { status: 'failed', activity: undefined, error: signal.aborted ? 'Stopped' : messageOf(reason) })
+            if (until.aborted) {
+              throw reason
+            }
+            error = `Step ${step.stepId} failed: ${record.error}`
+            break
+          }
         }
         const action = effectiveSuccessActions(document, workflow, step).find(applies)
         if (!action) {

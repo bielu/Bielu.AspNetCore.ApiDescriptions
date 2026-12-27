@@ -1,11 +1,4 @@
 <script setup lang="ts">
-import {
-  DataTable,
-  DataTableCell,
-  DataTableCheckbox,
-  DataTableInput,
-  DataTableRow,
-} from '@scalar/api-client/components/data-table'
 import { CollapsibleSection } from '@scalar/api-client/components/layout'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarModal, useModal } from '@scalar/components/modal'
@@ -21,7 +14,6 @@ import {
 } from 'vue'
 
 import { exampleWithCheck } from '@bielu/scalar-arazzo/helpers/example-input'
-import { resolveLocalRef } from '@bielu/scalar-arazzo/helpers/extensions'
 import { formatValue } from '@bielu/scalar-arazzo/helpers/format'
 import { normalizeArazzoDocument } from '@bielu/scalar-arazzo/helpers/normalize'
 import type {
@@ -30,10 +22,14 @@ import type {
   PluginEventBus,
   PluginNavigationEntry,
 } from '@bielu/scalar-arazzo/types'
+import { askedInputs, type Question, inputsSchema, pickInputs } from './ask'
 import AuthenticationSections from './AuthenticationSections.vue'
 import { scalarCredentials, sourcesToAuthorize } from './credentials'
 import { runWorkflow, type RunResult, type StepRun } from './engine'
+import { fieldsOf, inputsOf } from './fields'
+import InputTable from './InputTable.vue'
 import { runProgressEvent } from '@bielu/scalar-arazzo/helpers/run-progress'
+import RunQuestion from './RunQuestion.vue'
 import RunStep from './RunStep.vue'
 import { brokerTransport, httpTransport } from './transports'
 import { workflowAuth } from './workflow-auth'
@@ -53,63 +49,25 @@ const props = defineProps<{
   eventBus?: PluginEventBus
   options?: Record<string, unknown>
   brokerPath?: string
+  askExtension?: string
 }>()
 
 const root = ref<HTMLElement>()
 const modal = useModal()
 const arazzo = computed(() => normalizeArazzoDocument(props.document))
 
-type Field = {
-  name: string
-  type: 'text' | 'password' | 'number' | 'boolean'
-  /** The values to choose from, when there are only some. */
-  options?: string[]
-  required: boolean
-  description?: string
-}
-
-const schema = computed(
-  () =>
-    resolveLocalRef(arazzo.value, props.workflow?.inputs) as
-      | {
-          properties?: Record<string, Record<string, unknown>>
-          required?: string[]
-        }
-      | undefined,
-)
-
-/** A field per input when they are all plain values; otherwise the inputs are edited as JSON. */
-const fields = computed((): Field[] | undefined => {
-  const entries = Object.entries(schema.value?.properties ?? {})
-  const result = entries.flatMap(([name, value]): Field[] => {
-    const type = [value.type].flat().find((candidate) => candidate !== 'null')
-    const field = {
-      name,
-      options: Array.isArray(value.enum) ? value.enum.map(String) : undefined,
-      required: schema.value?.required?.includes(name) ?? false,
-      description:
-        typeof value.description === 'string' ? value.description : undefined,
-    }
-    switch (type) {
-      case 'string':
-        return [
-          { ...field, type: value.format === 'password' ? 'password' : 'text' },
-        ]
-      case 'integer':
-      case 'number':
-        return [{ ...field, type: 'number' }]
-      case 'boolean':
-        return [{ ...field, type: 'boolean', options: ['true', 'false'] }]
-      default:
-        return []
-    }
-  })
-  return result.length === entries.length ? result : undefined
+/** The inputs the run asks for when it gets to them, so not before it. */
+const asked = computed(() => askedInputs(props.workflow, props.askExtension))
+const schema = computed(() => {
+  const all = inputsSchema(arazzo.value, props.workflow)
+  return all && pickInputs(all, (name) => !asked.value.has(name))
 })
 
-/** What the fields hold. The table's inputs only know text: {@link inputsOf} makes numbers and booleans of it. */
+/** A field per input when they are all plain values; otherwise the inputs are edited as JSON. */
+const fields = computed(() => fieldsOf(schema.value))
+
+/** What the fields hold, and the optional ones a run is started without (see `InputTable`). */
 const values = ref<Record<string, unknown>>({})
-/** The optional inputs a run is started without. */
 const omitted = ref<Record<string, boolean>>({})
 const json = ref('{}')
 const inputError = ref<string>()
@@ -161,39 +119,6 @@ const reset = () => {
 }
 watch(schema, reset, { immediate: true })
 
-const setValue = (field: Field, value: string | number) => {
-  values.value = { ...values.value, [field.name]: value }
-  omitted.value = { ...omitted.value, [field.name]: false }
-}
-
-/** The inputs to run with: the ones ticked, each of the type its schema says. */
-const inputsOf = (all: Field[]) =>
-  Object.fromEntries(
-    all
-      .filter(
-        ({ name, type, options }) =>
-          !omitted.value[name] &&
-          // An emptied text is still a text; an emptied number, boolean or choice is nothing.
-          (values.value[name] !== '' ||
-            (!options && ['text', 'password'].includes(type))),
-      )
-      .map(({ name, type }) => {
-        const value = values.value[name]
-        if (typeof value !== 'string') {
-          return [name, value]
-        }
-        if (type === 'boolean' && ['true', 'false'].includes(value)) {
-          return [name, value === 'true']
-        }
-        // What isn't a number goes as it is: the operation says what is wrong with it.
-        return type === 'number' &&
-          value.trim() &&
-          Number.isFinite(Number(value))
-          ? [name, Number(value)]
-          : [name, value]
-      }),
-  )
-
 /** The sources this workflow calls that ask for credentials. */
 const toAuthorize = computed(() =>
   arazzo.value && props.workflow
@@ -202,6 +127,37 @@ const toAuthorize = computed(() =>
 )
 
 const steps = reactive<StepRun[]>([])
+/** What the run waits for the reader to say, and where the answer goes. */
+const question = shallowRef<
+  Question & { answer: (inputs: Record<string, unknown>) => void }
+>()
+/** The passwords among the answers of this run, not to be shown: input name and value. */
+let answeredSecrets: [name: string, value: unknown][] = []
+
+const ask = (asked: Question) =>
+  new Promise<Record<string, unknown>>((resolve, reject) => {
+    const all = fieldsOf(asked.schema)
+    if (!all) {
+      reject(new Error('It asks for an object or a list, which has no form'))
+      return
+    }
+    question.value = {
+      ...asked,
+      message: asked.message && String(mask(asked.message)),
+      answer: (inputs) => {
+        question.value = undefined
+        answeredSecrets.push(
+          ...all
+            .filter((field) => field.type === 'password')
+            .map((field): [string, unknown] => [
+              field.name,
+              inputs[field.name],
+            ]),
+        )
+        resolve(inputs)
+      },
+    }
+  })
 const result = shallowRef<RunResult>()
 const running = ref(false)
 let abort: AbortController | undefined
@@ -223,6 +179,9 @@ const current = computed(() =>
 )
 
 const summary = computed(() => {
+  if (question.value) {
+    return 'Waiting for your answer'
+  }
   if (running.value) {
     // Between two steps none is running: the one up next stands for it, so the text doesn't flicker.
     const step =
@@ -255,7 +214,12 @@ const outputs = computed(() =>
 )
 
 const progress = computed(() =>
-  steps.length ? Math.round((finished.value / steps.length) * 100) : 0,
+  // A branch not taken leaves its steps skipped, and the run no less complete.
+  result.value?.status === 'succeeded'
+    ? 100
+    : steps.length
+      ? Math.round((finished.value / steps.length) * 100)
+      : 0,
 )
 
 /** Let the view around the button follow along (it colours the steps in the workflow overview). */
@@ -295,7 +259,7 @@ const run = async () => {
   generatedUsed = true
   let inputs: Record<string, unknown>
   if (fields.value) {
-    inputs = inputsOf(fields.value)
+    inputs = inputsOf(fields.value, values.value, omitted.value)
   } else {
     try {
       inputs = JSON.parse(json.value) as Record<string, unknown>
@@ -306,6 +270,7 @@ const run = async () => {
     }
   }
   steps.splice(0)
+  answeredSecrets = []
   result.value = undefined
   running.value = true
   abort = new AbortController()
@@ -321,17 +286,13 @@ const run = async () => {
       channels: brokerTransport(props.brokerPath, credentials),
       steps,
       signal: abort.signal,
+      ask,
+      askExtension: props.askExtension,
     })
   } finally {
+    question.value = undefined
     clearInterval(ticker)
     running.value = false
-  }
-}
-
-const runOnEnter = (event: KeyboardEvent) => {
-  // Enter also picks a suggestion of an input method.
-  if (!event.isComposing) {
-    void run()
   }
 }
 
@@ -341,16 +302,25 @@ onBeforeUnmount(stop)
 
 /** Password inputs and the Authorization header, wherever they turn up in what is shown. */
 const mask = (value: unknown): unknown => {
-  const secrets = (fields.value ?? [])
-    .filter((field) => field.type === 'password')
-    .map((field) => values.value[field.name])
+  const secrets = [
+    ...(fields.value ?? [])
+      .filter((field) => field.type === 'password')
+      .map((field): [string, unknown] => [
+        field.name,
+        values.value[field.name],
+      ]),
+    ...answeredSecrets,
+  ]
   const visit = (item: unknown, key?: string): unknown => {
     if (typeof item === 'string') {
       if (key?.toLowerCase() === 'authorization') {
         return item.replace(/^(\S+\s+)?.+$/s, '$1••••••')
       }
       // By name as well: a password may be the same text as a user name.
-      return secrets.includes(item) && /pass|secret/i.test(key ?? '')
+      return secrets.some(
+        ([name, value]) =>
+          value === item && (key === name || /pass|secret/i.test(key ?? '')),
+      )
         ? '••••••'
         : item
     }
@@ -368,9 +338,6 @@ const mask = (value: unknown): unknown => {
   }
   return visit(value)
 }
-
-/** No variables: an input is sent as it is typed. */
-const environment = { color: '', variables: [] }
 
 const title = computed(
   () => props.workflow?.summary || props.workflow?.workflowId || '',
@@ -401,7 +368,13 @@ const available = computed(
         width="10">
         <path d="M1.5 0.5v9l8-4.5z" />
       </svg>
-      {{ running ? `Running ${finished}/${steps.length}` : 'Run' }}
+      {{
+        question
+          ? 'Answer needed'
+          : running
+            ? `Running ${finished}/${steps.length}`
+            : 'Run'
+      }}
     </button>
     <!-- Closing it leaves the run going; the button above, and the overview, keep showing how far it is. -->
     <ScalarModal
@@ -493,49 +466,17 @@ const available = computed(
                 <p
                   v-if="fields && !fields.length"
                   class="m-0 border-t px-3 py-2 text-sm text-c-3">
-                  This workflow takes no inputs.
+                  This workflow takes no inputs{{
+                    asked.size ? ' to start with' : ''
+                  }}.
                 </p>
-                <DataTable
+                <!-- Enter in a field runs the workflow. -->
+                <InputTable
                   v-else-if="fields"
-                  :columns="['32px', 'minmax(96px, 2fr)', '3fr']">
-                  <DataTableRow
-                    v-for="field in fields"
-                    :key="field.name">
-                    <DataTableCheckbox
-                      :ariaLabel="`Include ${field.name}`"
-                      class="!border-r"
-                      :disabled="field.required"
-                      :modelValue="!omitted[field.name]"
-                      @update:modelValue="
-                        omitted = { ...omitted, [field.name]: !$event }
-                      " />
-                    <DataTableCell :title="field.description">
-                      <span
-                        class="min-w-0 self-center truncate px-2"
-                        :class="omitted[field.name] ? 'text-c-3' : 'text-c-1'"
-                        >{{ field.name }}</span
-                      >
-                    </DataTableCell>
-                    <!-- Enter in a field runs the workflow. -->
-                    <DataTableInput
-                      :aria-label="field.name"
-                      :canAddCustomEnumValue="false"
-                      :data-input="field.name"
-                      :enum="field.options"
-                      :environment="environment"
-                      :modelValue="String(values[field.name] ?? '')"
-                      :required="field.required"
-                      :type="field.type === 'password' ? 'password' : 'text'"
-                      :withFakeData="false"
-                      v-bind="
-                        field.type === 'password'
-                          ? {}
-                          : { withVariables: false }
-                      "
-                      @keydown.enter="runOnEnter"
-                      @update:modelValue="setValue(field, $event)" />
-                  </DataTableRow>
-                </DataTable>
+                  v-model:omitted="omitted"
+                  v-model:values="values"
+                  :fields="fields"
+                  @submit="run" />
                 <ScalarTextArea
                   v-else
                   v-model="json"
@@ -549,6 +490,11 @@ const available = computed(
                 class="bar-input-error m-0 px-3 pt-2 text-sm text-red"
                 role="alert">
                 {{ inputError }}
+              </p>
+              <p
+                v-if="asked.size"
+                class="bar-asked m-0 px-3 pt-2 text-xs text-c-3">
+                Asked during the run: {{ [...asked].join(', ') }}.
               </p>
               <p class="m-0 px-3 py-2 text-xs text-c-3">
                 Runs from this page: it calls the real operations and sends real
@@ -572,7 +518,12 @@ const available = computed(
                     :key="step.path"
                     :mask="mask"
                     :now="now"
-                    :step="step" />
+                    :step="step">
+                    <RunQuestion
+                      v-if="question?.path === step.path"
+                      :question="question"
+                      @answer="question.answer($event)" />
+                  </RunStep>
                 </ol>
               </CollapsibleSection>
               <p
