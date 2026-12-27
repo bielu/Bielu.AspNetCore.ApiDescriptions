@@ -1,5 +1,11 @@
 # @bielu/scalar-signalr
 
+## 1.0.3
+
+### Patch Changes
+
+- [#481](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/481) [`aa703de`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/aa703de18a99b15511360580142f1a80be3a20ab) Thanks [@bielu](https://github.com/bielu)! - The SignalR, gRPC and broker consoles for Scalar, and their sidebar entries, are only shown in AsyncAPI documents that have something for them, no longer in OpenAPI and Arazzo ones too. They also line up with Scalar's content column instead of filling the page.
+
 ## 1.0.2
 
 ### Patch Changes

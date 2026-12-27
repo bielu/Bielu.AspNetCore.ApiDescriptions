@@ -1,5 +1,17 @@
 # @bielu/scalar-arazzo
 
+## 1.5.0
+
+### Minor Changes
+
+- [#483](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/483) [`7cf7dff`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/7cf7dffb52bf5edbc843d0777e4436685ff603dc) Thanks [@bielu](https://github.com/bielu)! - Arazzo in Scalar: other plugins can add buttons to a workflow (`arazzo.workflow.actions`) and an authentication section to the document (`arazzo.document.authentication`), and the workflow overview shows the progress of a run, in colours and in words. The helpers such a plugin can share are exported one by one (`@bielu/scalar-arazzo/helpers/…`).
+
+### Patch Changes
+
+- [#501](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/501) [`46b5a97`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/46b5a972d9cdf61b083ebb5b137183a473f8d092) Thanks [@bielu](https://github.com/bielu)! - The Arazzo view reads the `pattern` of an input in linear time, also one with many unclosed group names.
+
+- [#483](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/483) [`55968d7`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/55968d72c2d81bec66ae4e6dfbf78a86c9daddad) Thanks [@bielu](https://github.com/bielu)! - Arazzo in Scalar: a page whose source documents finished loading while the workflows were being set up no longer misses them until a reload.
+
 ## 1.4.0
 
 ### Minor Changes
