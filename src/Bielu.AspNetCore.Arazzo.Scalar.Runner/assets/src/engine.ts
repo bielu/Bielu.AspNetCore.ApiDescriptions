@@ -246,7 +246,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   /** The workflows that succeeded in this run, for those that depend on them. */
   const completed = new Set<ArazzoWorkflow>()
 
-  /** Every answer the reader gave in this run, in order: those a step led to are the ones added while it ran. */
+  /** Every answer the reader gave in this run, in order, with its question: those a step led to are the ones added while it ran. */
   const replies: unknown[] = []
 
   /** Why a workflow cannot start: it depends on others that did not run before it. */
@@ -317,7 +317,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         }),
         until,
       ).finally(() => deadlines.forEach((limit) => limit.resume()))
-      replies.push(names.map((name) => answers[name] ?? null))
+      // A yes to one question is not a yes to another.
+      replies.push([record.path, names.map((name) => [name, answers[name] ?? null])])
       // One left out this time has no value, whatever it had the last time round.
       scope.inputs = { ...scope.inputs, ...Object.fromEntries(names.map((name) => [name, answers[name]])) }
       Object.assign(record, { status: 'succeeded', activity: undefined })
