@@ -17,7 +17,11 @@ public sealed class ArazzoStepBuilder
     private readonly Dictionary<string, JsonNode?> _extensions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonNode?> _requestBodyExtensions = new(StringComparer.Ordinal);
 
+    private readonly List<(string Input, JsonValue Answer)> _answers = [];
+
     internal ArazzoStepBuilder(string stepId) => _stepId = stepId;
+
+    private ArazzoStepQuestion? Question { get; set; }
 
     private string? Description { get; set; }
 
@@ -456,6 +460,83 @@ public sealed class ArazzoStepBuilder
         ArazzoExtensions.Set(_extensions, name, value);
         return this;
     }
+
+    /// <summary>
+    /// Has the runner stop once this step has succeeded and ask the reader for inputs of the workflow, for a
+    /// decision that depends on what happened so far. The answers are read as <c>$inputs.{name}</c>, like any input.
+    /// </summary>
+    /// <remarks>
+    /// Written as the <c>x-ask</c> extension, which <c>Bielu.AspNetCore.Arazzo.Scalar.Runner</c> understands: an
+    /// input with an <c>enum</c>, or a boolean, becomes a button per value. Another runner takes these inputs before
+    /// the run. The workflow's inputs must have them, or building the document fails.
+    /// </remarks>
+    /// <param name="message">
+    /// What the reader has to know to answer. May hold runtime expressions in braces, also of this step's own
+    /// outputs: <c>Pay {$steps.quote.outputs.amount}?</c>
+    /// </param>
+    /// <param name="inputs">The names of the inputs to ask for, as they are in the workflow's schema.</param>
+    /// <example>
+    /// <code>
+    /// .Step("detailsAdded", step => step
+    ///     .Channel("events", "case.details-added", ArazzoStepAction.Receive)
+    ///     .Output("amount", "$message.payload#/amount")
+    ///     .Ask("Pay {$steps.detailsAdded.outputs.amount}?", "decision", "reason")
+    ///     .OnAnswer("decision", "approve", "approveCase")
+    ///     .OnAnswer("decision", "reject", "rejectCase"))
+    /// </code>
+    /// </example>
+    public ArazzoStepBuilder Ask(string message, params string[] inputs)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        ArgumentNullException.ThrowIfNull(inputs);
+        if (inputs.Length == 0 || inputs.Any(string.IsNullOrEmpty))
+        {
+            throw new ArgumentException("Name at least one input to ask for, and no empty ones.", nameof(inputs));
+        }
+
+        Question = new ArazzoStepQuestion(message, [.. inputs]);
+        return WithExtension(ArazzoStepQuestion.ExtensionName, Question.ToExtension());
+    }
+
+    /// <summary>
+    /// Goes to a step when the reader gives an answer to what <see cref="Ask"/> asked. Without a match, the
+    /// workflow goes on with the next step.
+    /// </summary>
+    /// <param name="input">The name of the input asked for.</param>
+    /// <param name="answer">The answer, one of the values of the input's <c>enum</c> if it has one.</param>
+    /// <param name="stepId">The step to go to, in this workflow.</param>
+    public ArazzoStepBuilder OnAnswer(string input, string answer, string stepId)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        return OnAnswer(input, JsonValue.Create(answer), stepId);
+    }
+
+    /// <summary>Goes to a step when the reader answers yes or no to what <see cref="Ask"/> asked.</summary>
+    /// <param name="input">The name of the boolean input asked for.</param>
+    /// <param name="answer">The answer.</param>
+    /// <param name="stepId">The step to go to, in this workflow.</param>
+    public ArazzoStepBuilder OnAnswer(string input, bool answer, string stepId) => OnAnswer(input, JsonValue.Create(answer), stepId);
+
+    /// <summary>
+    /// Goes to the step identified by the marker type <typeparamref name="TStep"/> (see <see cref="ArazzoId"/>)
+    /// when the reader gives an answer to what <see cref="Ask"/> asked.
+    /// </summary>
+    /// <typeparam name="TStep">The marker type naming the step to go to.</typeparam>
+    /// <param name="input">The name of the input asked for.</param>
+    /// <param name="answer">The answer, one of the values of the input's <c>enum</c> if it has one.</param>
+    public ArazzoStepBuilder OnAnswer<TStep>(string input, string answer) => OnAnswer(input, answer, ArazzoId.FromType<TStep>());
+
+    private ArazzoStepBuilder OnAnswer(string input, JsonValue answer, string stepId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(input);
+        ArazzoIdentifier.Validate(stepId, nameof(stepId));
+        _answers.Add((input, answer));
+        return OnSuccess(ArazzoStepQuestion.GoTo(input, answer, stepId));
+    }
+
+    /// <summary>Checks what the step asks for against the inputs of its workflow.</summary>
+    internal void ValidateQuestion(string workflowId, JsonNode? inputs) =>
+        ArazzoStepQuestion.Validate(workflowId, _stepId, Question, _answers, inputs);
 
     /// <summary>Adds a success action to run when this step succeeds.</summary>
     public ArazzoStepBuilder OnSuccess(ArazzoSuccessAction action)

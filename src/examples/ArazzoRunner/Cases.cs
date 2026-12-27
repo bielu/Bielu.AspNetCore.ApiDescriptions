@@ -200,7 +200,7 @@ internal static class Cases
         return Results.Ok(closed);
     }
 
-    /// <summary>Workflows that stop to ask: the runner shows the question of a step's <c>x-ask</c> and waits for the answer.</summary>
+    /// <summary>Workflows that stop to ask: the runner shows a step's question and waits for the answer.</summary>
     public static ArazzoOptions AddCaseWorkflows(this ArazzoOptions options)
     {
         options.AddWorkflow("reviewCase", workflow => workflow
@@ -211,8 +211,8 @@ internal static class Cases
             .Step("signIn", Workflows.SignIn)
             .Step("createCase", CreateCase)
             .Step("detailsAdded", step => DetailsAdded(step, "decision", "reason")
-                .OnSuccess(GoTo("approved", "approveCase", "$inputs.decision == 'approve'"))
-                .OnSuccess(GoTo("rejected", "rejectCase", "$inputs.decision == 'reject'")))
+                .OnAnswer("decision", "approve", "approveCase")
+                .OnAnswer("decision", "reject", "rejectCase"))
             .Step("approveCase", step => step
                 .Operation("approveCase")
                 .WithDescription("Approve it.")
@@ -220,7 +220,7 @@ internal static class Cases
                 .Parameter("Authorization", "Bearer {$steps.signIn.outputs.token}", ArazzoParameterLocation.Header)
                 .SuccessCriteria("$statusCode == 200")
                 // Past the other answer's step.
-                .OnSuccess(GoTo("decided", "caseClosed")))
+                .OnSuccess(new ArazzoSuccessAction { Name = "decided", Type = ArazzoSuccessActionType.Goto, StepId = "caseClosed" }))
             .Step("rejectCase", step => step
                 .Operation("rejectCase")
                 .WithDescription("Reject it, with your reason.")
@@ -246,7 +246,7 @@ internal static class Cases
             .Step("createCase", step =>
             {
                 CreateCase(step);
-                step.WithExtension("x-ask", Ask("How urgent is “{$inputs.subject}”?", "priority"));
+                step.Ask("How urgent is “{$inputs.subject}”?", "priority");
             })
             .Step("setPriority", step => step
                 .Operation("setCasePriority")
@@ -291,12 +291,12 @@ internal static class Cases
         .Output("customer", "$message.payload#/customer")
         .Output("amount", "$message.payload#/amount")
         .Output("risk", "$message.payload#/risk")
-        .WithExtension("x-ask", Ask(
+        .Ask(
             """
             New details for “{$inputs.subject}”:
             {$steps.detailsAdded.outputs.customer} asks for {$steps.detailsAdded.outputs.amount} EUR. Risk: {$steps.detailsAdded.outputs.risk}.
             """,
-            askFor));
+            askFor);
 
     private static void CreateCase(ArazzoStepBuilder step) => step
         .Operation("createCase")
@@ -306,21 +306,6 @@ internal static class Cases
         .Replacement("/subject", "$inputs.subject")
         .SuccessCriteria("$statusCode == 201")
         .Output("caseId", "$response.body#/caseId");
-
-    // The inputs are the workflow's own; the step's extension only says when to ask for them.
-    private static JsonObject Ask(string message, params string[] inputs) => new()
-    {
-        ["message"] = message,
-        ["inputs"] = new JsonArray([.. inputs.Select(input => JsonValue.Create(input))]),
-    };
-
-    private static ArazzoSuccessAction GoTo(string name, string stepId, string? condition = null) => new()
-    {
-        Name = name,
-        Type = "goto",
-        StepId = stepId,
-        Criteria = condition is null ? [] : [new ArazzoCriterion { Condition = condition }],
-    };
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CaseDecision>))]

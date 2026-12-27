@@ -300,6 +300,8 @@ builder.Services.AddArazzo(options =>
   `AddComponentFailureAction` fill `components`. `ParameterReference`, `OnSuccessReference` and
   `OnFailureReference` refer to those entries from workflows and steps, and `WithInputsReference`
   points a workflow's `inputs` at a shared schema.
+- **Questions.** `Ask(message, inputs)` on a step has the [runner in Scalar](scalar.md#asking-the-reader-during-a-run)
+  stop and ask for inputs of the workflow, and `OnAnswer(input, answer, stepId)` goes to a step by the answer.
 - **Extensions.** `WithExtension(name, value)` adds an `x-*` field to the document, a workflow or a
   step. Parameters, actions and selectors carry their own `Extensions`, because they are model objects.
 
