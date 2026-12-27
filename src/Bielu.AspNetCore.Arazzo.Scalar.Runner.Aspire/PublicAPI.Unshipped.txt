@@ -1,0 +1,13 @@
+#nullable enable
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireExtensions
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.AskExtension.get -> string?
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.AskExtension.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.BrokerPath.get -> string?
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.BrokerPath.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.PluginUrl.get -> string!
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.PluginUrl.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions.ScalarArazzoRunnerAspireOptions() -> void
+const Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireExtensions.DefaultPluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-arazzo-runner@0.1.0/dist/scalar-plugin.mjs" -> string!
+static Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireExtensions.WithArazzoRunner(this Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>! builder, string! pluginUrl = "https://cdn.jsdelivr.net/npm/@bielu/scalar-arazzo-runner@0.1.0/dist/scalar-plugin.mjs") -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>!
+static Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireExtensions.WithArazzoRunnerOptions(this Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>! builder, System.Action<Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.ScalarArazzoRunnerAspireOptions!>! configure) -> Aspire.Hosting.ApplicationModel.IResourceBuilder<Scalar.Aspire.ScalarResource!>!

@@ -22,6 +22,24 @@ app.MapScalarApiReference(options => options
     .WithArazzoRunner());
 ```
 
+## .NET Aspire
+
+`Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire` does the same for the Scalar resource of an AppHost, and brings
+`Bielu.AspNetCore.Arazzo.Scalar.Aspire` along. The app itself needs neither runner package.
+
+```csharp
+builder.AddScalarApiReference()
+    .WithArazzo()
+    .WithArazzoRunner()
+    .WithApiReference(api, options => options
+        .AddDocument("v1", "Shop")
+        .AddArazzoDocument("v1", "Workflows"));
+```
+
+Kafka steps go through the app's broker bridge, which the Scalar container doesn't serve. Give its URL with
+`WithArazzoRunnerOptions(runner => runner.BrokerPath = "http://localhost:5000/bielu/scalar/broker")` instead of
+`WithArazzoRunner()`, and allow the page with CORS in the app.
+
 ## The run dialog
 
 **Run** opens a dialog laid out like Scalar's own Test Request. **Inputs** has a row for each of the workflow's
@@ -61,8 +79,7 @@ A workflow can stop after a step and ask for a decision, such as approving a cas
 
 ## Limits
 
-Not supported yet: XPath conditions, channel address parameters, cookie credentials and Scalar's proxy setting. There is
-no `.Aspire` package for the runner.
+Not supported yet: XPath conditions, channel address parameters, cookie credentials and Scalar's proxy setting.
 
 The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a
 call, unless they succeeded earlier in the same run, as steps of the workflow that invokes it.

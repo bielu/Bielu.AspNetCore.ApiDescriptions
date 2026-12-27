@@ -8,7 +8,7 @@ import { WORKFLOW_ACTIONS_VIEW } from '@bielu/scalar-arazzo/helpers/plugin-actio
 import ArazzoRunner from '../src/ArazzoRunner.vue'
 import RunStep from '../src/RunStep.vue'
 import { maskUrl, maskValue } from '../src/secrets'
-import { createArazzoRunnerPlugin, RUNNER_ELEMENT_SPEC } from '../src/plugin'
+import { createArazzoRunnerPlugin, optionsFromModuleUrl, RUNNER_ELEMENT_SPEC } from '../src/plugin'
 
 const workflow = {
   workflowId: 'viewReport',
@@ -85,6 +85,15 @@ describe('the runner plugin', () => {
 
     // Assert
     expect(plugin).toMatchObject({ name: 'bielu-arazzo-runner', extensions: [], views: { 'arazzo.workflow.actions': [{ component: 'bielu-arazzo-runner', props: { brokerPath: '/bridge' } }], 'arazzo.document.authentication': [{ component: 'bielu-arazzo-authentication' }] } })
+  })
+
+  it.each([
+    ['', {}],
+    ['?v=2&brokerPath=http%3A%2F%2Fapp.test%2Fbroker&askExtension=x-question#top', { brokerPath: 'http://app.test/broker', askExtension: 'x-question' }],
+    ['?brokerPath=&askExtension=question', {}],
+  ])('reads its options from the URL of its module: %s', (query, expected) => {
+    // Act + Assert
+    expect(optionsFromModuleUrl(`https://cdn.test/scalar-plugin.mjs${query}`)).toEqual(expected)
   })
 
   it('does not depend on the components of the document view', () => {
