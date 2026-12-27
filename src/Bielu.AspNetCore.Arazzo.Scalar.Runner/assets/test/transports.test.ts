@@ -154,7 +154,7 @@ describe('fetchTransport', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses a cookie, which a page cannot set, and a target that is not under paths', async () => {
+  it('refuses a cookie without a proxy, which a page cannot set, and a target that is not under paths', async () => {
     // Act
     const results = await Promise.allSettled([call({ parameters: [{ name: 'session', in: 'cookie', value: 's' }] }), call({ target: { ...operation('/x'), path: undefined, webhook: 'x' } })])
 
@@ -359,6 +359,22 @@ describe('fetchTransport', () => {
       expect(sent().headers).toEqual({ 'x-scalar-user-agent': 'runner', 'X-Trace': '1' })
       expect(exchange.request!.header).toEqual({ 'User-Agent': 'runner', 'X-Trace': '1' })
       expect(exchange.response!.header).toEqual({ 'content-type': 'application/json', 'content-security-policy': "default-src 'self'" })
+    })
+
+    it('hands it the cookies, also those of a header the step sets', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+      const cookies: HttpCall['parameters'] = [{ name: 'session', in: 'cookie', value: 's=1' }, { name: 'ids', in: 'cookie', value: [1, 2] }]
+
+      // Act
+      const exchange = await through('/proxy', undefined, cookies)
+      const alone = sent().headers
+      await through('/proxy', undefined, [{ name: 'cookie', in: 'header', value: 'theme=dark' }, ...cookies])
+
+      // Assert
+      expect(alone).toEqual({ 'x-scalar-cookie': 'session=s=1; ids=1,2' })
+      expect(exchange.request!.header).toEqual({ Cookie: 'session=s=1; ids=1,2' })
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=s=1; ids=1,2' })
     })
 
     it('says that it is the proxy that did not answer', async () => {

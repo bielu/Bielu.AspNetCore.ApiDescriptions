@@ -38,6 +38,9 @@ the steps, and the workflow overview colors them.
   [`proxyUrl`](https://scalar.com/products/api-references/configuration) set (`WithProxy`), they go through that proxy instead,
   under the same conditions as Scalar's own Test Request: a proxy on another host isn't used for a local server. The steps show
   the URL of the API, not the proxy's.
+- **Cookies** (`in: cookie` parameters, and API keys in a cookie) are only sent through that proxy, as a page can't set them.
+  Without it, a step with a cookie parameter fails, and one with an API key in a cookie says that it is missing. Cookies the
+  browser itself has for the page's own origin are sent either way.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
   driver. A channel is reached over the bridge connection with the name and the protocol of its AsyncAPI server; one that
@@ -64,7 +67,7 @@ A workflow can stop after a step and ask for a decision, such as approving a cas
 
 ## Limits
 
-Not supported yet: XPath conditions, channel address parameters and cookie credentials. There is
+Not supported yet: XPath conditions and channel address parameters. There is
 no `.Aspire` package for the runner.
 
 The runner doesn't start the workflows in a workflow's `dependsOn` itself. A workflow that has any fails before it makes a
