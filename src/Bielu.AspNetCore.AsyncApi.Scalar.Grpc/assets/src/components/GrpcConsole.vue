@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { JsonValue } from '@bufbuild/protobuf'
+import { scopeConsole } from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
@@ -7,6 +8,7 @@ import { cva } from '@scalar/use-hooks/useBindCx'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { getAuthState, resolveGrpcAuth } from '../auth'
 import { resolveDocuments } from '../discovery'
+import { GRPC_PLUGIN_NAME } from '../plugin'
 import { loadGrpcServices } from '../grpc-bindings'
 import {
   descriptorsUrlFor,
@@ -25,6 +27,8 @@ import type {
 const props = defineProps<{
   options?: Record<string, any>
   documents?: GrpcDocumentRef[]
+  /** The documents Scalar shows: the console is only there in the ones it is about. */
+  pageDocuments?: GrpcDocumentRef[]
 }>()
 
 type LogEntry = { time: string; dir: 'in' | 'out' | 'sys'; text: string }
@@ -362,25 +366,20 @@ watch(selectedMethod, (method) => {
   }
 })
 
-/**
- * Discover Scalar's active document from the plugin-view wrapper this console is rendered inside.
- * Scalar renders each `content.end` plugin view under a `<div id="{documentSlug}/plugin-view/…">`
- * scoped to the active document, so the slug is the id prefix. Returns null when the console is not
- * inside such a wrapper (stock Scalar / standalone), leaving the multi-document picker in place.
- */
-function detectActiveDocumentSlug(): string | null {
-  const wrapper = rootEl.value?.closest('[id*="/plugin-view/"]')
-  const slug = wrapper?.id.split('/plugin-view/')[0]
-  return slug || null
-}
-
 async function init() {
   loading.value = true
   error.value = null
   try {
-    services.value = await loadGrpcServices(
-      resolveDocuments(props.options, props.documents),
-    )
+    const documents = resolveDocuments(props.options, props.documents)
+    services.value = await loadGrpcServices(documents)
+    activeDocumentSlug.value = scopeConsole(
+      GRPC_PLUGIN_NAME,
+      rootEl.value,
+      documents.length > 0
+        ? documents.filter(({ name }) => uniqueDocuments.value.includes(name))
+        : undefined,
+      props.pageDocuments,
+    ).documentName
     // Seed a default document for the picker; the active-document scope (when detected) overrides it.
     if (services.value.length > 0 && !selectedDocumentName.value) {
       selectedDocumentName.value = services.value[0].documentName
@@ -388,25 +387,22 @@ async function init() {
   } catch (e) {
     console.error('[gRPC Console] Failed to load gRPC services:', e)
     error.value = e instanceof Error ? e.message : String(e)
+    scopeConsole(GRPC_PLUGIN_NAME, rootEl.value, undefined)
   } finally {
     loading.value = false
   }
 }
 
-init().catch((e) => {
-  console.error('[gRPC Console] Unhandled error in init:', e)
-})
-onMounted(() => {
-  activeDocumentSlug.value = detectActiveDocumentSlug()
-})
+// Once mounted: which document this is in is read from the page around it.
+onMounted(() => void init())
 </script>
 
 <template>
   <section
     ref="rootEl"
-    class="bgr mt-8 max-w-(--bgr-content-max-width,none) border-t border-border px-(--bgr-content-padding,var(--scalar-content-padding,24px)) pt-10 pb-12 font-sans text-base text-c-1">
+    class="bgr mx-auto mt-8 max-w-[var(--bgr-content-max-width,calc(var(--refs-content-max-width,1540px)+120px))] px-(--bgr-content-padding,var(--scalar-content-padding,24px)) pt-10 pb-12 font-sans text-base text-c-1 min-[1000px]:px-(--bgr-content-padding,var(--scalar-content-padding,60px))">
     <header class="mb-5 flex items-center gap-3">
-      <h2 class="m-0 text-xl">gRPC</h2>
+      <h2 class="m-0 text-[24px] font-[600]">gRPC</h2>
       <span class="bielu-pill bg-b-2 text-c-2">gRPC-Web</span>
     </header>
 

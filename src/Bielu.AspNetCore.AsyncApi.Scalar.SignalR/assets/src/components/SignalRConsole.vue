@@ -7,6 +7,7 @@ import {
   HubConnectionState,
   LogLevel,
 } from '@microsoft/signalr'
+import { scopeConsole } from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
@@ -14,6 +15,7 @@ import { cva } from '@scalar/use-hooks/useBindCx'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { getAuthState, resolveSignalRAuth } from '../auth'
 import { resolveDocuments } from '../discovery'
+import { SIGNALR_PLUGIN_NAME } from '../plugin'
 import { loadSignalRHubs } from '../signalr-bindings'
 import type {
   SignalRDocumentRef,
@@ -26,6 +28,8 @@ import type {
 const props = defineProps<{
   options?: Record<string, any>
   documents?: SignalRDocumentRef[]
+  /** The documents Scalar shows: the console is only there in the ones it is about. */
+  pageDocuments?: SignalRDocumentRef[]
 }>()
 
 type TransportChoice =
@@ -431,23 +435,18 @@ watch(selectedMethod, (op) => {
   }
 })
 
-/**
- * Discover Scalar's active document from the plugin-view wrapper this console is rendered inside.
- * Scalar renders each `content.end` plugin view under a `<div id="{documentSlug}/plugin-view/…">`
- * scoped to the active document, so the slug is the id prefix. Returns null when the console is not
- * inside such a wrapper (stock Scalar / standalone), leaving the multi-document picker in place.
- */
-function detectActiveDocumentSlug(): string | null {
-  const wrapper = rootEl.value?.closest('[id*="/plugin-view/"]')
-  const slug = wrapper?.id.split('/plugin-view/')[0]
-  return slug || null
-}
-
 async function init() {
   loading.value = true
-  hubs.value = await loadSignalRHubs(
-    resolveDocuments(props.options, props.documents),
-  )
+  const documents = resolveDocuments(props.options, props.documents)
+  hubs.value = await loadSignalRHubs(documents)
+  activeDocumentSlug.value = scopeConsole(
+    SIGNALR_PLUGIN_NAME,
+    rootEl.value,
+    documents.length > 0
+      ? documents.filter(({ name }) => uniqueDocuments.value.includes(name))
+      : undefined,
+    props.pageDocuments,
+  ).documentName
   // Seed a default document for the picker; the active-document scope (when detected) overrides it.
   if (hubs.value.length > 0 && !selectedDocumentName.value) {
     selectedDocumentName.value = hubs.value[0].documentName
@@ -455,19 +454,17 @@ async function init() {
   loading.value = false
 }
 
-void init()
-onMounted(() => {
-  activeDocumentSlug.value = detectActiveDocumentSlug()
-})
+// Once mounted: which document this is in is read from the page around it.
+onMounted(() => void init())
 onBeforeUnmount(() => void disconnect())
 </script>
 
 <template>
   <section
     ref="rootEl"
-    class="bsr mt-8 max-w-(--bsr-content-max-width,none) border-t border-border px-(--bsr-content-padding,var(--scalar-content-padding,24px)) pt-10 pb-12 font-sans text-base text-c-1">
+    class="bsr mx-auto mt-8 max-w-[var(--bsr-content-max-width,calc(var(--refs-content-max-width,1540px)+120px))] px-(--bsr-content-padding,var(--scalar-content-padding,24px)) pt-10 pb-12 font-sans text-base text-c-1 min-[1000px]:px-(--bsr-content-padding,var(--scalar-content-padding,60px))">
     <header class="mb-5 flex items-center gap-3">
-      <h2 class="m-0 text-xl">SignalR</h2>
+      <h2 class="m-0 text-[24px] font-[600]">SignalR</h2>
       <span :class="statePill({ connected: isConnected })">{{
         stateLabel
       }}</span>

@@ -1,6 +1,7 @@
 import { registerConsoleElement } from './bootstrap'
 import { isDocumentRefArray } from './discovery'
 import { createConsolePlugin, type ApiReferencePlugin } from './plugin'
+import { hideConsoleByDefault } from './scope'
 import type { ConsoleModuleSpec, DocumentRef } from './types'
 
 /**
@@ -66,5 +67,6 @@ export function createPluginModule(
   moduleUrl?: string,
 ): ApiReferencePlugin {
   registerConsoleElement(spec, component)
+  hideConsoleByDefault(spec.pluginName)
   return createConsolePlugin(spec, documentsFromModuleUrl(moduleUrl))
 }

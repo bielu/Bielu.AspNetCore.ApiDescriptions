@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { scopeConsole } from '@bielu/scalar-core'
 import { ScalarButton } from '@scalar/components/button'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import { ScalarTextInput } from '@scalar/components/text-input'
@@ -9,6 +10,7 @@ import type { BrokerDocumentModel } from '../broker-bindings'
 import { loadBrokerDocuments } from '../broker-bindings'
 import { loadConnections, publish, tail } from '../broker-client'
 import { resolveDocuments } from '../discovery'
+import { BROKER_PLUGIN_NAME } from '../plugin'
 import type {
   BrokerChannelModel,
   BrokerConnection,
@@ -21,10 +23,13 @@ import type {
 const props = defineProps<{
   options?: Record<string, any>
   documents?: BrokerDocumentRef[]
+  /** The documents Scalar shows: the console is only there in the ones it is about. */
+  pageDocuments?: BrokerDocumentRef[]
 }>()
 
 type LogEntry = { time: string; dir: 'in' | 'out' | 'sys'; text: string }
 
+const rootEl = ref<HTMLElement | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const models = ref<BrokerDocumentModel[]>([])
@@ -229,12 +234,27 @@ watch(selectedChannel, (channel) => {
 onMounted(async () => {
   try {
     const refs = resolveDocuments(props.options, props.documents)
-    models.value = await loadBrokerDocuments(refs)
+    const loaded = await loadBrokerDocuments(refs)
+    const { visible, documentName } = scopeConsole(
+      BROKER_PLUGIN_NAME,
+      rootEl.value,
+      refs.length > 0
+        ? refs.filter(({ name }) => loaded.some((model) => model.name === name))
+        : undefined,
+      props.pageDocuments,
+    )
+    models.value = documentName
+      ? loaded.filter(({ name }) => name === documentName)
+      : loaded
+    if (!visible) {
+      return
+    }
     selectedDocumentName.value = models.value[0]?.name ?? null
     selectedChannelId.value = models.value[0]?.channels[0]?.id ?? null
     await refreshConnections()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause)
+    scopeConsole(BROKER_PLUGIN_NAME, rootEl.value, undefined)
   } finally {
     loading.value = false
   }
@@ -246,7 +266,9 @@ onBeforeUnmount(stopTail)
 </script>
 
 <template>
-  <section class="bielu-broker flex flex-col gap-3 text-sm">
+  <section
+    ref="rootEl"
+    class="bielu-broker mx-auto mt-8 flex max-w-[calc(var(--refs-content-max-width,1540px)+120px)] flex-col gap-3 px-[24px] pt-10 pb-12 text-sm min-[1000px]:px-[60px]">
     <p v-if="loading">Loading broker channels…</p>
     <p
       v-else-if="error"

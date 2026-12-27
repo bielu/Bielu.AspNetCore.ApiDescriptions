@@ -22,8 +22,9 @@ export type ApiReferencePlugin = () => {
  * plain element — the console Web Component (with its own Vue + styles) takes over from there. The
  * AsyncAPI documents (discovered from the Scalar configuration at registration time) are passed to
  * the element as the `documents` prop, so the console does not depend on Scalar binding its config.
+ * `pageDocuments` are the ones Scalar shows, for the console to tell which of them it belongs in.
  */
-export const createConsolePlugin = (spec: ConsolePluginSpec, documents?: DocumentRef[]): ApiReferencePlugin => {
+export const createConsolePlugin = (spec: ConsolePluginSpec, documents?: DocumentRef[], pageDocuments?: DocumentRef[]): ApiReferencePlugin => {
   const plugin: ApiReferencePlugin = () => ({
     name: spec.pluginName,
     extensions: [],
@@ -39,7 +40,10 @@ export const createConsolePlugin = (spec: ConsolePluginSpec, documents?: Documen
       'content.end': [
         {
           component: spec.elementTag,
-          props: documents && documents.length > 0 ? { documents } : {},
+          props: {
+            ...(documents?.length ? { documents } : {}),
+            ...(pageDocuments?.length ? { pageDocuments } : {}),
+          },
           sidebar: {
             show: true,
             label: spec.sidebarLabel,

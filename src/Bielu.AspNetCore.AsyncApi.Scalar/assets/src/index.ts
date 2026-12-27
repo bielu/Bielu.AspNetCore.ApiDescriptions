@@ -18,6 +18,8 @@ export { createConsolePlugin } from './plugin'
 export type { ApiReferencePlugin } from './plugin'
 export { createPluginModule, documentsFromModuleUrl } from './plugin-module'
 export { exampleFromSchema } from './schema-example'
+export { consoleScope, documentSlugOf, hideConsoleByDefault, scopeConsole, showConsole } from './scope'
+export type { ConsoleScope } from './scope'
 export type {
   ConsoleBundleSpec,
   ConsoleModuleSpec,

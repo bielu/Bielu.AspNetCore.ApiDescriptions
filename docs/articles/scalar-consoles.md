@@ -18,6 +18,10 @@ app.MapScalarApiReference(options =>
 });
 ```
 
+The consoles are shown at the end of an AsyncAPI document, with an entry in the sidebar, and only in a
+document that has something for them: a hub, a gRPC service or a broker channel. A console whose documents you name
+yourself, and that aren't on the page, is shown in every document.
+
 ## SignalR Console
 
 The `Bielu.AspNetCore.AsyncApi.Scalar.SignalR` package adds a live console that allows you to connect to hubs, invoke client-to-server methods, and watch server-to-client events.
