@@ -1,4 +1,4 @@
-import { type ActionViewComponent, DOCUMENT_AUTHENTICATION_VIEW, WORKFLOW_ACTIONS_VIEW } from '@bielu/scalar-arazzo/helpers/plugin-actions'
+import { DOCUMENT_AUTHENTICATION_VIEW, WORKFLOW_ACTIONS_VIEW } from '@bielu/scalar-arazzo/helpers/plugin-actions'
 import { setAuthState } from '@bielu/scalar-core'
 
 export const RUNNER_PLUGIN_NAME = 'bielu-arazzo-runner'
@@ -26,6 +26,29 @@ export type ArazzoRunnerOptions = {
   askExtension?: string
 }
 
+/** A view the plugin contributes, structurally matching `ActionViewComponent` of scalar/scalar#11558. */
+export type ArazzoRunnerView = { component: unknown; renderer?: unknown; props?: Record<string, unknown> }
+
+/**
+ * The plugin, structurally matching Scalar's `ApiReferencePlugin` (checked by `test/scalar-contract.ts`). Declared
+ * here in full, so the published declarations need neither `@bielu/scalar-arazzo` nor a version of `@scalar/types`.
+ */
+export type ArazzoRunnerPlugin = () => {
+  name: string
+  /** Always empty: the plugin contributes views, not OpenAPI extensions. */
+  extensions: never[]
+  hooks: {
+    onInit: (context: { auth?: unknown }) => void
+    onConfigChange: (context: { auth?: unknown }) => void
+  }
+  views: {
+    'arazzo.workflow.actions': ArazzoRunnerView[]
+    'arazzo.document.authentication': ArazzoRunnerView[]
+    /** Never set. Scalar's type only knows its own views, and TypeScript refuses one that has none of them. */
+    'content.end'?: never[]
+  }
+}
+
 /**
  * Creates the plugin that adds **Run** to every Arazzo workflow, and Scalar's **Authentication** section to the document.
  *
@@ -34,23 +57,21 @@ export type ArazzoRunnerOptions = {
  * the first with `document`, `documents`, `entry`, `workflow`, `eventBus` and `options` as props. That is
  * `@bielu/scalar-arazzo`'s document view today, and Scalar itself once it supports Arazzo. A component is a custom element's tag, so it works whichever copy of Vue renders it.
  */
-export const createArazzoRunnerPlugin = (options: ArazzoRunnerOptions = {}) => {
-  const plugin = () => ({
+export const createArazzoRunnerPlugin = (options: ArazzoRunnerOptions = {}): ArazzoRunnerPlugin => {
+  const plugin: ArazzoRunnerPlugin = () => ({
     name: RUNNER_PLUGIN_NAME,
-    extensions: [] as never[],
+    extensions: [],
     // The credentials of Scalar's Authentication section, for the calls a run makes.
     hooks: {
-      onInit: ({ auth }: { auth?: unknown }) => setAuthState(auth),
-      onConfigChange: ({ auth }: { auth?: unknown }) => setAuthState(auth),
+      onInit: ({ auth }) => setAuthState(auth),
+      onConfigChange: ({ auth }) => setAuthState(auth),
     },
     views: {
-      [WORKFLOW_ACTIONS_VIEW]: [{ component: RUNNER_ELEMENT_SPEC.elementTag, props: { ...options } }] as ActionViewComponent[],
-      [DOCUMENT_AUTHENTICATION_VIEW]: [{ component: AUTHENTICATION_ELEMENT_SPEC.elementTag }] as ActionViewComponent[],
+      [WORKFLOW_ACTIONS_VIEW]: [{ component: RUNNER_ELEMENT_SPEC.elementTag, props: { ...options } }],
+      [DOCUMENT_AUTHENTICATION_VIEW]: [{ component: AUTHENTICATION_ELEMENT_SPEC.elementTag }],
     },
   })
   // Lets a page-level hook see the plugin is already registered without invoking it.
   ;(plugin as { pluginName?: string }).pluginName = RUNNER_PLUGIN_NAME
   return plugin
 }
-
-export type ArazzoRunnerPlugin = ReturnType<typeof createArazzoRunnerPlugin>
