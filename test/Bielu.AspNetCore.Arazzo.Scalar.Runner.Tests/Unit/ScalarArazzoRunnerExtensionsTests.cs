@@ -56,4 +56,49 @@ public class ScalarArazzoRunnerExtensionsTests
         // Act / Assert
         Should.Throw<ArgumentException>(() => options.WithArazzoRunner(assetsPath!));
     }
+
+    [Fact]
+    public void WithArazzoRunnerOptions_IgnoreProxy_WritesTheGlobalBeforeTheScript()
+    {
+        // Arrange
+        var options = new ScalarOptions { HeadContent = "<meta name=\"x\" />" };
+
+        // Act
+        var result = options.WithArazzoRunnerOptions(runner =>
+        {
+            runner.AssetsPath = "/custom/runner";
+            runner.IgnoreProxy = true;
+        });
+
+        // Assert
+        result.ShouldBeSameAs(options);
+        options.HeadContent.ShouldBe(
+            "<meta name=\"x\" /><script>window.__BIELU_SCALAR_ARAZZO_RUNNER__ = {\"ignoreProxy\":true};</script><script src=\"/custom/runner/plugin.js\"></script>");
+    }
+
+    [Fact]
+    public void WithArazzoRunnerOptions_NothingSet_IsTheSameAsWithArazzoRunner()
+    {
+        // Arrange
+        var options = new ScalarOptions();
+
+        // Act
+        options.WithArazzoRunnerOptions(_ => { });
+
+        // Assert
+        options.HeadContent.ShouldBe(new ScalarOptions().WithArazzoRunner().HeadContent);
+    }
+
+    [Fact]
+    public void WithArazzoRunnerOptions_InvalidArguments_Throws()
+    {
+        // Arrange
+        ScalarOptions none = null!;
+        var options = new ScalarOptions();
+
+        // Act / Assert
+        Should.Throw<ArgumentNullException>(() => none.WithArazzoRunnerOptions(_ => { }));
+        Should.Throw<ArgumentNullException>(() => options.WithArazzoRunnerOptions(null!));
+        Should.Throw<ArgumentException>(() => options.WithArazzoRunnerOptions(runner => runner.AssetsPath = ""));
+    }
 }
