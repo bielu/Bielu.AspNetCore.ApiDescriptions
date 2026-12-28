@@ -615,7 +615,10 @@ describe('brokerTransport', () => {
     // Arrange
     const { write, frame } = bridge()
     const transport = brokerTransport()
+    // The time the bridge takes to answer belongs to the run too: none here, or the old message may be part of it.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW)
     await transport.open(target, root, signal())
+    clock.mockRestore()
     write(frame({ id: 'old' }, { timestamp: new Date(NOW - 1).toISOString() }) + frame({ id: 'new' }, { timestamp: new Date(NOW).toISOString() }))
 
     // Act
