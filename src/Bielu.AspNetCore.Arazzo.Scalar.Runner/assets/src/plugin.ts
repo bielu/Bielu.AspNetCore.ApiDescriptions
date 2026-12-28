@@ -24,6 +24,17 @@ export type ArazzoRunnerOptions = {
   brokerPath?: string
   /** The extension a step asks the reader for inputs with, during the run. Defaults to `x-ask`. */
   askExtension?: string
+  /** Calls the APIs from the page itself, also when Scalar has a proxy (`proxyUrl`) for its Test Request. */
+  ignoreProxy?: boolean
+}
+
+/** The window global `WithArazzoRunnerOptions` of the .NET package writes the options to. */
+export const RUNNER_OPTIONS_GLOBAL = '__BIELU_SCALAR_ARAZZO_RUNNER__'
+
+/** The options the .NET package wrote to the page. */
+export const optionsFromPage = (): ArazzoRunnerOptions => {
+  const options = (globalThis as Record<string, unknown>)[RUNNER_OPTIONS_GLOBAL] as ArazzoRunnerOptions | undefined
+  return options?.ignoreProxy === true ? { ignoreProxy: true } : {}
 }
 
 /** A view the plugin contributes, structurally matching `ActionViewComponent` of scalar/scalar#11558. */

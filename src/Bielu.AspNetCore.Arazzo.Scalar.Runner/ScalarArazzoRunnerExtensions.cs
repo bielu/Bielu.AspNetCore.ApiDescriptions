@@ -9,6 +9,9 @@ namespace Bielu.AspNetCore.Arazzo.Scalar.Runner;
 /// </summary>
 public static class ScalarArazzoRunnerExtensions
 {
+    /// <summary>The window global the runner's bundle reads its options from. It is only written when one is set.</summary>
+    internal const string GlobalVariableName = "__BIELU_SCALAR_ARAZZO_RUNNER__";
+
     private const string BundleResourceName = "Bielu.AspNetCore.Arazzo.Scalar.Runner.plugin.js";
 
     /// <summary>
@@ -35,7 +38,10 @@ public static class ScalarArazzoRunnerExtensions
     /// </summary>
     /// <remarks>
     /// Use it next to <c>WithArazzo()</c>, which renders the workflows. A run makes real calls from the reader's
-    /// browser: HTTP ones directly, and message broker ones through the bridge <c>MapScalarBrokerAssets()</c> serves.
+    /// browser: HTTP ones directly, or through Scalar's proxy when <see cref="ScalarOptions.ProxyUrl" /> is set and Scalar's
+    /// own Test Request would use it, and message broker ones through the bridge <c>MapScalarBrokerAssets()</c> serves.
+    /// That proxy receives the credentials and bodies of the calls; <see cref="ScalarArazzoRunnerOptions.IgnoreProxy" />
+    /// keeps them from it.
     /// </remarks>
     /// <param name="options">The Scalar options being configured.</param>
     /// <param name="assetsPath">The base path the script is served from. Defaults to <see cref="ScalarArazzoRunnerDefaults.AssetsPath" />.</param>
@@ -56,6 +62,38 @@ public static class ScalarArazzoRunnerExtensions
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrEmpty(assetsPath);
 
-        return options.WithAsyncApiPluginScript(assetsPath, "__BIELU_SCALAR_ARAZZO_RUNNER__");
+        return options.WithAsyncApiPluginScript(assetsPath, GlobalVariableName);
+    }
+
+    /// <summary>
+    /// Adds <b>Run</b> to every Arazzo workflow, like <see cref="WithArazzoRunner" />, with options. Use it instead of
+    /// <see cref="WithArazzoRunner" />, not with it.
+    /// </summary>
+    /// <param name="options">The Scalar options being configured.</param>
+    /// <param name="configure">Sets the runner's options.</param>
+    /// <returns>The same <see cref="ScalarOptions" /> instance for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// app.MapScalarApiReference(options => options
+    ///     .WithProxy("https://proxy.example.com")
+    ///     .WithArazzo()
+    ///     .WithArazzoRunnerOptions(runner => runner.IgnoreProxy = true));
+    /// </code>
+    /// </example>
+    public static ScalarOptions WithArazzoRunnerOptions(this ScalarOptions options, Action<ScalarArazzoRunnerOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var runner = new ScalarArazzoRunnerOptions();
+        configure(runner);
+        ArgumentException.ThrowIfNullOrEmpty(runner.AssetsPath, nameof(configure));
+
+        if (runner.IgnoreProxy)
+        {
+            options.HeadContent = (options.HeadContent ?? string.Empty) + $"<script>window.{GlobalVariableName} = {{\"ignoreProxy\":true}};</script>";
+        }
+
+        return options.WithArazzoRunner(runner.AssetsPath);
     }
 }

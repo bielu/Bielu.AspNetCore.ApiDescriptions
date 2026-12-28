@@ -2,13 +2,13 @@
 import { registerConsoleElement } from '@bielu/scalar-core'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, resolveDynamicComponent } from 'vue'
+import { defineComponent, h, render, resolveDynamicComponent } from 'vue'
 import ArazzoDocument from '../../../Bielu.AspNetCore.Arazzo.Scalar/assets/src/components/ArazzoDocument.vue'
 import { WORKFLOW_ACTIONS_VIEW } from '@bielu/scalar-arazzo/helpers/plugin-actions'
 import ArazzoRunner from '../src/ArazzoRunner.vue'
 import RunStep from '../src/RunStep.vue'
 import { maskUrl, maskValue } from '../src/secrets'
-import { createArazzoRunnerPlugin, RUNNER_ELEMENT_SPEC } from '../src/plugin'
+import { createArazzoRunnerPlugin, optionsFromPage, RUNNER_ELEMENT_SPEC } from '../src/plugin'
 
 const workflow = {
   workflowId: 'viewReport',
@@ -669,6 +669,21 @@ describe('the runner plugin', () => {
 
     // Assert
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/^\/proxy\?scalar_url=http.*sign-in$/), expect.stringMatching(/^\/proxy\?scalar_url=http.*page$/)])
+  })
+
+  it('calls the APIs directly when told to ignore that proxy', async () => {
+    // Arrange
+    vi.stubGlobal('__BIELU_SCALAR_ARAZZO_RUNNER__', { ignoreProxy: true })
+    const view = createArazzoRunnerPlugin(optionsFromPage())().views['arazzo.workflow.actions'][0]!
+    fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('sign-in') ? json({ accessToken: 't0k3n' }) : json({ ok: true })))
+    render(h(view.component as string, { ...context, options: { proxyUrl: '/proxy' }, ...view.props }), document.body)
+    await flushPromises()
+
+    // Act
+    await run(document.body)
+
+    // Assert
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/^http.*sign-in$/), expect.stringMatching(/^http.*page$/)])
   })
 
   it('offers nothing where the page hides Test Request', async () => {
