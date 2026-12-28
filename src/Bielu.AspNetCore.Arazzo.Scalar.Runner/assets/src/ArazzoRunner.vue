@@ -51,6 +51,7 @@ const props = defineProps<{
   options?: Record<string, unknown>
   brokerPath?: string
   askExtension?: string
+  ignoreProxy?: boolean
 }>()
 
 const root = ref<HTMLElement>()
@@ -305,7 +306,9 @@ const run = async () => {
       inputs: JSON.parse(JSON.stringify(inputs)) as Record<string, unknown>,
       http: httpTransport(
         credentials,
-        props.options?.proxyUrl as string | undefined,
+        props.ignoreProxy
+          ? undefined
+          : (props.options?.proxyUrl as string | undefined),
       ),
       channels: brokerTransport(props.brokerPath, credentials),
       steps,

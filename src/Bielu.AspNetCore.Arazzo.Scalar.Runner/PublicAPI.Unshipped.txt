@@ -1,1 +1,8 @@
 ﻿#nullable enable
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.AssetsPath.get -> string!
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.AssetsPath.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.IgnoreProxy.get -> bool
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.IgnoreProxy.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.ScalarArazzoRunnerOptions() -> void
+static Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerExtensions.WithArazzoRunnerOptions(this Scalar.AspNetCore.ScalarOptions! options, System.Action<Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions!>! configure) -> Scalar.AspNetCore.ScalarOptions!

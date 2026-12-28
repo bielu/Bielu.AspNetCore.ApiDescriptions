@@ -361,6 +361,34 @@ describe('fetchTransport', () => {
       expect(exchange.response!.header).toEqual({ 'content-type': 'application/json', 'content-security-policy': "default-src 'self'" })
     })
 
+    it.each([
+      ['network failure\n', 503, { 'x-content-type-options': 'nosniff' }],
+      ['Forbidden: Access to private addresses is not allowed. Please use a public domain name.\n', 403, {}],
+      ['Proxy error: Request', 500, {}],
+    ])('does not take its own failure for the answer of the API: %s', async (body, status, headers) => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply(body, { status, type: 'text/plain; charset=utf-8', headers }))
+
+      // Act + Assert
+      await expect(through('/proxy')).rejects.toThrow(`Scalar's proxy got no response for https://api.test/v1/orders: ${body.trim()} (${status})`)
+    })
+
+    it.each([
+      ['another text', '/proxy', 'Out of stock', 'text/plain', {}],
+      ['the same text passed on from the API', '/proxy', 'request failed', 'text/plain', { 'x-forwarded-host': 'https://api.test/v1/orders' }],
+      ['the same text as JSON', '/proxy', '"request failed"', 'application/json', {}],
+      ['the same text without a proxy', '', 'request failed', 'text/plain', {}],
+    ])('takes an error for the answer of the API: %s', async (_, proxyUrl, body, type, headers) => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply(body, { status: 503, type, headers: headers as Record<string, string> }))
+
+      // Act
+      const exchange = await through(proxyUrl)
+
+      // Assert
+      expect(exchange.statusCode).toBe(503)
+    })
+
     it('says that it is the proxy that did not answer', async () => {
       // Arrange
       fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))

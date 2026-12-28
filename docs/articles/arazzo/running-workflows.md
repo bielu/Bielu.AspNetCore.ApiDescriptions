@@ -37,7 +37,11 @@ the steps, and the workflow overview colors them.
 - **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS. With Scalar's
   [`proxyUrl`](https://scalar.com/products/api-references/configuration) set (`WithProxy`), they go through that proxy instead,
   under the same conditions as Scalar's own Test Request: a proxy on another host isn't used for a local server. The steps show
-  the URL of the API, not the proxy's.
+  the URL of the API, not the proxy's. The proxy receives everything a step sends, its credentials included. If yours is only
+  meant for Test Request, use `WithArazzoRunnerOptions(runner => runner.IgnoreProxy = true)` instead of `WithArazzoRunner()`
+  (`ignoreProxy` in the npm package): the steps then call the APIs directly, and only Scalar's Authentication section uses the
+  proxy. When Scalar's proxy answers that it couldn't reach the API, the step fails, and its success criteria aren't checked.
+  An error page of another proxy can't be told from the API's own answer.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
   driver. A channel is reached over the bridge connection with the name and the protocol of its AsyncAPI server; one that
