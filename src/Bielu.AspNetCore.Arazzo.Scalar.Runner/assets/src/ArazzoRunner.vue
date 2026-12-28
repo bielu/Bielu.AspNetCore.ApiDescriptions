@@ -155,18 +155,20 @@ let secrets: string[] = []
 
 const ask = (asked: Question) =>
   new Promise<Record<string, unknown>>((resolve, reject) => {
-    const all = fieldsOf(asked.schema)
-    if (!all) {
+    // The inputs of a workflow can be written as JSON, as before a run.
+    if (!asked.suggest && !fieldsOf(asked.schema)) {
       reject(new Error('It asks for an object or a list, which has no form'))
       return
     }
     question.value = {
       ...asked,
       message: asked.message && String(mask(asked.message)),
-      values: asked.suggest
-        ? (exampleWithCheck(asked.schema, asked.document)?.value as
-            Record<string, unknown> | undefined)
-        : undefined,
+      // A default is what the workflow gets when nobody says otherwise, whatever the example.
+      values: asked.suggest && {
+        ...(exampleWithCheck(asked.schema, asked.document)?.value as
+          Record<string, unknown> | undefined),
+        ...asked.suggest,
+      },
       answer: (inputs) => {
         question.value = undefined
         secrets.push(...passwordsIn(asked.document, asked.schema, inputs))
@@ -309,6 +311,11 @@ const run = async () => {
       steps,
       signal: abort.signal,
       ask,
+      // Also those nobody typed: a default, or what a step passes on.
+      started: (document, workflow, given) =>
+        secrets.push(
+          ...passwordsIn(document, inputsSchema(document, workflow), given),
+        ),
       askExtension: props.askExtension,
     })
   } finally {
