@@ -452,6 +452,26 @@ describe('brokerTransport', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${base}/connections`, `${base}/tail?connection=main&channel=orders`])
   })
 
+  it('listens again for a document with other credentials, whose messages stay its own', async () => {
+    // Arrange: the bridge may let one read the channel and not the other.
+    const { write, frame } = bridge()
+    const [other, same] = [{ ...root }, { ...root }]
+    const transport = brokerTransport(undefined, (document) => ({ header: { Authorization: document === other ? 'Bearer b' : 'Bearer a' }, query: {}, schemes: [] }))
+
+    // Act
+    for (const document of [root, other, same]) {
+      await transport.open(target, document, signal())
+    }
+    write(frame({ id: 'for a' }))
+    await settle()
+    const tails = fetchMock.mock.calls.filter(([url]) => url.includes('/tail?')).map(([, init]) => (init.headers as Record<string, string>).Authorization)
+
+    // Assert
+    expect(tails).toEqual(['Bearer a', 'Bearer b'])
+    await expect(transport.receive(target, other, undefined, AbortSignal.timeout(50))).rejects.toThrow()
+    expect((await transport.receive(target, same, undefined, signal())).payload).toEqual({ id: 'for a' })
+  })
+
   it('does not report a channel as open before it is, to a second step on it either', async () => {
     // Arrange
     bridge({ tail: reply('{"detail":"Not allowed to reach channel orders"}', { status: 403 }) })
@@ -551,7 +571,10 @@ describe('brokerTransport', () => {
     // Arrange
     const { write, frame } = bridge()
     const transport = brokerTransport()
+    // The time the bridge takes to answer belongs to the run too: none here, or the old message may be part of it.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW)
     await transport.open(target, root, signal())
+    clock.mockRestore()
     write(frame({ id: 'old' }, { timestamp: new Date(NOW - 1).toISOString() }) + frame({ id: 'new' }, { timestamp: new Date(NOW).toISOString() }))
 
     // Act

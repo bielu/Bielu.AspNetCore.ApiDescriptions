@@ -104,7 +104,8 @@ export const evaluateExpression = (expression: string, scope: RunScope): unknown
     case '$components':
       return at(read(own(scope.document.components, first), rest))
     case '$sourceDescriptions':
-      return at(read(scope.document.sourceDescriptions?.find((source) => source.name === first), rest))
+      // `<name>.<workflowId>` is a workflow of that source, which may share its id with one of this document.
+      return at(read(scope.workflows, `${head}.${after}`) ?? read(scope.document.sourceDescriptions?.find((source) => source.name === first), rest))
     case '$request':
       return first === 'header' ? header(exchange?.request?.header, rest) : at(read(own(exchange?.request, first.replace(/\[.*/s, '')), bodyPath(first, rest)))
     case '$response':

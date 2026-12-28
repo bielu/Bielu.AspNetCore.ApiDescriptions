@@ -436,7 +436,19 @@ describe('runWorkflow: what stops it before it starts', () => {
 
   it.each([
     ['an unknown workflow', { workflowId: 'gone' }, [workflow([])], 'Workflow gone was not found'],
-    ['one that depends on others', {}, [workflow([{ stepId: 'a', operationId: 'a' }], { dependsOn: ['setup'] })], 'setup'],
+    ['one that depends on an unknown workflow', {}, [workflow([{ stepId: 'a', operationId: 'a' }], { dependsOn: ['setup'] })], 'Workflow main depends on setup, which was not found'],
+    [
+      'one whose dependency depends on an unknown workflow',
+      {},
+      [workflow([{ stepId: 'a', operationId: 'a' }], { dependsOn: ['first', 'second'] }), { workflowId: 'first', steps: [{ stepId: 'b', operationId: 'b' }] }, { workflowId: 'second', dependsOn: ['gone'], steps: [] }],
+      'Workflow second depends on gone, which was not found',
+    ],
+    [
+      'workflows that depend on each other',
+      {},
+      [workflow([{ stepId: 'a', operationId: 'a' }], { dependsOn: ['other'] }), { workflowId: 'other', dependsOn: ['main'], steps: [{ stepId: 'b', operationId: 'b' }] }],
+      'Workflow other depends on main, which cannot finish before it',
+    ],
   ])('fails for %s', async (_, options, workflows, message) => {
     // Act
     const { result } = await run(workflows, options)
@@ -743,7 +755,7 @@ describe('runWorkflow: retry', () => {
   it.each<[string, AnyRecord, string[], string]>([
     ['the step it names fails', { stepId: 'a' }, ['a', 'b', 'a'], 'Step b was not retried, step a failed: HTTP 503'],
     ['the workflow it names fails', { workflowId: 'broken' }, ['a', 'b', 'c'], 'Step b was not retried, workflow broken failed: Step c failed: HTTP 500'],
-    ['the workflow it names cannot start', { workflowId: 'blocked' }, ['a', 'b'], 'Step b was not retried, workflow blocked failed: The runner cannot run broken first, which workflow blocked depends on'],
+    ['the workflow it names cannot start', { workflowId: 'blocked' }, ['a', 'b', 'c'], 'Step b was not retried, workflow blocked failed: Workflow blocked was not started, broken, which it depends on, failed: Step c failed: HTTP 500'],
     ['the step it names is unknown', { stepId: 'nowhere' }, ['a', 'b'], 'Action again retries after the unknown step nowhere'],
     ['the workflow it names is unknown', { workflowId: 'nowhere' }, ['a', 'b'], 'Action again retries after the unknown workflow nowhere'],
   ])('does not try again when %s', async (_, first, expected, error) => {
@@ -838,17 +850,171 @@ describe('runWorkflow: nested workflows', () => {
     const init: ArazzoWorkflow = { workflowId: 'init', steps: [{ stepId: 'login', operationId: 'login' }] }
     const child: ArazzoWorkflow = { workflowId: 'child', dependsOn: ['init'], steps: [{ stepId: 'b', operationId: 'b' }] }
 
-    it.each([
-      ['has not run', [], {}, []],
-      ['failed', [{ stepId: 'init', workflowId: 'init', onFailure: [{ name: 'anyway', type: 'goto', stepId: 'child' }] }], { login: answer(500) }, ['login']],
-    ])('are not started when the other %s', async (_, before, answers, called) => {
+    it('run it first, in the order it is listed, below the step that needs it', async () => {
       // Act
-      const { result, steps } = await run([workflow([...(before as ArazzoStep[]), { stepId: 'child', workflowId: 'child' }]), child, init], { answers })
+      const { result, steps } = await run([workflow([{ stepId: 'child', workflowId: 'child' }]), child, init])
 
       // Assert
-      expect(log).toEqual(called)
-      expect(result).toMatchObject({ status: 'failed', error: 'Step child failed: The runner cannot run init first, which workflow child depends on' })
-      expect(statuses(steps)).toMatchObject({ child: 'failed', 'child/b': 'skipped' })
+      expect(log).toEqual(['login', 'b'])
+      expect(result.status).toBe('succeeded')
+      expect(steps.map((step) => [step.path, step.depth, step.status])).toEqual([
+        ['child', 0, 'succeeded'],
+        ['child/←init/login', 2, 'succeeded'],
+        ['child/b', 1, 'succeeded'],
+      ])
+    })
+
+    it('are not started when it fails, also when it failed before in this run', async () => {
+      // Arrange
+      const before = { stepId: 'init', workflowId: 'init', onFailure: [{ name: 'anyway', type: 'goto', stepId: 'child' }] }
+
+      // Act
+      const { result, steps } = await run([workflow([before, { stepId: 'child', workflowId: 'child' }]), child, init], { answers: { login: answer(500) } })
+
+      // Assert
+      expect(log).toEqual(['login', 'login'])
+      expect(result.error).toBe('Step child failed: Workflow child was not started, init, which it depends on, failed: Step login failed: HTTP 500')
+      expect(statuses(steps)).toMatchObject({ child: 'failed', 'child/←init/login': 'failed', 'child/b': 'skipped' })
+    })
+
+    it('run each once, those another depends on first, and give their inputs and outputs', async () => {
+      // Arrange
+      const main = workflow([{ stepId: 'a', operationId: 'a', parameters: [{ name: 'token', in: 'header', value: '$workflows.init.outputs.token' }, { name: 'who', in: 'query', value: '$workflows.init.inputs.who' }] }], { dependsOn: ['second', 'init'] })
+      const second: ArazzoWorkflow = { workflowId: 'second', dependsOn: ['init'], steps: [{ stepId: 'b', operationId: 'b' }] }
+      const first: ArazzoWorkflow = { ...init, inputs: { type: 'object', properties: { who: { type: 'string', default: 'Ada' } }, required: ['who'] }, outputs: { token: '$steps.login.outputs.token' }, steps: [{ stepId: 'login', operationId: 'login', outputs: { token: '$response.body#/token' } }] }
+
+      // Act
+      const { result, steps } = await run([main, second, first], { answers: { login: answer(200, { token: 't' }) } })
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual(['login', 'b', 'a'])
+      expect(calls.at(-1)!.parameters.map((parameter) => parameter.value)).toEqual(['t', 'Ada'])
+      expect(steps.map((step) => [step.path, step.depth])).toEqual([['←second/←init/login', 2], ['←second/b', 1], ['a', 0]])
+    })
+
+    it('fail when it is still going: one of its steps invokes them', async () => {
+      // Act
+      const { result } = await run([workflow([{ stepId: 'a', operationId: 'a' }, { stepId: 'child', workflowId: 'child' }]), { ...child, dependsOn: ['main'] }])
+
+      // Assert
+      expect(log).toEqual(['a'])
+      expect(result.error).toBe('Step child failed: Workflow child depends on main, which cannot finish before it')
+    })
+
+    it('open the channels it receives from before the first step', async () => {
+      // Act
+      const { channels } = channelsWith({ receive: async () => ({ header: {}, payload: {} }) })
+      await run([{ ...child, workflowId: 'main' }, { workflowId: 'init', steps: [{ stepId: 'login', operationId: 'login' }, { stepId: 'wait', operationId: 'onStock' }] }], { channels })
+
+      // Assert
+      expect(log).toEqual(['open stock', 'login', 'b'])
+    })
+
+    describe('and need inputs', () => {
+      const inputs = { type: 'object', properties: { user: { type: 'string' }, tries: { type: 'integer', default: 3 }, code: { type: 'string' } }, required: ['user', 'tries', 'code'] }
+      const asking: ArazzoWorkflow = {
+        workflowId: 'init',
+        inputs,
+        steps: [{ stepId: 'login', operationId: 'login', parameters: [{ name: 'user', in: 'query', value: '$inputs.user' }], 'x-ask': { inputs: ['code'] } } as ArazzoStep],
+      }
+
+      it('ask the reader, never taking an input of the same name', async () => {
+        // Arrange
+        const ask = vi.fn(async (question: { schema: { properties?: AnyRecord } }) => (question.schema.properties!.code ? { code: '1' } : { user: 'Ada', tries: 3 }))
+
+        // Act
+        const { result } = await run([{ ...child, workflowId: 'main' }, asking], { inputs: { user: 'somebody else' }, ask })
+
+        // Assert
+        expect(result.status).toBe('succeeded')
+        expect(ask.mock.calls.map(([question]) => question)).toMatchObject([
+          { path: '←init/login', message: 'main depends on init, which runs first with these inputs.', suggest: { tries: 3 }, schema: { required: ['user', 'tries'] } },
+          { path: '←init/login', schema: { required: ['code'] } },
+        ])
+        expect(calls[0]!.parameters).toEqual([{ name: 'user', in: 'query', value: 'Ada' }])
+      })
+
+      it('give the reader time beyond that of the step that invokes them', async () => {
+        // Arrange
+        const ask = async (): Promise<AnyRecord> => new Promise((resolve) => setTimeout(() => resolve({ user: 'Ada', code: '1' }), 60_000))
+
+        // Act
+        const { result } = await run([workflow([{ stepId: 'child', workflowId: 'child', timeout: 1000 }]), child, asking], { ask })
+
+        // Assert
+        expect(result.status).toBe('succeeded')
+      })
+
+      it('fail when nobody can be asked', async () => {
+        // Act
+        const { result, steps } = await run([{ ...child, workflowId: 'main' }, asking])
+
+        // Assert
+        expect(log).toEqual([])
+        expect(result.error).toBe('Workflow main was not started, init, which it depends on, failed: it needs user, and nobody can be asked')
+        expect(statuses(steps)).toEqual({ '←init/login': 'failed', b: 'skipped' })
+      })
+
+      it('do not make a retry see another answer than before', async () => {
+        // Arrange: the answer is given in the dependency, which runs only the first time.
+        const main = workflow([{ stepId: 'child', workflowId: 'child' }, { stepId: 'between', operationId: 'a' }, { stepId: 'c', operationId: 'c', onFailure: [{ name: 'again', type: 'retry', stepId: 'child' }] }])
+
+        // Act
+        const { result } = await run([main, child, asking], { ask: async ({ schema }) => (schema.properties!.code ? { code: '1' } : { user: 'Ada' }), answers: { c: [answer(500), answer()] } })
+
+        // Assert: a changed answer would run the step between the two again.
+        expect(log).toEqual(['login', 'b', 'a', 'c', 'b', 'c'])
+        expect(result.status).toBe('succeeded')
+      })
+    })
+
+    it('are checked once each, however many depend on the same one', async () => {
+      // Arrange: each depends on the next two, which makes millions of ways through them.
+      const names = Array.from({ length: 40 }, (_, index) => (index ? `w${index}` : 'main'))
+      const workflows = names.map((workflowId, index): ArazzoWorkflow => ({ workflowId, dependsOn: names.slice(index + 1, index + 3), steps: [{ stepId: 'a', operationId: 'a' }] }))
+
+      // Act
+      const { result } = await run(workflows)
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toHaveLength(names.length)
+    }, 5000)
+
+    it('keep showing what the other did when the step that invokes them is retried', async () => {
+      // Arrange: the first attempt gets no further than the dependency's own dependency.
+      const base: ArazzoWorkflow = { workflowId: 'base', steps: [{ stepId: 'c', operationId: 'c' }] }
+      const retried = { stepId: 'child', workflowId: 'child', onFailure: [{ name: 'again', type: 'retry', retryLimit: 2 }] }
+
+      // Act
+      const { result, steps } = await run([workflow([retried]), child, { ...init, dependsOn: ['base'] }, base], { answers: { login: [answer(500), answer()], b: [answer(500), answer()] } })
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual(['c', 'login', 'login', 'b', 'b'])
+      expect(steps.map((step) => [step.path, step.status])).toEqual([
+        ['child', 'succeeded'],
+        ['child/←init/←base/c', 'succeeded'],
+        ['child/←init/login', 'succeeded'],
+        ['child/b', 'succeeded'],
+      ])
+      expect(steps[1]!.exchange?.statusCode).toBe(200)
+    })
+
+    it.each([[['init', '$sourceDescriptions.other.init']], [['$sourceDescriptions.other.init', 'init']]])('read the one of their own document by its plain id: %j', async (dependsOn) => {
+      // Arrange
+      const giving = (value: string): ArazzoWorkflow => ({ ...init, outputs: { from: value } })
+      const other = { ...documentOf([giving('other')]), 'x-scalar-original-source-url': 'https://docs.test/other.json' }
+      const parameters = ['$workflows.init.outputs.from', '$sourceDescriptions.other.init.outputs.from', '$sourceDescriptions.other.url'].map((value, index) => ({ name: `p${index}`, in: 'query' as const, value }))
+      const document = documentOf([workflow([{ stepId: 'a', operationId: 'a', parameters }], { dependsOn }), giving('own')])
+      document.sourceDescriptions!.push({ name: 'other', url: 'https://docs.test/other.json', type: 'arazzo' })
+
+      // Act
+      await run(document.workflows!, { document, documents: { ...documents, other } })
+
+      // Assert
+      expect(calls.at(-1)!.parameters.map((parameter) => parameter.value)).toEqual(['own', 'other', 'https://docs.test/other.json'])
     })
 
     it('run once the other has succeeded in this run', async () => {
@@ -1305,7 +1471,7 @@ describe('runWorkflow: asking the reader', () => {
     const { steps, result } = await run([review], { answers, inputs: { user: 'Ada' }, ask })
 
     // Assert
-    expect(ask.mock.calls).toEqual([[{ path: 'details', message: 'Pay 250 to Ada?', schema: { type: 'object', properties: { decision: inputs.properties.decision, reason: inputs.properties.reason }, required: ['decision'] } }]])
+    expect(ask.mock.calls).toEqual([[{ path: 'details', message: 'Pay 250 to Ada?', document: expect.anything(), schema: { type: 'object', properties: { decision: inputs.properties.decision, reason: inputs.properties.reason }, required: ['decision'] } }]])
     expect(statuses(steps)).toEqual({ details: 'succeeded', approve: 'skipped', reject: 'succeeded' })
     expect(calls.at(-1)!.body).toEqual({ reason: 'Too much' })
     expect(result).toMatchObject({ status: 'succeeded', outputs: { decision: 'reject' } })

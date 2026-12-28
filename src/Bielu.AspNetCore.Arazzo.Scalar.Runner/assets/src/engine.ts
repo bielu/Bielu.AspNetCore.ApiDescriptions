@@ -1,11 +1,12 @@
 import { jsonpath } from 'json-p3'
 import { effectiveFailureActions, effectiveSuccessActions } from '@bielu/scalar-arazzo/helpers/actions'
+import { resolveLocalRef } from '@bielu/scalar-arazzo/helpers/extensions'
 import { runOrder } from '@bielu/scalar-arazzo/helpers/execution-order'
 import { parseJsonPointer, resolveStepTarget, resolveWorkflow, type ChannelTarget, type StepTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import { resolveReusables } from '@bielu/scalar-arazzo/helpers/reusable'
 import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
-import { askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
+import { askedInputs, askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
 import type { ChannelTransport, HttpTransport, ParameterValue } from './transports'
 import { untilStopped } from './until-stopped'
@@ -59,6 +60,8 @@ export type RunOptions = {
   signal: AbortSignal
   /** Puts a step's question (`x-ask`) to the reader, and resolves to the inputs they give. */
   ask?: (question: Question) => Promise<Record<string, unknown>>
+  /** Told what each workflow is started with, before its first step, whoever gave it those inputs. */
+  started?: (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>) => void
   /** The extension steps ask with, when it isn't `x-ask`. */
   askExtension?: string
 }
@@ -217,11 +220,22 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       }
     })
 
-  /** Lists a workflow's steps after the step invoking it. Read back from the array, which may hand out reactive copies. */
-  const list = (document: ArazzoDocument, workflow: ArazzoWorkflow, prefix: string, depth: number, after?: StepRun) => {
+  /** Where in the list a workflow's steps go: right below the step invoking it. */
+  const below = (record: StepRun) => () => steps.findIndex((candidate) => candidate.path === record.path) + 1
+
+  /** Where the steps of the dependencies that succeeded are listed: they don't run again. */
+  const kept = new Set<string>()
+
+  /**
+   * Lists a workflow's steps, at the end unless `at` says where, below those of its dependencies that ran already. Read
+   * back from the array, which may hand out reactive copies.
+   */
+  const list = (document: ArazzoDocument, workflow: ArazzoWorkflow, prefix: string, depth: number, at = () => steps.length) => {
     const stale = steps.filter((record) => prefix && record.path.startsWith(prefix))
     stale.forEach((record) => steps.splice(steps.indexOf(record), 1))
-    steps.splice(after ? steps.findIndex((record) => record.path === after.path) + 1 : steps.length, 0, ...recordsOf(document, workflow, prefix, depth))
+    const done = [...kept].filter((path) => path.startsWith(prefix))
+    const ran = stale.filter((record) => done.some((path) => record.path.startsWith(path)))
+    steps.splice(at(), 0, ...ran, ...recordsOf(document, workflow, prefix, depth))
   }
 
   /** Every channel the workflow, and the workflows it can reach, may receive from. */
@@ -230,32 +244,66 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       return []
     }
     seen.add(workflow)
-    return (workflow.steps ?? []).flatMap((step) => {
+    const receivesOf = (workflowId: string | undefined) => {
+      const next = resolveWorkflow(document, workflowId, documents)
+      return next ? receives(next.document, next.workflow, seen) : []
+    }
+    return (workflow.dependsOn ?? []).flatMap(receivesOf).concat((workflow.steps ?? []).flatMap((step) => {
       const target = resolveStepTarget(document, step, documents)
       const reached = [step.workflowId, ...[...effectiveSuccessActions(document, workflow, step), ...effectiveFailureActions(document, workflow, step)].map((action) => action.workflowId)]
       return [
         ...(target?.kind === 'channel' && actionOf(step, target) === 'receive' ? [target] : []),
-        ...reached.flatMap((workflowId) => {
-          const next = resolveWorkflow(document, workflowId, documents)
-          return next ? receives(next.document, next.workflow, seen) : []
-        }),
+        ...reached.flatMap(receivesOf),
       ]
-    })
+    }))
   }
 
-  /** The workflows that succeeded in this run, for those that depend on them. */
-  const completed = new Set<ArazzoWorkflow>()
+  /** The workflows that succeeded in this run, and with what, for those that depend on them. */
+  const completed = new Map<ArazzoWorkflow, { inputs: Record<string, unknown>; outputs: Record<string, unknown> }>()
+
+  /** What the workflows of the document that reads them gave: theirs is the plain id, also when another document's has the same. */
+  const local = new WeakSet<object>()
+
+  /** Lets a workflow read what another one was given and gave, by the id it used and by the plain one. */
+  const remember = (scope: RunScope, workflowId: string, next: { document: ArazzoDocument; workflow: ArazzoWorkflow }, { inputs, outputs }: Pick<Invocation, 'inputs' | 'outputs'>) => {
+    const result = { inputs, outputs }
+    const plain = next.workflow.workflowId
+    if (next.document === scope.document) {
+      local.add(result)
+    }
+    scope.workflows[workflowId] = result
+    if (local.has(result) || !local.has(scope.workflows[plain] ?? {})) {
+      scope.workflows[plain] = result
+    }
+  }
+
+  /** The workflows being run, each invoked by the one before it. */
+  const underway: ArazzoWorkflow[] = []
 
   /** Every answer the reader gave in this run, in order, with its question: those a step led to are the ones added while it ran. */
   const replies: unknown[] = []
 
-  /** Why a workflow cannot start: it depends on others that did not run before it. */
-  const unmetDependencies = (document: ArazzoDocument, workflow: ArazzoWorkflow): string | undefined => {
-    const unmet = (workflow.dependsOn ?? []).filter((workflowId) => {
+  /** Why the workflows a workflow depends on cannot all run before it, also those they depend on in turn. Found before the first call. */
+  const dependencyProblem = (document: ArazzoDocument, workflow: ArazzoWorkflow, waiting: ArazzoWorkflow[] = [...underway, workflow], checked = new Set<ArazzoWorkflow>()): string | undefined => {
+    for (const workflowId of workflow.dependsOn ?? []) {
       const needed = resolveWorkflow(document, workflowId, documents)
-      return !needed || !completed.has(needed.workflow)
-    })
-    return unmet.length ? `The runner cannot run ${unmet.join(', ')} first, which workflow ${workflow.workflowId} depends on` : undefined
+      if (!needed) {
+        return `Workflow ${workflow.workflowId} depends on ${workflowId}, which was not found`
+      }
+      // Many may depend on the same one: following it each time would take forever.
+      if (completed.has(needed.workflow) || checked.has(needed.workflow)) {
+        continue
+      }
+      if (waiting.includes(needed.workflow)) {
+        return `Workflow ${workflow.workflowId} depends on ${workflowId}, which cannot finish before it`
+      }
+      const problem = dependencyProblem(needed.document, needed.workflow, [...waiting, needed.workflow], checked)
+      if (problem) {
+        return problem
+      }
+      checked.add(needed.workflow)
+    }
+    return undefined
   }
 
   /** The time limits of the steps under way: a step that invokes a workflow, and those that workflow is in turn at. */
@@ -265,17 +313,100 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   const opening = new Map<string, Promise<void>>()
   const channelKey = (target: ChannelTarget) => `${target.documentName}\n${target.channelName ?? target.identifier}`
 
-  /** Runs a workflow's steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
-  const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, after?: StepRun): Promise<Invocation> => {
-    list(document, workflow, prefix, depth, after)
-    const unmet = unmetDependencies(document, workflow)
-    const order = unmet ? [] : runOrder(workflow.steps ?? [], document)
+  /** Puts a question to the reader, whose time is nobody's: not of the steps that invoked this workflow either. */
+  const put = (question: Question, record: StepRun, until: AbortSignal): Promise<Record<string, unknown>> => {
+    Object.assign(record, { status: 'waiting', activity: 'Waiting for your answer' })
+    deadlines.forEach((limit) => limit.pause())
+    return untilStopped(options.ask!(question), until).finally(() => deadlines.forEach((limit) => limit.resume()))
+  }
+
+  /**
+   * The inputs of a workflow nobody passes any to, since another depends on it: their defaults, or what the reader
+   * says when it needs one that has none. Never another workflow's input of the same name, which may mean something else.
+   */
+  const inputsToStart = async (document: ArazzoDocument, workflow: ArazzoWorkflow, dependent: ArazzoWorkflow, path: string, until: AbortSignal): Promise<Record<string, unknown>> => {
+    const asked = askedInputs(workflow, options.askExtension)
+    const all = inputsSchema(document, workflow)
+    const schema = all && pickInputs(all, (name) => !asked.has(name))
+    const properties = Object.entries(schema?.properties ?? {}).map(([name, value]) => [name, resolveLocalRef(document, value) as AnyRecord | undefined] as const)
+    const defaults = Object.fromEntries(properties.filter(([, value]) => value?.default !== undefined).map(([name, value]) => [name, clone(value!.default)]))
+    const needed = (schema?.required ?? []).filter((name) => defaults[name] === undefined)
+    if (!needed.length) {
+      return defaults
+    }
+    const record = steps.find((candidate) => candidate.path === path)
+    if (!options.ask || !record) {
+      throw new Error(`it needs ${needed.join(', ')}, and nobody can be asked`)
+    }
+    const message = `${dependent.workflowId} depends on ${workflow.workflowId}, which runs first with these inputs.`
+    return put({ path, message, schema: schema!, document, suggest: defaults }, record, until)
+  }
+
+  /** Runs the workflows a workflow depends on, except those that succeeded in this run already. Resolves to why one failed, if it did. */
+  const runDependencies = async (document: ArazzoDocument, workflow: ArazzoWorkflow, scope: RunScope, prefix: string, depth: number, until: AbortSignal): Promise<string | undefined> => {
+    const first = `${prefix}${runOrder(workflow.steps ?? [], document)[0]?.stepId}`
+    // Above the steps that wait for them, in the order they run.
+    const at = () => {
+      const index = steps.findIndex((record) => record.path === first)
+      return index < 0 ? steps.length : index
+    }
+    const asked = replies.length
+    for (const workflowId of workflow.dependsOn ?? []) {
+      const needed = resolveWorkflow(document, workflowId, documents)!
+      if (!completed.has(needed.workflow)) {
+        const own = `${prefix}←${workflowId}/`
+        list(needed.document, needed.workflow, own, depth + 1, at)
+        const start = `${own}${runOrder(needed.workflow.steps ?? [], needed.document)[0]?.stepId}`
+        let result: Invocation
+        try {
+          result = await invoke(needed.document, needed.workflow, await inputsToStart(needed.document, needed.workflow, workflow, start, until), own, depth + 1, until, at)
+        } catch (reason) {
+          if (until.aborted) {
+            throw reason
+          }
+          result = { status: 'failed', inputs: {}, outputs: {}, error: messageOf(reason) }
+          const record = steps.find((candidate) => candidate.path === start)
+          Object.assign(record ?? {}, { status: 'failed', activity: undefined, error: result.error })
+        }
+        if (result.status !== 'succeeded') {
+          return `Workflow ${workflow.workflowId} was not started, ${workflowId}, which it depends on, failed: ${result.error}`
+        }
+        completed.set(needed.workflow, result)
+        kept.add(own)
+      }
+      remember(scope, workflowId, needed, completed.get(needed.workflow)!)
+    }
+    // They run once: an answer given in them is no choice of the step that led here, which a retry would compare.
+    replies.length = asked
+    return undefined
+  }
+
+  /** Runs a workflow: first those it depends on, then its steps. `until` is aborted when the run is stopped, or the step invoking the workflow takes too long. */
+  const invoke = async (document: ArazzoDocument, workflow: ArazzoWorkflow, inputs: Record<string, unknown>, prefix: string, depth: number, until: AbortSignal, at?: () => number): Promise<Invocation> => {
+    list(document, workflow, prefix, depth, at)
     // Prototype-free, so a step may be called anything.
     const scope: RunScope = { document, inputs, outputs: {}, steps: Object.create(null), workflows: Object.create(null) }
+    const problem = dependencyProblem(document, workflow)
+    underway.push(workflow)
+    try {
+      const unmet = problem ?? (await runDependencies(document, workflow, scope, prefix, depth, until))
+      if (unmet) {
+        return { status: 'failed', inputs, outputs: {}, error: unmet }
+      }
+      options.started?.(document, workflow, inputs)
+      return await runSteps(document, workflow, scope, prefix, depth, until)
+    } finally {
+      underway.pop()
+    }
+  }
+
+  const runSteps = async (document: ArazzoDocument, workflow: ArazzoWorkflow, scope: RunScope, prefix: string, depth: number, until: AbortSignal): Promise<Invocation> => {
+    const { inputs } = scope
+    const order = runOrder(workflow.steps ?? [], document)
     const retries = new Map<string, number>()
     // Whoever started the workflow answered these already. Not `scope.inputs`: a loop asks again.
     const given = new Set(Object.keys(inputs).filter((name) => inputs[name] !== undefined))
-    let error = unmet
+    let error: string | undefined
 
     /** Hands the run over to the workflow a `goto` names: its outcome is this one's. */
     const goTo = async (action: ArazzoSuccessAction | ArazzoFailureAction, record: StepRun): Promise<Invocation> => {
@@ -283,7 +414,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       if (!next) {
         return { status: 'failed', inputs: scope.inputs, outputs: {}, error: `Action ${action.name} goes to the unknown workflow ${action.workflowId}` }
       }
-      const result = await invoke(next.document, next.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
+      const result = await invoke(next.document, next.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, below(record))
       // The inputs stay this one's: whoever invoked it knows it by its own name.
       return { ...result, inputs: scope.inputs }
     }
@@ -306,17 +437,16 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         throw new Error(`It needs ${names.join(', ')}, and nobody can be asked`)
       }
       const message = question.message === undefined ? undefined : fillIn(question.message, scope, record.missing)
-      Object.assign(record, { status: 'waiting', activity: 'Waiting for your answer' })
-      // The reader's time is nobody's: not of the steps that invoked this workflow either.
-      deadlines.forEach((limit) => limit.pause())
-      const answers = await untilStopped(
-        options.ask({
+      const answers = await put(
+        {
           path: record.path,
           message: message === undefined ? undefined : typeof message === 'string' ? message : JSON.stringify(message, null, 2),
           schema: pickInputs(schema, (name) => names.includes(name)),
-        }),
+          document,
+        },
+        record,
         until,
-      ).finally(() => deadlines.forEach((limit) => limit.resume()))
+      )
       // A yes to one question is not a yes to another.
       replies.push([record.path, names.map((name) => [name, answers[name] ?? null])])
       // One left out this time has no value, whatever it had the last time round.
@@ -390,9 +520,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           error = `Action ${action.name} retries after the unknown workflow ${action.workflowId}`
           return false
         }
-        const result = await invoke(first.document, first.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, record)
+        const result = await invoke(first.document, first.workflow, actionInputs(action), `${record.path}→${action.name}/`, depth + 1, until, below(record))
         // Its context is returned to the step, which may read a new token from it.
-        scope.workflows[first.workflow.workflowId] = scope.workflows[action.workflowId] = { inputs: result.inputs, outputs: result.outputs }
+        remember(scope, action.workflowId, first, result)
         if (result.status !== 'succeeded') {
           error = `Step ${step.stepId} was not retried, workflow ${first.workflow.workflowId} failed: ${result.error}`
           return false
@@ -495,16 +625,12 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       break
     }
 
-    if (!error) {
-      completed.add(workflow)
-    }
     const missing: string[] = []
-    return {
-      status: error ? 'failed' : 'succeeded',
-      inputs: scope.inputs,
-      outputs: fillIn(clone(workflow.outputs ?? {}), scope, missing) as Record<string, unknown>,
-      error,
+    const outputs = fillIn(clone(workflow.outputs ?? {}), scope, missing) as Record<string, unknown>
+    if (!error) {
+      completed.set(workflow, { inputs: scope.inputs, outputs })
     }
+    return { status: error ? 'failed' : 'succeeded', inputs: scope.inputs, outputs, error }
   }
 
   /** Runs one step once, and says whether it succeeded. */
@@ -540,13 +666,13 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           throw new Error(`Workflow ${step.workflowId} is not loaded`)
         }
         const inputs = Object.fromEntries(parameters.map((parameter) => [parameter.name, parameter.value]))
-        const result = await invoke(next.document, next.workflow, inputs, `${record.path}/`, depth + 1, controller.signal, record)
-        scope.workflows[next.workflow.workflowId] = scope.workflows[step.workflowId!] = { inputs: result.inputs, outputs: result.outputs }
+        const result = await invoke(next.document, next.workflow, inputs, `${record.path}/`, depth + 1, controller.signal, below(record))
+        remember(scope, step.workflowId!, next, result)
         if (result.status !== 'succeeded') {
           throw new Error(result.error ?? `Workflow ${next.workflow.workflowId} failed`)
         }
         // Also when it went on to another workflow, which gave its outcome.
-        completed.add(next.workflow)
+        completed.set(next.workflow, result)
       } else {
         const root = target?.documentName ? (documents[target.documentName] as AnyRecord) : undefined
         if (!target || !root) {
@@ -626,9 +752,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     if (!start) {
       return { status: 'failed', outputs: {}, error: `Workflow ${options.workflowId} was not found` }
     }
-    const unmet = unmetDependencies(start.document, start.workflow)
-    if (unmet) {
-      return { status: 'failed', outputs: {}, error: unmet }
+    const problem = dependencyProblem(start.document, start.workflow)
+    if (problem) {
+      return { status: 'failed', outputs: {}, error: problem }
     }
     list(start.document, start.workflow, '', 0)
     signal.throwIfAborted()
