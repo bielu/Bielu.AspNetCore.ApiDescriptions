@@ -1,3 +1,4 @@
+import { effectiveFailureActions, effectiveSuccessActions } from '@bielu/scalar-arazzo/helpers/actions'
 import { getAsyncApiDocumentSecurityRequirements, getAsyncApiSecuritySchemes } from '@scalar/workspace-store/channel-example'
 import { buildRequestSecurity, getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
@@ -48,7 +49,7 @@ export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements:
 
 /**
  * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
- * also in the workflows it invokes or depends on. A step that sets the `Authorization` header itself, say with the token of a
+ * also in the workflows it invokes, goes to or depends on. A step that sets the `Authorization` header itself, say with the token of a
  * sign-in step, needs none.
  */
 export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkflow, documents: AnyRecord): SecuredSource[] => {
@@ -61,13 +62,17 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
       return
     }
     visited.add(current)
-    for (const workflowId of current.dependsOn ?? []) {
-      const needed = resolveWorkflow(document, workflowId, documents)
-      if (needed) {
-        visit(needed.document, needed.workflow)
+    const follow = (workflowId: string | undefined) => {
+      const next = resolveWorkflow(document, workflowId, documents)
+      if (next) {
+        visit(next.document, next.workflow)
       }
     }
+    current.dependsOn?.forEach(follow)
     for (const step of current.steps ?? []) {
+      for (const action of [...effectiveSuccessActions(document, current, step), ...effectiveFailureActions(document, current, step)]) {
+        follow(action.workflowId)
+      }
       const target = resolveStepTarget(document, step, documents)
       if (target?.kind === 'workflow') {
         const other = target.documentName ? normalizeArazzoDocument(documents[target.documentName]) : document
