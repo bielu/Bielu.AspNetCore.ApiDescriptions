@@ -49,6 +49,26 @@ describe('sourcesToAuthorize', () => {
     // Assert
     expect(result.map((source) => source.name)).toEqual(['shop'])
   })
+
+  it.each(['onSuccess', 'onFailure'])('has the sources of the workflows an action in %s leads to', (when) => {
+    // Arrange
+    const arazzo = {
+      arazzo: '1.1.0',
+      sourceDescriptions: [{ name: 'shop', url: 'http://shop.test/openapi.json', type: 'openapi' }],
+      workflows: [
+        { workflowId: 'main', steps: [{ stepId: 'free', operationId: 'free', [when]: [{ name: 'on', type: when === 'onSuccess' ? 'goto' : 'retry', workflowId: 'helper' }] }] },
+        { workflowId: 'helper', dependsOn: ['init'], steps: [] },
+        { workflowId: 'init', steps: [{ stepId: 'open', operationId: 'open' }] },
+      ],
+    } as unknown as Parameters<typeof sourcesToAuthorize>[0]
+    const documents = { shop: { ...shop, paths: { '/open': { get: operation() }, '/free': { get: { operationId: 'free', security: [] } } } } }
+
+    // Act
+    const result = sourcesToAuthorize(arazzo, arazzo.workflows![0]!, documents)
+
+    // Assert
+    expect(result.map((source) => source.name)).toEqual(['shop'])
+  })
 })
 
 describe('scalarCredentials', () => {

@@ -59,9 +59,11 @@ workflow doesn't get itself, as from a sign-in step.
 
 ## Workflows that depend on others
 
-The workflows in a workflow's `dependsOn` run first, in the order they are listed, each once per run. One that already succeeded
-in the same run, as a step of the workflow that invokes it, is not run again. Their inputs and outputs are read as
-`$workflows.<id>.inputs` and `$workflows.<id>.outputs`. If one fails, the workflow that depends on it isn't started; if one
+The workflows in a workflow's `dependsOn` run first, in the order they are listed. One that already succeeded in the same run,
+also as a step of the workflow that invokes it, is not run again; one that failed is, from its first step, when a `retry`
+starts the workflow that needs it again. Their inputs and outputs are read as `$workflows.<id>.inputs` and
+`$workflows.<id>.outputs`, or `$sourceDescriptions.<name>.<id>.outputs` for a workflow of another document: the plain id is
+this document's own when both have it. If one fails, the workflow that depends on it isn't started; if one
 isn't found, or they depend on each other, it fails before any of them makes a call.
 
 Nobody passes inputs to a workflow that runs first, so it gets their defaults. When a required one has no default, the run

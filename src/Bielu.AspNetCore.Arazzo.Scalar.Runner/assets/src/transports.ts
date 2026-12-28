@@ -413,7 +413,17 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }
   }
 
-  const keyOf = (located: { connection: string; address: string }) => `${located.connection}\n${located.address}`
+  /** Who each document reads as, from its first tail on. */
+  const readers = new Map<AnyRecord, string>()
+
+  /** Documents share the tail of a channel only when the bridge is asked for it with the same credentials: it may let one read it and not the other. */
+  const keyOf = (located: { connection: string; address: string }, root: AnyRecord) => {
+    if (!readers.has(root)) {
+      const { header = {}, query = {} } = credentials?.(root) ?? {}
+      readers.set(root, JSON.stringify([header, query]))
+    }
+    return `${located.connection}\n${located.address}\n${readers.get(root)}`
+  }
 
   /** Starts the tail of a channel. Settles once the bridge has answered; what arrives after that is kept. */
   const listen = async (listener: Listener, located: { connection: string; address: string; since: number }, root: AnyRecord, signal: AbortSignal): Promise<void> => {
@@ -442,7 +452,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   return {
     open: async (target, root, signal) => {
       const located = await locate(target, root, signal)
-      const key = keyOf(located)
+      const key = keyOf(located, root)
       let listener = listeners.get(key)
       if (!listener) {
         listener = { ready: Promise.resolve(), messages: [], wake: new Set() }
@@ -471,7 +481,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     },
     receive: async (target, root, correlation, signal) => {
       const located = await locate(target, root, signal)
-      const listener = listeners.get(keyOf(located))
+      const listener = listeners.get(keyOf(located, root))
       if (!listener) {
         throw new Error(`Nothing listens on ${located.address}`)
       }
