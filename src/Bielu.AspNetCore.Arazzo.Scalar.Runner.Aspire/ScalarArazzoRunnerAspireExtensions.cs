@@ -25,7 +25,8 @@ public static class ScalarArazzoRunnerAspireExtensions
     /// </summary>
     /// <remarks>
     /// Use it next to <c>WithArazzo()</c>, which renders the workflows. A run makes real calls from the reader's
-    /// browser, through the container's own proxy unless <c>DisableDefaultProxy()</c> turns it off.
+    /// browser, through the container's own proxy unless <c>DisableDefaultProxy()</c> turns it off, or
+    /// <see cref="ScalarArazzoRunnerAspireOptions.IgnoreProxy" /> does for the runner only.
     /// That proxy does not send cookies. Steps on Kafka channels also need
     /// <see cref="ScalarArazzoRunnerAspireOptions.BrokerPath" />.
     /// </remarks>
@@ -106,6 +107,11 @@ public static class ScalarArazzoRunnerAspireExtensions
             }
 
             moduleOptions.Add(new("brokerPath", brokerPath));
+        }
+
+        if (runner.IgnoreProxy)
+        {
+            moduleOptions.Add(new("ignoreProxy", "true"));
         }
 
         return builder.WithArazzoRunner(ScalarPluginOptions.WithQuery(runner.PluginUrl, moduleOptions));

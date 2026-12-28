@@ -43,6 +43,7 @@ Kafka steps go through the app's broker bridge, which the Scalar container doesn
 HTTP steps go through the container's own proxy, which is on by default. It doesn't send cookies: it passes Scalar's
 `X-Scalar-Cookie` header on as it is, so an API that needs a cookie turns the call down, as it does Scalar's own Test Request.
 Set `ProxyUrl` to a [Scalar proxy](https://github.com/scalar/scalar/tree/main/projects/proxy-scalar-com) for those.
+`IgnoreProxy`, described below, is an option of `WithArazzoRunnerOptions` here too.
 
 ## The run dialog
 

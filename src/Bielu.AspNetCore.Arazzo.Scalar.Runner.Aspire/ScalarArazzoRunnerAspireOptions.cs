@@ -26,4 +26,11 @@ public sealed class ScalarArazzoRunnerAspireOptions
     /// Must start with <c>x-</c>.
     /// </summary>
     public string? AskExtension { get; set; }
+
+    /// <summary>
+    /// Whether steps call the APIs from the reader's browser itself, and not through the container's proxy, which Scalar's own
+    /// Test Request keeps using. Set it when that proxy may not receive the credentials and bodies of workflow calls. The APIs
+    /// then have to be reachable from the browser and allow the page with CORS. Defaults to <see langword="false" />.
+    /// </summary>
+    public bool IgnoreProxy { get; set; }
 }

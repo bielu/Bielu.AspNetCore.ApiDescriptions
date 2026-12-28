@@ -42,7 +42,7 @@ export const optionsFromModuleUrl = (moduleUrl: string): ArazzoRunnerOptions => 
   const query = new URL(moduleUrl).searchParams
   const brokerPath = query.get('brokerPath')
   const askExtension = query.get('askExtension')
-  return { ...(brokerPath ? { brokerPath } : {}), ...(askExtension && /^x-./.test(askExtension) ? { askExtension } : {}) }
+  return { ...(brokerPath ? { brokerPath } : {}), ...(askExtension && /^x-./.test(askExtension) ? { askExtension } : {}), ...(query.get('ignoreProxy') === 'true' ? { ignoreProxy: true } : {}) }
 }
 
 /** A view the plugin contributes, structurally matching `ActionViewComponent` of scalar/scalar#11558. */

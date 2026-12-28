@@ -81,6 +81,7 @@ public class ScalarArazzoRunnerAspireExtensionsTests
             runner.PluginUrl = "https://cdn.example.com/runner.mjs?v=2#top";
             runner.BrokerPath = "http://localhost:5000/broker?a=1&b=2";
             runner.AskExtension = "x-question";
+            runner.IgnoreProxy = true;
         }));
 
         // Assert
@@ -89,6 +90,7 @@ public class ScalarArazzoRunnerAspireExtensionsTests
         query["v"].ShouldBe("2");
         query["brokerPath"].ShouldBe("http://localhost:5000/broker?a=1&b=2");
         query["askExtension"].ShouldBe("x-question");
+        query["ignoreProxy"].ShouldBe("true");
         url.Fragment.ShouldBe("#top");
     }
 

@@ -89,8 +89,8 @@ describe('the runner plugin', () => {
 
   it.each([
     ['', {}],
-    ['?v=2&brokerPath=http%3A%2F%2Fapp.test%2Fbroker&askExtension=x-question#top', { brokerPath: 'http://app.test/broker', askExtension: 'x-question' }],
-    ['?brokerPath=&askExtension=question', {}],
+    ['?v=2&brokerPath=http%3A%2F%2Fapp.test%2Fbroker&askExtension=x-question&ignoreProxy=true#top', { brokerPath: 'http://app.test/broker', askExtension: 'x-question', ignoreProxy: true }],
+    ['?brokerPath=&askExtension=question&ignoreProxy=false', {}],
   ])('reads its options from the URL of its module: %s', (query, expected) => {
     // Act + Assert
     expect(optionsFromModuleUrl(`https://cdn.test/scalar-plugin.mjs${query}`)).toEqual(expected)
