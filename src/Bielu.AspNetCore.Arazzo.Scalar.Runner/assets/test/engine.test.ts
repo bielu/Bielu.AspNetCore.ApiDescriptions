@@ -980,7 +980,7 @@ describe('runWorkflow: nested workflows', () => {
         // Assert
         expect(result.status).toBe('succeeded')
         expect(ask.mock.calls.map(([question]) => question)).toMatchObject([
-          { path: '←init/login', message: 'main depends on init, which runs first with these inputs.', suggest: true, schema: { required: ['user', 'tries'] } },
+          { path: '←init/login', message: 'main depends on init, which runs first with these inputs.', suggest: { tries: 3 }, schema: { required: ['user', 'tries'] } },
           { path: '←init/login', schema: { required: ['code'] } },
         ])
         expect(calls[0]!.parameters).toEqual([{ name: 'user', in: 'query', value: 'Ada' }])
@@ -1018,6 +1018,54 @@ describe('runWorkflow: nested workflows', () => {
         expect(log).toEqual(['login', 'b', 'a', 'c', 'b', 'c'])
         expect(result.status).toBe('succeeded')
       })
+    })
+
+    it('are checked once each, however many depend on the same one', async () => {
+      // Arrange: each depends on the next two, which makes millions of ways through them.
+      const names = Array.from({ length: 40 }, (_, index) => (index ? `w${index}` : 'main'))
+      const workflows = names.map((workflowId, index): ArazzoWorkflow => ({ workflowId, dependsOn: names.slice(index + 1, index + 3), steps: [{ stepId: 'a', operationId: 'a' }] }))
+
+      // Act
+      const { result } = await run(workflows)
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toHaveLength(names.length)
+    }, 5000)
+
+    it('keep showing what the other did when the step that invokes them is retried', async () => {
+      // Arrange: the first attempt gets no further than the dependency's own dependency.
+      const base: ArazzoWorkflow = { workflowId: 'base', steps: [{ stepId: 'c', operationId: 'c' }] }
+      const retried = { stepId: 'child', workflowId: 'child', onFailure: [{ name: 'again', type: 'retry', retryLimit: 2 }] }
+
+      // Act
+      const { result, steps } = await run([workflow([retried]), child, { ...init, dependsOn: ['base'] }, base], { answers: { login: [answer(500), answer()], b: [answer(500), answer()] } })
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual(['c', 'login', 'login', 'b', 'b'])
+      expect(steps.map((step) => [step.path, step.status])).toEqual([
+        ['child', 'succeeded'],
+        ['child/←init/←base/c', 'succeeded'],
+        ['child/←init/login', 'succeeded'],
+        ['child/b', 'succeeded'],
+      ])
+      expect(steps[1]!.exchange?.statusCode).toBe(200)
+    })
+
+    it.each([[['init', '$sourceDescriptions.other.init']], [['$sourceDescriptions.other.init', 'init']]])('read the one of their own document by its plain id: %j', async (dependsOn) => {
+      // Arrange
+      const giving = (value: string): ArazzoWorkflow => ({ ...init, outputs: { from: value } })
+      const other = { ...documentOf([giving('other')]), 'x-scalar-original-source-url': 'https://docs.test/other.json' }
+      const parameters = ['$workflows.init.outputs.from', '$sourceDescriptions.other.init.outputs.from', '$sourceDescriptions.other.url'].map((value, index) => ({ name: `p${index}`, in: 'query' as const, value }))
+      const document = documentOf([workflow([{ stepId: 'a', operationId: 'a', parameters }], { dependsOn }), giving('own')])
+      document.sourceDescriptions!.push({ name: 'other', url: 'https://docs.test/other.json', type: 'arazzo' })
+
+      // Act
+      await run(document.workflows!, { document, documents: { ...documents, other } })
+
+      // Assert
+      expect(calls.at(-1)!.parameters.map((parameter) => parameter.value)).toEqual(['own', 'other', 'https://docs.test/other.json'])
     })
 
     it('run once the other has succeeded in this run', async () => {
