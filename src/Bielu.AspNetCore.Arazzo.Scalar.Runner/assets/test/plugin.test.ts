@@ -528,6 +528,77 @@ describe('the runner plugin', () => {
       expect(document.body.textContent).not.toContain('4711')
     })
 
+    /** Runs a workflow that depends on one with these inputs, which sends them all. */
+    const depending = async (properties: Record<string, object>, required: string[]) => {
+      const first = {
+        workflowId: 'first',
+        inputs: { type: 'object', properties, required },
+        steps: [{ stepId: 'login', operationId: 'signIn', requestBody: { payload: Object.fromEntries(Object.keys(properties).map((name) => [name, `$inputs.${name}`])) } }],
+      }
+      const main = { ...workflow, dependsOn: ['first'] }
+      const components = { inputs: { name: { type: 'string', example: 'Ada' } } }
+      document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { document: { ...arazzo, workflows: [main, first], components }, workflow: main }))
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-run')!.click()
+      await flushPromises()
+    }
+    const sent = () => JSON.parse(fetchMock.mock.calls[0]![1].body)
+
+    it('as JSON for the inputs of a workflow that runs first, when they have no form', async () => {
+      // Arrange
+      await depending({ who: { type: 'object', properties: { name: { type: 'string' } } }, user: { $ref: '#/components/inputs/name' } }, ['who', 'user'])
+      await vi.waitFor(() => expect(document.querySelector('.bar-question')).not.toBeNull())
+      const text = () => document.querySelector<HTMLTextAreaElement>('.bar-question textarea')!
+      const suggested = JSON.parse(text().value)
+      const send = async (value: string) => {
+        text().value = value
+        text().dispatchEvent(new Event('input', { bubbles: true }))
+        await flushPromises()
+        document.querySelector<HTMLButtonElement>('.bar-answer')!.click()
+        await flushPromises()
+        return document.querySelector('.bar-question-error')?.textContent?.trim()
+      }
+
+      // Act
+      const problems = [await send('{'), await send('[]'), await send('{"user":"Bo"}')]
+      const calls = fetchMock.mock.calls.length
+      await send('{"user":"Bo","who":{"name":"Cy"}}')
+      await ended()
+
+      // Assert
+      expect(suggested).toMatchObject({ user: 'Ada' })
+      expect(problems).toEqual([expect.stringContaining('The inputs are not valid JSON'), 'The inputs have to be a JSON object', 'Fill in who first'])
+      expect(calls).toBe(0)
+      expect(sent()).toEqual({ user: 'Bo', who: { name: 'Cy' } })
+    })
+
+    it('with a default rather than an example, as when nothing had to be asked', async () => {
+      // Act
+      await depending({ region: { type: 'string', default: 'eu', example: 'us' }, user: { type: 'string' } }, ['region', 'user'])
+      await vi.waitFor(() => expect(document.querySelector('.bar-question')).not.toBeNull())
+      await type('user', 'Bo')
+      document.querySelector<HTMLButtonElement>('.bar-answer')!.click()
+      await ended()
+
+      // Assert
+      expect(sent()).toEqual({ region: 'eu', user: 'Bo' })
+    })
+
+    it('not at all when every input has a default, and hides a password among them', async () => {
+      // Act
+      await depending({ pin: { type: 'string', format: 'password', default: 'pin-4711' } }, ['pin'])
+      await ended()
+      document.querySelectorAll<HTMLButtonElement>('.bar-step-toggle').forEach((toggle) => toggle.click())
+      await flushPromises()
+
+      // Assert
+      expect(sent()).toEqual({ pin: 'pin-4711' })
+      expect(document.body.textContent).toContain('••••••')
+      expect(document.body.textContent).not.toContain('pin-4711')
+    })
+
     it('until the run is stopped', async () => {
       // Act
       await begin(review({ priority: { type: 'string', enum: ['low', 'urgent'] } }, ['priority']))
