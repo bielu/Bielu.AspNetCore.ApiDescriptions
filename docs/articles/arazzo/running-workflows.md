@@ -67,7 +67,9 @@ the steps, and the workflow overview colors them.
   An error page of another proxy can't be told from the API's own answer.
 - **Cookies** (`in: cookie` parameters, and API keys in a cookie) are only sent through that proxy, as a page can't set them.
   Without it, a step with a cookie parameter fails, and one with an API key in a cookie says that it is missing. Cookies the
-  browser itself has for the page's own origin are sent either way.
+  browser itself has for the page's own origin are sent either way. A `;` or a character outside ASCII in a cookie makes the step
+  fail: encode it the way the API expects. The run details hide the cookies a step sends, also where an output or an answer
+  repeats their values; one shorter than four characters is only hidden in the header itself, unless it is an API key.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
   driver. A channel is reached over the bridge connection with the name and the protocol of its AsyncAPI server; one that
