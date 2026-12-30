@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { maskText, maskUrl, maskValue, passwordsIn } from '../src/secrets'
+import { HIDDEN, maskText, maskUrl, maskValue, passwordsIn } from '../src/secrets'
 
 const password = { type: 'string', format: 'password' }
 
@@ -68,6 +68,11 @@ describe('maskText', () => {
 })
 
 describe('maskValue', () => {
+  it('hides the cookies of a request', () => {
+    // Act + Assert
+    expect(maskValue({ Cookie: 'session=s3; theme=dark', Accept: '*/*' }, [])).toEqual({ Cookie: HIDDEN, Accept: '*/*' })
+  })
+
   it('hides passwords under any name and at any depth, and the credentials of an Authorization header', () => {
     // Arrange
     const value = { code: '1234', list: ['PIN 1234', 1234, 12345, true, null], headers: { Authorization: 'Bearer t0k3n', accept: '*/*' } }

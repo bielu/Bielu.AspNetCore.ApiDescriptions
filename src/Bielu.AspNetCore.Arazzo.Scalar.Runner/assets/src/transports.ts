@@ -1,5 +1,5 @@
 import { restoreOriginalHeaders } from '@scalar/helpers/http/restore-original-headers'
-import { X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
+import { X_SCALAR_COOKIE, X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
 import { redirectToProxy, shouldUseProxy } from '@scalar/helpers/url/redirect-to-proxy'
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { CredentialsProvider } from './credentials'
@@ -128,21 +128,41 @@ const proxyFailure = (response: Response, body: string): string | undefined => {
 }
 
 /** The headers a browser doesn't let a page set, and the names Scalar's proxy takes them under. */
-const PROXIED_HEADERS = new Map([['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
+const PROXIED_HEADERS = new Map([['cookie', X_SCALAR_COOKIE], ['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
+
+/** A cookie as it is sent. Refused where it would end up as another one, or as none: encoding it would change what the API gets. */
+const cookiePair = (name: string, value: string): string => {
+  if (!/^[\x21-\x7e]+$/.test(name) || /[;=]/.test(name) || !/^[\x20-\x7e]*$/.test(value) || value.includes(';')) {
+    throw new Error(`The cookie “${name}” cannot be sent: its name or value has a character a cookie cannot hold, such as “;” or one outside ASCII`)
+  }
+  return `${name}=${value}`
+}
+
+/** The cookies in the text of a `Cookie` header. */
+const cookiesOf = (header: string): [name: string, value: string][] =>
+  header.split(';').map((pair) => {
+    const [name = '', ...value] = pair.split('=')
+    return [name.trim(), value.join('=').trim()]
+  })
 
 /**
  * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
  * when there is one and Scalar would use it for that server. It is sent the `credentials` found for it, except where
- * the step sets that header or parameter itself.
+ * the step sets that header or parameter itself. `hide` gets the cookies of each call before it is made, as whatever the
+ * API answers or an output copies may repeat them.
  */
-export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
+export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string, hide?: (secrets: string[]) => void): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
   if (!target.path || !target.method) {
     throw new Error('Only operations under paths can be called')
   }
+  const server = serverOfOperation(root, target).replace(/\/+$/, '')
+  // By its server alone, which is known before the parameters are: only a call through the proxy can carry cookies.
+  const proxied = shouldUseProxy(proxyUrl, server)
   const declared = operationParameters(root, target)
   const headers: Record<string, string> = {}
   const path: Record<string, unknown> = {}
   const query: Record<string, unknown> = {}
+  const cookies = new Map<string, string>()
   const search = new URLSearchParams()
   for (const parameter of parameters) {
     const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
@@ -158,12 +178,34 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
       for (const item of Array.isArray(parameter.value) ? parameter.value : [parameter.value]) {
         search.append(parameter.name, asField(item))
       }
+    } else if (location === 'cookie' && proxied) {
+      cookies.set(parameter.name, asSimple(parameter.value))
     } else {
-      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”`)
+      throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”${location === 'cookie' ? ", only Scalar's proxy can, and this call does not go through one" : ''}`)
     }
   }
-  const granted = credentials?.(root, target.operation as AnyRecord)
+  const granted = credentials?.(root, target.operation as AnyRecord, proxied)
   const secrets: string[] = []
+  const ownCookies = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+  const own = ownCookies ? cookiesOf(headers[ownCookies]!) : []
+  for (const [name, value] of Object.entries(granted?.cookie ?? {})) {
+    if (!cookies.has(name) && !own.some(([given]) => given === name)) {
+      cookies.set(name, value)
+      // One header holds them all.
+      secrets.push('Cookie')
+    }
+  }
+  if (cookies.size) {
+    // With those of a `Cookie` header the step sets itself, in one: a request has no more.
+    const text = [ownCookies && headers[ownCookies], ...[...cookies].map(([name, value]) => cookiePair(name, value))].filter(Boolean).join('; ')
+    if (ownCookies) {
+      delete headers[ownCookies]
+    }
+    headers.Cookie = text
+  }
+  if (cookies.size || own.length) {
+    hide?.([...own, ...cookies].map(([, value]) => value))
+  }
   for (const [name, value] of Object.entries(granted?.header ?? {})) {
     if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
       headers[name] = value
@@ -182,7 +224,6 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
     }
     return asSimple(path[name], encodeURIComponent)
   })
-  const server = serverOfOperation(root, target).replace(/\/+$/, '')
   const url = `${server}${pathname}${search.size ? `?${search}` : ''}`
   // Without the user and password a server's URL may have.
   const { origin, pathname: basePath } = new URL(server)
@@ -196,7 +237,6 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   if (type && !/multipart\/form-data/i.test(type)) {
     headers['Content-Type'] = type
   }
-  const proxied = shouldUseProxy(proxyUrl, url)
   const sent = proxied ? Object.fromEntries(Object.entries(headers).map(([name, value]) => [PROXIED_HEADERS.get(name.toLowerCase()) ?? name, value])) : headers
   const shown = `${origin}${basePath.replace(/\/+$/, '')}${target.path}`
   const response = await send(

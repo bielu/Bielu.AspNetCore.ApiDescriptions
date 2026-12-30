@@ -42,6 +42,11 @@ the steps, and the workflow overview colors them.
   (`ignoreProxy` in the npm package): the steps then call the APIs directly, and only Scalar's Authentication section uses the
   proxy. When Scalar's proxy answers that it couldn't reach the API, the step fails, and its success criteria aren't checked.
   An error page of another proxy can't be told from the API's own answer.
+- **Cookies** (`in: cookie` parameters, and API keys in a cookie) are only sent through that proxy, as a page can't set them.
+  Without it, a step with a cookie parameter fails, and one with an API key in a cookie says that it is missing. Cookies the
+  browser itself has for the page's own origin are sent either way. A `;` or a character outside ASCII in a cookie makes the step
+  fail: encode it the way the API expects. The run details hide the cookies a step sends, also where an output or an answer
+  repeats their values; one shorter than four characters is hidden where it stands by itself, not inside another word.
 - **Kafka steps** publish and wait for messages through the
   [broker bridge](../scalar-consoles.md#broker-console-kafka), so they need `MapScalarBrokerAssets()` and a
   driver. A channel is reached over the bridge connection with the name and the protocol of its AsyncAPI server; one that
@@ -81,7 +86,7 @@ A workflow can stop after a step and ask for a decision, such as approving a cas
 
 ## Limits
 
-Not supported yet: XPath conditions, channel address parameters and cookie credentials. There is
+Not supported yet: XPath conditions and channel address parameters. There is
 no `.Aspire` package for the runner.
 
 When a `retry` action names a step or workflow to run first and that fails or isn't found, the run fails without trying the

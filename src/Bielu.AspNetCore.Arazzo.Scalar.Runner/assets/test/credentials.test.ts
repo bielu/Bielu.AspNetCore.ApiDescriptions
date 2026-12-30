@@ -132,6 +132,25 @@ describe('scalarCredentials', () => {
     expect(result.header).toEqual({ Authorization: 'Bearer configured' })
   })
 
+  describe('with an API key in a cookie', () => {
+    const session = { type: 'apiKey', 'x-scalar-secret-token': 's3' }
+
+    it('gives it to a call that can carry one', () => {
+      // Act + Assert
+      expect(scalarCredentials(stateOf({ session }))(shop, operation([{ session: [] }]), true)).toEqual({ header: {}, query: {}, cookie: { session: 's3' }, schemes: ['session'] })
+    })
+
+    it('takes another scheme for a call that cannot, or says why it is missing', () => {
+      // Act
+      const other = scalarCredentials(stateOf({ session, bearer }))(shop, operation([{ session: [] }, { bearer: [] }]))
+      const none = scalarCredentials(stateOf({ session }))(shop, operation([{ session: [] }, { bearer: [] }]))
+
+      // Assert
+      expect(other.schemes).toEqual(['bearer'])
+      expect(none.missing).toEqual(["session (a cookie, which only Scalar's proxy can send)", 'bearer'])
+    })
+  })
+
   it('leaves optional security out quietly', () => {
     // Act + Assert
     expect(scalarCredentials(stateOf({}))(shop, operation([{}, { basic: [] }])).missing).toBeUndefined()
@@ -175,6 +194,22 @@ describe('the transports', () => {
 
     // Assert
     expect(fetchMock.mock.calls[0]![0]).toBe('http://shop.test/page?api_key=k%26y')
+  })
+
+  it('hands an API key in a cookie to the proxy, unless the step sets that cookie', async () => {
+    // Arrange
+    const session = { type: 'apiKey', 'x-scalar-secret-token': 's3' }
+    const transport = httpTransport(scalarCredentials(stateOf({ session })), '/proxy')
+    const secured = { ...target, operation: operation([{ session: [] }]) }
+
+    // Act
+    const exchange = await transport({ target: secured, root: shop, parameters: [], signal })
+    const own = await transport({ target: secured, root: shop, parameters: [{ name: 'session', in: 'cookie', value: 'own' }], signal })
+
+    // Assert
+    expect(fetchMock.mock.calls.map(([, init]) => init.headers)).toEqual([{ 'x-scalar-cookie': 'session=s3' }, { 'x-scalar-cookie': 'session=own' }])
+    expect(exchange.auth).toEqual({ schemes: ['session'], missing: undefined, secrets: ['Cookie'] })
+    expect(own.auth).toBeUndefined()
   })
 
   it('calls the broker bridge with the credentials of the AsyncAPI document', async () => {

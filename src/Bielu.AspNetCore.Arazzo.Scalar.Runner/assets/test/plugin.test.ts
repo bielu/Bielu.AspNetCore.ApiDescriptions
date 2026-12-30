@@ -671,6 +671,32 @@ describe('the runner plugin', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/^\/proxy\?scalar_url=http.*sign-in$/), expect.stringMatching(/^\/proxy\?scalar_url=http.*page$/)])
   })
 
+  it('hides a cookie wherever it turns up, also in the steps before it was sent', async () => {
+    // Arrange
+    fetchMock.mockImplementation(async (url: string) => (String(url).endsWith('sign-in') ? json({ accessToken: 's3ss10n-id' }) : json({ echo: 'for s3ss10n-id', pin: 'pin 7q!' })))
+    const [signIn, open] = workflow.steps
+    const cookies = {
+      ...workflow,
+      steps: [signIn, { ...open, parameters: [{ name: 'session', in: 'cookie', value: '$steps.signIn.outputs.token' }, { name: 'pin', in: 'cookie', value: '7q' }], outputs: { session: '$request.header.Cookie', pin: '$response.body#/pin' } }],
+      outputs: { copied: '$steps.open.outputs.session', pin: '$steps.open.outputs.pin' },
+    }
+    document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: cookies, document: { ...arazzo, workflows: [cookies] }, options: { proxyUrl: '/proxy' } }))
+    await flushPromises()
+
+    // Act
+    await run(document.body)
+    document.querySelectorAll('details').forEach((details) => (details.open = true))
+    await flushPromises()
+
+    // Assert
+    expect(new Headers(fetchMock.mock.calls[1]![1]!.headers).get('x-scalar-cookie')).toBe('session=s3ss10n-id; pin=7q')
+    expect(statuses()).toEqual(['signIn succeeded', 'open succeeded'])
+    expect(document.body.textContent).toContain('session=••••••')
+    expect(document.body.innerHTML).not.toContain('s3ss10n-id')
+    expect(document.body.textContent).toContain('pin ••••••!')
+    expect(document.body.textContent).not.toContain('7q')
+  })
+
   it('calls the APIs directly when told to ignore that proxy', async () => {
     // Arrange
     vi.stubGlobal('__BIELU_SCALAR_ARAZZO_RUNNER__', { ignoreProxy: true })

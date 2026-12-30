@@ -154,7 +154,7 @@ describe('fetchTransport', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses a cookie, which a page cannot set, and a target that is not under paths', async () => {
+  it('refuses a cookie without a proxy, which a page cannot set, and a target that is not under paths', async () => {
     // Act
     const results = await Promise.allSettled([call({ parameters: [{ name: 'session', in: 'cookie', value: 's' }] }), call({ target: { ...operation('/x'), path: undefined, webhook: 'x' } })])
 
@@ -359,6 +359,72 @@ describe('fetchTransport', () => {
       expect(sent().headers).toEqual({ 'x-scalar-user-agent': 'runner', 'X-Trace': '1' })
       expect(exchange.request!.header).toEqual({ 'User-Agent': 'runner', 'X-Trace': '1' })
       expect(exchange.response!.header).toEqual({ 'content-type': 'application/json', 'content-security-policy': "default-src 'self'" })
+    })
+
+    it('hands it the cookies, also those of a header the step sets', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+      const cookies: HttpCall['parameters'] = [{ name: 'session', in: 'cookie', value: 's=1' }, { name: 'ids', in: 'cookie', value: [1, 2] }]
+
+      // Act
+      const exchange = await through('/proxy', undefined, cookies)
+      const alone = sent().headers
+      await through('/proxy', undefined, [{ name: 'cookie', in: 'header', value: 'theme=dark' }, ...cookies])
+
+      // Assert
+      expect(alone).toEqual({ 'x-scalar-cookie': 'session=s=1; ids=1,2' })
+      expect(exchange.request!.header).toEqual({ Cookie: 'session=s=1; ids=1,2' })
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=s=1; ids=1,2' })
+    })
+
+    const withCookie = (cookie: Record<string, string>, parameters: HttpCall['parameters'], hide?: (secrets: string[]) => void) =>
+      httpTransport(() => ({ schemes: ['key'], header: {}, query: {}, cookie }) as never, '/proxy', hide)({ target: operation('/orders'), root: { servers: [{ url: 'https://api.test/v1' }] }, parameters, signal: new AbortController().signal })
+
+    it('prefers a cookie in the header the step sets over the credential of that name', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      const exchange = await withCookie({ session: 'configured', key: 'k3y' }, [{ name: 'cookie', in: 'header', value: 'theme=dark; session=own' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=own; key=k3y' })
+      expect(exchange.auth!.secrets).toEqual(['Cookie'])
+    })
+
+    it('sends cookies named like what every object has', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      await withCookie({ constructor: 'c' } as never, [{ name: '__proto__', in: 'cookie', value: 'p' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': '__proto__=p; constructor=c' })
+    })
+
+    it.each([
+      ['theme', 'a; admin=1'],
+      ['theme', '漢'],
+      ['theme', 'a\r\nb'],
+      ['a=b', 'c'],
+      ['', 'c'],
+    ])('refuses a cookie that would not arrive as it is: %s=%s', async (name, value) => {
+      // Act + Assert
+      await expect(through('/proxy', undefined, [{ name, in: 'cookie', value }])).rejects.toThrow(`The cookie “${name}” cannot be sent`)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('names the cookies to hide before it makes the call', async () => {
+      // Arrange
+      const hide = vi.fn()
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      // Act
+      await withCookie({ key: 'k' }, [{ name: 'Cookie', in: 'header', value: 'session=abc=123; theme=on' }, { name: 'id', in: 'cookie', value: 'user-7' }], hide).catch(() => undefined)
+
+      // Assert
+      expect(hide.mock.calls).toEqual([[['abc=123', 'on', 'user-7', 'k']]])
     })
 
     it.each([
