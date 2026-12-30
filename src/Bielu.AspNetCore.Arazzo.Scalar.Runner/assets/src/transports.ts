@@ -1,3 +1,6 @@
+import { restoreOriginalHeaders } from '@scalar/helpers/http/restore-original-headers'
+import { X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
+import { redirectToProxy, shouldUseProxy } from '@scalar/helpers/url/redirect-to-proxy'
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { CredentialsProvider } from './credentials'
 import type { Exchange } from './evaluate'
@@ -57,7 +60,7 @@ const declaredContentType = (root: AnyRecord, target: OperationTarget): string |
 }
 
 /** Fetches. `shown` is the URL an error may show: without the query, which may hold an API key, or a value filled in. */
-const send = async (input: string, init: RequestInit, shown: string): Promise<Response> => {
+const send = async (input: string, init: RequestInit, shown: string, proxied = false): Promise<Response> => {
   try {
     return await fetch(input, init)
   } catch {
@@ -65,7 +68,7 @@ const send = async (input: string, init: RequestInit, shown: string): Promise<Re
       throw init.signal.reason
     }
     // The browser says no more than "Failed to fetch", whichever it was.
-    throw new Error(`No response from ${shown}: the server is not reachable, or does not allow calls from this page (CORS)`)
+    throw new Error(proxied ? `No response for ${shown} from Scalar's proxy: it is not reachable, or does not allow calls from this page (CORS)` : `No response from ${shown}: the server is not reachable, or does not allow calls from this page (CORS)`)
   }
 }
 
@@ -104,11 +107,35 @@ const encodeBody = (body: unknown, contentType: string): BodyInit => {
   return typeof body === 'string' && !/json/i.test(contentType) ? body : JSON.stringify(body)
 }
 
+/** What Scalar's own proxies answer instead of the API: the hosted or self-hosted one, and the one in its Aspire container. */
+const PROXY_FAILURES = [
+  /^(?:request canceled|upstream timeout|DNS failure|network failure|request failed)$/,
+  /^(?:Bad Request: The `scalar_url` query parameter |Forbidden: Access to private addresses is not allowed|Loop Detected: The request already passed through the proxy)/,
+  /^(?:Proxy error: \w+|An unexpected error occurred while processing the proxy request|The 'scalar_url' parameter must be a valid URL)$/,
+]
+
 /**
- * Calls an operation with `fetch`, from the page, as Scalar's own API client does without a proxy. It is sent the
- * `credentials` found for it, except where the step sets that header or parameter itself.
+ * The proxy's own failure, when it answered itself because it did not get the API's response. It has no mark of its own, so
+ * this knows the texts of Scalar's proxies, and leaves any other response to be the API's.
  */
-export const httpTransport = (credentials?: CredentialsProvider): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
+const proxyFailure = (response: Response, body: string): string | undefined => {
+  // The first is on everything Scalar's hosted proxy passes on from an API, and on none of its own errors.
+  if (response.status < 400 || response.headers.has('x-forwarded-host') || !/^text\/plain|^$/i.test(response.headers.get('content-type') ?? '')) {
+    return undefined
+  }
+  const text = body.trim()
+  return PROXY_FAILURES.some((failure) => failure.test(text)) ? text : undefined
+}
+
+/** The headers a browser doesn't let a page set, and the names Scalar's proxy takes them under. */
+const PROXIED_HEADERS = new Map([['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
+
+/**
+ * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
+ * when there is one and Scalar would use it for that server. It is sent the `credentials` found for it, except where
+ * the step sets that header or parameter itself.
+ */
+export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
   if (!target.path || !target.method) {
     throw new Error('Only operations under paths can be called')
   }
@@ -169,7 +196,21 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
   if (type && !/multipart\/form-data/i.test(type)) {
     headers['Content-Type'] = type
   }
-  const response = await send(url, { method, headers, signal, ...(type ? { body: encodeBody(body, type) } : {}) }, `${origin}${basePath.replace(/\/+$/, '')}${target.path}`)
+  const proxied = shouldUseProxy(proxyUrl, url)
+  const sent = proxied ? Object.fromEntries(Object.entries(headers).map(([name, value]) => [PROXIED_HEADERS.get(name.toLowerCase()) ?? name, value])) : headers
+  const shown = `${origin}${basePath.replace(/\/+$/, '')}${target.path}`
+  const response = await send(
+    proxied ? redirectToProxy(proxyUrl, url) : url,
+    { method, headers: sent, signal, ...(type ? { body: encodeBody(body, type) } : {}) },
+    shown,
+    proxied,
+  )
+  const text = await response.text()
+  const failure = proxied ? proxyFailure(response, text) : undefined
+  if (failure) {
+    // Not the API's answer, so nothing for the success criteria to judge.
+    throw new Error(`Scalar's proxy got no response for ${shown}: ${failure} (${response.status})`)
+  }
   // An Authorization the step sets is its own way in, and leaves nothing missing.
   const missing = Object.keys(headers).some((name) => name.toLowerCase() === 'authorization') ? undefined : granted?.missing
   return {
@@ -179,8 +220,9 @@ export const httpTransport = (credentials?: CredentialsProvider): HttpTransport 
     statusCode: response.status,
     request: { header: headers, path, query, body },
     response: {
-      header: Object.fromEntries(response.headers.entries()),
-      body: parseBody(await response.text(), response.headers.get('content-type')),
+      // As the API sent them: the proxy replaces some.
+      header: Object.fromEntries((proxied ? restoreOriginalHeaders(response.headers) : response.headers).entries()),
+      body: parseBody(text, response.headers.get('content-type')),
     },
   }
 }
