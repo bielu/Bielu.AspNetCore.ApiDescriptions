@@ -133,7 +133,7 @@ const PROXIED_HEADERS = new Map([['cookie', X_SCALAR_COOKIE], ['date', X_SCALAR_
 /** A cookie as it is sent. Refused where it would end up as another one, or as none: encoding it would change what the API gets. */
 const cookiePair = (name: string, value: string): string => {
   if (!/^[\x21-\x7e]+$/.test(name) || /[;=]/.test(name) || !/^[\x20-\x7e]*$/.test(value) || value.includes(';')) {
-    throw new Error(`The cookie “${name}” cannot be sent: it has a “;”, a control character or one outside ASCII`)
+    throw new Error(`The cookie “${name}” cannot be sent: its name or value has a character a cookie cannot hold, such as “;” or one outside ASCII`)
   }
   return `${name}=${value}`
 }
@@ -144,9 +144,6 @@ const cookiesOf = (header: string): [name: string, value: string][] =>
     const [name = '', ...value] = pair.split('=')
     return [name.trim(), value.join('=').trim()]
   })
-
-/** A shorter value, as of `theme=on`, is no session, and hiding it would hide the same word everywhere. */
-const SECRET_COOKIE_LENGTH = 4
 
 /**
  * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
@@ -191,11 +188,9 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   const secrets: string[] = []
   const ownCookies = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
   const own = ownCookies ? cookiesOf(headers[ownCookies]!) : []
-  const cookieSecrets: string[] = []
   for (const [name, value] of Object.entries(granted?.cookie ?? {})) {
     if (!cookies.has(name) && !own.some(([given]) => given === name)) {
       cookies.set(name, value)
-      cookieSecrets.push(value)
       // One header holds them all.
       secrets.push('Cookie')
     }
@@ -209,7 +204,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
     headers.Cookie = text
   }
   if (cookies.size || own.length) {
-    hide?.([...cookieSecrets, ...[...own, ...cookies].map(([, value]) => value).filter((value) => value.length >= SECRET_COOKIE_LENGTH)])
+    hide?.([...own, ...cookies].map(([, value]) => value))
   }
   for (const [name, value] of Object.entries(granted?.header ?? {})) {
     if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
