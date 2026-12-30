@@ -130,12 +130,31 @@ const proxyFailure = (response: Response, body: string): string | undefined => {
 /** The headers a browser doesn't let a page set, and the names Scalar's proxy takes them under. */
 const PROXIED_HEADERS = new Map([['cookie', X_SCALAR_COOKIE], ['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
 
+/** A cookie as it is sent. Refused where it would end up as another one, or as none: encoding it would change what the API gets. */
+const cookiePair = (name: string, value: string): string => {
+  if (!/^[\x21-\x7e]+$/.test(name) || /[;=]/.test(name) || !/^[\x20-\x7e]*$/.test(value) || value.includes(';')) {
+    throw new Error(`The cookie “${name}” cannot be sent: it has a “;”, a control character or one outside ASCII`)
+  }
+  return `${name}=${value}`
+}
+
+/** The cookies in the text of a `Cookie` header. */
+const cookiesOf = (header: string): [name: string, value: string][] =>
+  header.split(';').map((pair) => {
+    const [name = '', ...value] = pair.split('=')
+    return [name.trim(), value.join('=').trim()]
+  })
+
+/** A shorter value, as of `theme=on`, is no session, and hiding it would hide the same word everywhere. */
+const SECRET_COOKIE_LENGTH = 4
+
 /**
  * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
  * when there is one and Scalar would use it for that server. It is sent the `credentials` found for it, except where
- * the step sets that header or parameter itself.
+ * the step sets that header or parameter itself. `hide` gets the cookies of each call before it is made, as whatever the
+ * API answers or an output copies may repeat them.
  */
-export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
+export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string, hide?: (secrets: string[]) => void): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
   if (!target.path || !target.method) {
     throw new Error('Only operations under paths can be called')
   }
@@ -146,7 +165,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   const headers: Record<string, string> = {}
   const path: Record<string, unknown> = {}
   const query: Record<string, unknown> = {}
-  const cookies: Record<string, string> = {}
+  const cookies = new Map<string, string>()
   const search = new URLSearchParams()
   for (const parameter of parameters) {
     const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
@@ -163,28 +182,34 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
         search.append(parameter.name, asField(item))
       }
     } else if (location === 'cookie' && proxied) {
-      cookies[parameter.name] = asSimple(parameter.value)
+      cookies.set(parameter.name, asSimple(parameter.value))
     } else {
       throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”${location === 'cookie' ? ", only Scalar's proxy can, and this call does not go through one" : ''}`)
     }
   }
   const granted = credentials?.(root, target.operation as AnyRecord, proxied)
   const secrets: string[] = []
+  const ownCookies = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+  const own = ownCookies ? cookiesOf(headers[ownCookies]!) : []
+  const cookieSecrets: string[] = []
   for (const [name, value] of Object.entries(granted?.cookie ?? {})) {
-    if (cookies[name] === undefined) {
-      cookies[name] = value
+    if (!cookies.has(name) && !own.some(([given]) => given === name)) {
+      cookies.set(name, value)
+      cookieSecrets.push(value)
       // One header holds them all.
       secrets.push('Cookie')
     }
   }
-  if (Object.keys(cookies).length) {
+  if (cookies.size) {
     // With those of a `Cookie` header the step sets itself, in one: a request has no more.
-    const own = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
-    const text = [own && headers[own], ...Object.entries(cookies).map(([name, value]) => `${name}=${value}`)].filter(Boolean).join('; ')
-    if (own) {
-      delete headers[own]
+    const text = [ownCookies && headers[ownCookies], ...[...cookies].map(([name, value]) => cookiePair(name, value))].filter(Boolean).join('; ')
+    if (ownCookies) {
+      delete headers[ownCookies]
     }
     headers.Cookie = text
+  }
+  if (cookies.size || own.length) {
+    hide?.([...cookieSecrets, ...[...own, ...cookies].map(([, value]) => value).filter((value) => value.length >= SECRET_COOKIE_LENGTH)])
   }
   for (const [name, value] of Object.entries(granted?.header ?? {})) {
     if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
