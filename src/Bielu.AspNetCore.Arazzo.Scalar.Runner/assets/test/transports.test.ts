@@ -652,6 +652,21 @@ describe('brokerTransport', () => {
     expect(message).toEqual({ key: 'k', header: { source: 'shop' }, payload: { id: 1 } })
   })
 
+  it('leaves a message it only looks at for the step that receives it', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(frame({ id: 1 }))
+
+    // Act
+    const seen = await transport.receive(target, root, undefined, signal(), true)
+    const received = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect([seen.payload, received.payload]).toEqual([{ id: 1 }, { id: 1 }])
+  })
+
   it('delivers a message that arrives while waiting, and each one once', async () => {
     // Arrange
     const { write, frame } = bridge()

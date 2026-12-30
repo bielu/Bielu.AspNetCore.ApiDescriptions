@@ -6,6 +6,7 @@ it, so the document stays valid Arazzo. These packages read a few, for what Araz
 | Extension | Goes on | Says | Read by |
 | --- | --- | --- | --- |
 | [`x-ask`](extensions-ask.md) | a step | what to ask the reader once the step has succeeded | the [runner](running-workflows.md) |
+| [`x-observe`](extensions-observe.md) | a step | that others exchange its message | the [runner](running-workflows.md) |
 | [`x-actor`](extensions-actors.md) | a step, a workflow | who makes the call | the Sequence view ¹, LikeC4 |
 | [`x-actors`](extensions-actors.md#naming-the-actors) | the document | the actors' titles and order, and which one is the client | the Sequence view ¹, LikeC4 |
 | [`x-pages`](extensions-pages.md) | the document | the pages of the app | the Pages view ¹ |
@@ -15,7 +16,7 @@ it, so the document stays valid Arazzo. These packages read a few, for what Araz
 ¹ Only once you name the extension in the [options of the Scalar view](scalar.md#options). The names are yours to choose; the
 ones here are those the docs use.
 
-Only `x-ask` changes what a run does. The others change how the workflow is drawn.
+Only `x-ask` and `x-observe` change what a run does. The others change how the workflow is drawn.
 
 ## Your own extensions
 
