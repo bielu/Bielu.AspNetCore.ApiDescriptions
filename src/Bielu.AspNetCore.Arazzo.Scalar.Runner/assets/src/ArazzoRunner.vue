@@ -6,6 +6,7 @@ import { ScalarTeleportRoot } from '@scalar/components/teleport'
 import { ScalarTextArea } from '@scalar/components/text-area'
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   reactive,
   ref,
@@ -24,7 +25,11 @@ import type {
 } from '@bielu/scalar-arazzo/types'
 import { askedInputs, type Question, inputsSchema, pickInputs } from './ask'
 import AuthenticationSections from './AuthenticationSections.vue'
-import { scalarCredentials, sourcesToAuthorize } from './credentials'
+import {
+  scalarCredentials,
+  type SecuredSource,
+  sourcesToAuthorize,
+} from './credentials'
 import { runWorkflow, type RunResult, type StepRun } from './engine'
 import { fieldsOf, inputsOf } from './fields'
 import InputTable from './InputTable.vue'
@@ -32,6 +37,7 @@ import { runProgressEvent } from '@bielu/scalar-arazzo/helpers/run-progress'
 import RunQuestion from './RunQuestion.vue'
 import RunStep from './RunStep.vue'
 import { maskUrl, maskValue, passwordsIn } from './secrets'
+import { signInWithPopup, sourcesToSignIn } from './sign-in'
 import { channelTransport, signalrTransport } from './signalr'
 import { brokerTransport, httpTransport } from './transports'
 import { workflowAuth } from './workflow-auth'
@@ -205,6 +211,9 @@ const summary = computed(() => {
   if (question.value) {
     return 'Waiting for your answer'
   }
+  if (signIn.value) {
+    return 'Sign in to run'
+  }
   if (running.value) {
     // Between two steps none is running: the one up next stands for it, so the text doesn't flicker.
     const step =
@@ -334,9 +343,83 @@ const run = async () => {
   }
 }
 
+/** What a run waits for before it starts: the sources to sign in to, and what went wrong at the last try. */
+const signIn = shallowRef<{
+  sources: SecuredSource[]
+  busy?: boolean
+  message?: string
+}>()
+const signInForm = ref<HTMLElement>()
+/** Told not to sign in, which a workflow may be about, so it isn't asked for every run. */
+let anonymous = false
+/** Tells the current try from one that was given up, whose popup may still be answered. */
+let attempt = 0
+
+const cancelSignIn = () => {
+  attempt++
+  signIn.value = undefined
+}
+
+/**
+ * Runs the workflow, once the reader is signed in to what it calls: at the provider for single sign-on, in Scalar's
+ * own Authentication section for anything typed in, as a user name and password.
+ */
+const start = async () => {
+  if (running.value || signIn.value?.busy) {
+    return
+  }
+  const missing = () =>
+    sourcesToSignIn(toAuthorize.value, workflowAuth.auth, props.options)
+  const sources = anonymous ? [] : missing()
+  if (sources.length) {
+    const asked = !!signIn.value
+    const current = ++attempt
+    signIn.value = { sources, busy: true }
+    let message: string | undefined
+    try {
+      message = await signInWithPopup(sources, workflowAuth, props.options)
+    } catch (error) {
+      message = (error as Error).message
+    }
+    if (current !== attempt) {
+      return
+    }
+    const left = missing()
+    if (left.length) {
+      signIn.value = {
+        sources: left,
+        message:
+          message ||
+          (asked
+            ? `Nothing valid was entered for ${left.map(({ name }) => name).join(', ')}.`
+            : undefined),
+      }
+      await nextTick()
+      const inForm = (selector: string) =>
+        signInForm.value?.querySelector<HTMLElement>(selector)
+      ;(
+        inForm('[contenteditable="true"], input') ??
+        inForm('button:not([disabled])')
+      )?.focus()
+      return
+    }
+  }
+  signIn.value = undefined
+  await run()
+}
+
+const runAnonymously = () => {
+  anonymous = true
+  cancelSignIn()
+  void run()
+}
+
 const stop = () => abort?.abort(new Error('Stopped'))
 // Leaving the document ends the run: nothing would show it any more.
-onBeforeUnmount(stop)
+onBeforeUnmount(() => {
+  cancelSignIn()
+  stop()
+})
 
 /** The run's passwords and cookies, and the Authorization header, wherever they turn up in what is shown. */
 const mask = (value: unknown) => maskValue(value, secrets.value)
@@ -391,7 +474,7 @@ const available = computed(
       size="xl"
       :state="modal">
       <div
-        class="bar-panel flex h-full flex-col text-c-1"
+        class="bar-panel relative flex h-full flex-col text-c-1"
         :data-run-status="running ? 'running' : (result?.status ?? 'idle')">
         <header
           class="flex items-center gap-3 border-b border-b-border px-4 py-3">
@@ -417,8 +500,9 @@ const available = computed(
           <ScalarButton
             v-else
             class="bar-run"
+            :disabled="!!signIn"
             size="sm"
-            @click="run"
+            @click="start"
             >{{ result ? 'Run again' : 'Run' }}</ScalarButton
           >
           <button
@@ -482,7 +566,7 @@ const available = computed(
                   v-model:omitted="omitted"
                   v-model:values="values"
                   :fields="fields"
-                  @submit="run" />
+                  @submit="start" />
                 <ScalarTextArea
                   v-else
                   v-model="json"
@@ -547,6 +631,69 @@ const available = computed(
                   >{{ formatValue(mask(outputs)) }}</pre>
               </CollapsibleSection>
             </div>
+          </div>
+          <!-- Over the dialog, and in here for the lists of its sections to open above it. -->
+          <div
+            v-if="signIn"
+            class="bar-sign-in-backdrop absolute inset-0 z-10 flex items-start justify-center overflow-y-auto p-4 pt-16"
+            @keydown.esc.stop.prevent="cancelSignIn">
+            <form
+              ref="signInForm"
+              aria-label="Sign in to run"
+              class="bar-sign-in scalar-app scalar-client w-full max-w-xl rounded-lg border bg-b-1 leading-normal shadow-lg"
+              role="dialog"
+              @submit.prevent="start">
+              <div class="px-4 py-3">
+                <div class="text-base font-bold">Sign in to run</div>
+                <p
+                  aria-live="polite"
+                  class="m-0 text-sm text-c-2">
+                  {{
+                    signIn.busy
+                      ? 'Finish signing in in the window that opened.'
+                      : `This workflow calls ${signIn.sources.map(({ name }) => name).join(', ')}, which you are not signed in to.`
+                  }}
+                </p>
+                <p
+                  v-if="signIn.message"
+                  class="bar-sign-in-error m-0 pt-1 text-sm text-red"
+                  role="alert">
+                  {{ signIn.message }}
+                </p>
+              </div>
+              <AuthenticationSections
+                v-if="!signIn.busy"
+                isStatic
+                :options="options"
+                sectionClass="bar-sign-in-source border-t"
+                :sources="signIn.sources" />
+              <div class="flex items-center gap-2 border-t px-4 py-3">
+                <ScalarButton
+                  class="bar-sign-in-skip"
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  @click="runAnonymously"
+                  >Run without signing in</ScalarButton
+                >
+                <span class="flex-1" />
+                <ScalarButton
+                  class="bar-sign-in-cancel"
+                  size="sm"
+                  type="button"
+                  variant="outlined"
+                  @click="cancelSignIn"
+                  >Cancel</ScalarButton
+                >
+                <ScalarButton
+                  v-if="!signIn.busy"
+                  class="bar-sign-in-run"
+                  size="sm"
+                  type="submit"
+                  >Sign in and run</ScalarButton
+                >
+              </div>
+            </form>
           </div>
         </ScalarTeleportRoot>
       </div>

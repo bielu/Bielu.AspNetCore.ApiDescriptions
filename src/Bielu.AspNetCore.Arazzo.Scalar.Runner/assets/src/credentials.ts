@@ -9,7 +9,12 @@ import type { ArazzoDocument, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 type AnyRecord = Record<string, any>
 
 /** A source description and the document loaded for it. */
-export type SecuredSource = { name: string; document: AnyRecord }
+export type SecuredSource = {
+  name: string
+  document: AnyRecord
+  /** What is called of it: HTTP operations, or `undefined` for the document as a whole. */
+  operations?: (AnyRecord | undefined)[]
+}
 
 /**
  * What the runner reads the credentials of a page from: the part of Scalar's `PluginAuthState` it uses. Plugins get
@@ -45,11 +50,25 @@ const base64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().e
 /** The name Scalar keeps a document's credentials under. */
 export const authNameOf = (root: AnyRecord): string => root['x-scalar-navigation']?.name ?? ''
 
+/**
+ * The OAuth flows with the defaults Scalar gives them when it loads an OpenAPI document. It rebuilds one without, as an
+ * AsyncAPI document's can be, from its schema, and with that loses the client ID of the configuration.
+ */
+const withFlowDefaults = (schemes: AnyRecord): AnyRecord =>
+  Object.fromEntries(
+    Object.entries(schemes).map(([name, scheme]) => [
+      name,
+      scheme?.type === 'oauth2' && scheme.flows
+        ? { ...scheme, flows: Object.fromEntries(Object.entries(scheme.flows as AnyRecord).map(([type, flow]) => [type, flow && typeof flow === 'object' && !('$ref' in flow) ? { refreshUrl: '', ...(type === 'authorizationCode' ? { 'x-usePkce': 'no' } : {}), ...flow } : flow])) }
+        : scheme,
+    ]),
+  )
+
 /** A document's security schemes, and what it asks for unless an operation says otherwise. */
 export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements: Record<string, string[]>[] } =>
   root.asyncapi
-    ? { schemes: getAsyncApiSecuritySchemes(root as any, { operations: {} }), requirements: getAsyncApiDocumentSecurityRequirements(root as any) as any }
-    : { schemes: root.components?.securitySchemes ?? {}, requirements: root.security ?? [] }
+    ? { schemes: withFlowDefaults(getAsyncApiSecuritySchemes(root as any, { operations: {} }) as AnyRecord), requirements: getAsyncApiDocumentSecurityRequirements(root as any) as any }
+    : { schemes: withFlowDefaults(root.components?.securitySchemes ?? {}), requirements: root.security ?? [] }
 
 /**
  * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
@@ -86,15 +105,18 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
         continue
       }
       const root = target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined
-      if (!root || found.has(target!.documentName!)) {
+      if (!root) {
         continue
       }
       const { requirements } = securityOf(root)
       // The bridge is called for the document as a whole, an HTTP operation for itself.
-      const needed = (target!.kind === 'operation' && !root.asyncapi ? getSecurityRequirements(requirements, (target as AnyRecord).operation?.security) : requirements) as AnyRecord[]
+      const operation = target!.kind === 'operation' && !root.asyncapi ? ((target as AnyRecord).operation as AnyRecord | undefined) : undefined
+      const needed = (operation ? getSecurityRequirements(requirements, operation.security) : requirements) as AnyRecord[]
       const own = target!.kind === 'operation' && (setsAuthorization(step.parameters) || setsAuthorization((current as AnyRecord).parameters))
       if (!own && needed.some((requirement) => Object.keys(requirement).length)) {
-        found.set(target!.documentName!, { name: target!.sourceName ?? target!.documentName!, document: root })
+        const source = found.get(target!.documentName!) ?? { name: target!.sourceName ?? target!.documentName!, document: root, operations: [] }
+        source.operations!.push(operation)
+        found.set(target!.documentName!, source)
       }
     }
   }

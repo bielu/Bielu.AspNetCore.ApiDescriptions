@@ -8,6 +8,7 @@ import { WORKFLOW_ACTIONS_VIEW } from '@bielu/scalar-arazzo/helpers/plugin-actio
 import ArazzoRunner from '../src/ArazzoRunner.vue'
 import RunStep from '../src/RunStep.vue'
 import { maskUrl, maskValue } from '../src/secrets'
+import { workflowAuth } from '../src/workflow-auth'
 import { createArazzoRunnerPlugin, optionsFromModuleUrl, optionsFromPage, RUNNER_ELEMENT_SPEC } from '../src/plugin'
 
 const workflow = {
@@ -645,6 +646,113 @@ describe('the runner plugin', () => {
     expect(await shown(nested)).toEqual(['shop'])
     // It signs in itself, and passes the token on.
     expect(await shown(workflow)).toEqual([])
+  })
+
+  describe('asks to sign in before a run', () => {
+    const current = { workflowId: 'needs', steps: [{ stepId: 'open', operationId: 'openPage' }] }
+    /** Opens the dialog of a workflow that calls the shop, whose credentials are kept under `name`, and clicks Run. */
+    const clickRun = async (name: string, scheme: object, options: object = {}) => {
+      const shop = { ...documents.shop, 'x-scalar-navigation': { name }, security: [{ login: [] }], components: { securitySchemes: { login: scheme } } }
+      document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: current, documents: { shop }, document: { ...arazzo, workflows: [current] }, options }))
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-open')!.click()
+      await flushPromises()
+      document.querySelector<HTMLButtonElement>('.bar-run')!.click()
+      await flushPromises()
+      return shop
+    }
+    const status = () => document.querySelector('[data-run-status]')?.getAttribute('data-run-status')
+    const basic = { type: 'http', scheme: 'basic' }
+    const oauth2 = { type: 'oauth2', flows: { authorizationCode: { authorizationUrl: 'https://login.test/authorize', tokenUrl: 'https://login.test/token', scopes: {} } } }
+    const client = { authentication: { securitySchemes: { login: { flows: { authorizationCode: { 'x-scalar-client-id': 'scalar' } } } } } }
+
+    it('with a user name and password, and runs once they are entered', async () => {
+      // Arrange
+      const shop = await clickRun('typed', basic)
+      const calls = fetchMock.mock.calls.length
+      const shown = document.querySelector('.bar-sign-in')
+      const focused = document.activeElement?.closest('.bar-sign-in')
+      document.querySelector<HTMLButtonElement>('.bar-sign-in-run')!.click()
+      await vi.waitFor(() => expect(document.querySelector('.bar-sign-in-error')?.textContent).toContain('Nothing valid was entered for shop'))
+      workflowAuth.eventBusFor(shop).emit('auth:update:security-scheme-secrets', { name: 'login', payload: { type: 'http', 'x-scalar-secret-username': 'demo', 'x-scalar-secret-password': 'demo' } } as any)
+
+      // Act
+      document.querySelector<HTMLButtonElement>('.bar-sign-in-run')!.click()
+
+      // Assert
+      await vi.waitFor(() => expect(status()).toBe('succeeded'))
+      expect(shown).not.toBeNull()
+      expect(focused).toBe(shown)
+      expect(calls).toBe(0)
+      expect(document.querySelector('.bar-sign-in')).toBeNull()
+      expect(new Headers(fetchMock.mock.calls[0]![1].headers).get('authorization')).toBe(`Basic ${btoa('demo:demo')}`)
+    })
+
+    it('at the provider for single sign-on, and runs right after', async () => {
+      // Arrange
+      fetchMock.mockImplementation(async (url: string) => json(String(url).endsWith('/token') ? { access_token: 'sso-t0k3n' } : { ok: true }))
+      const open = vi.fn((url: URL) => ({ location: { href: `http://page.test/?code=c&state=${new URL(url).searchParams.get('state')}` }, closed: false, close: () => {} }))
+      vi.stubGlobal('open', open)
+
+      // Act
+      await clickRun('sso', oauth2, client)
+
+      // Assert
+      await vi.waitFor(() => expect(status()).toBe('succeeded'))
+      expect(open).toHaveBeenCalledTimes(1)
+      expect(new Headers(fetchMock.mock.calls.at(-1)![1].headers).get('authorization')).toBe('Bearer sso-t0k3n')
+    })
+
+    it('and says why when the window is closed, without calling anything', async () => {
+      // Arrange
+      vi.stubGlobal('open', () => ({ location: { href: 'about:blank' }, closed: true, close: () => {} }))
+
+      // Act
+      await clickRun('closed', oauth2, client)
+
+      // Assert
+      await vi.waitFor(() => expect(document.querySelector('.bar-sign-in-error')?.textContent).toContain('Window was closed'))
+      expect(status()).toBe('idle')
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('but does not run when that was cancelled before the provider answered', async () => {
+      // Arrange
+      const popup = { location: { href: 'about:blank' }, closed: false, close: () => {} }
+      let state = ''
+      vi.stubGlobal('open', (url: URL) => {
+        state = new URL(url).searchParams.get('state')!
+        return popup
+      })
+      fetchMock.mockImplementation(async () => json({ access_token: 'late' }))
+      await clickRun('late', oauth2, client)
+      await vi.waitFor(() => expect(state).not.toBe(''))
+
+      // Act
+      document.querySelector<HTMLButtonElement>('.bar-sign-in-cancel')!.click()
+      popup.location.href = `http://page.test/?code=c&state=${state}`
+
+      // Assert
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      await flushPromises()
+      expect(status()).toBe('idle')
+      expect(document.querySelector('.bar-sign-in')).toBeNull()
+    })
+
+    it('unless told to run without, and then not again', async () => {
+      // Arrange
+      await clickRun('anonymous', basic)
+
+      // Act
+      document.querySelector<HTMLButtonElement>('.bar-sign-in-skip')!.click()
+      await vi.waitFor(() => expect(status()).toBe('succeeded'))
+      document.querySelector<HTMLButtonElement>('.bar-run')!.click()
+
+      // Assert
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      expect(document.querySelector('.bar-sign-in')).toBeNull()
+      expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get('authorization')).toBeNull()
+    })
   })
 
   it('opens the list of authentication types in the dialog, not behind it', async () => {
