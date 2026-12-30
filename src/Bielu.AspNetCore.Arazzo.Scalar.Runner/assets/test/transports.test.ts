@@ -424,7 +424,7 @@ describe('fetchTransport', () => {
       await withCookie({ key: 'k' }, [{ name: 'Cookie', in: 'header', value: 'session=abc=123; theme=on' }, { name: 'id', in: 'cookie', value: 'user-7' }], hide).catch(() => undefined)
 
       // Assert
-      expect(hide.mock.calls).toEqual([[['k', 'abc=123', 'user-7']]])
+      expect(hide.mock.calls).toEqual([[['abc=123', 'on', 'user-7', 'k']]])
     })
 
     it.each([
