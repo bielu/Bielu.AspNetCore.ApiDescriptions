@@ -273,7 +273,7 @@ The [`src/examples`](src/examples) folder has runnable samples:
 | Example | Shows |
 | --- | --- |
 | [`StreetlightsAPI`](src/examples/StreetlightsAPI) | Minimal single-service app; the best starting point |
-| [`SignalRChat`](src/examples/SignalRChat) | SignalR hub with the interactive Scalar console |
+| [`SignalRChat`](src/examples/SignalRChat) | SignalR hub with the interactive Scalar console, and an Arazzo workflow that runs over the hub |
 | [`GrpcGreeter`](src/examples/GrpcGreeter) | gRPC service with the interactive gRPC-Web console |
 | [`ArazzoScalar`](src/examples/ArazzoScalar) | Arazzo workflows in Scalar, next to the OpenAPI and AsyncAPI documents their steps call |
 | [`ArazzoRunner`](src/examples/ArazzoRunner) | Arazzo workflows run from Scalar with real HTTP calls and Kafka messages, signed in with SSO, and stopping to ask for a decision |

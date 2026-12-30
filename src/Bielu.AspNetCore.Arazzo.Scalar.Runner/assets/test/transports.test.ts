@@ -1061,7 +1061,7 @@ describe('brokerTransport', () => {
     const act = brokerTransport().open({ ...target, channel: { address: 'hub' } }, { servers: { web: { protocol: 'ws' } } }, signal())
 
     // Assert
-    await expect(act).rejects.toThrow('“orderPlaced”: it is not on a Kafka, MQTT or AMQP broker')
+    await expect(act).rejects.toThrow('“orderPlaced”: it is not a SignalR hub, nor on a Kafka, MQTT or AMQP broker')
   })
 
   it('says what the app needs when there is no bridge, and tries again the next time', async () => {

@@ -55,7 +55,7 @@ the steps, and the workflow overview colors them.
 
 ![A finished run: the inputs as a table on the left; on the right every step with its status and duration, and the workflow outputs](../../images/arazzo/scalar-run-workflow.jpg)
 
-## HTTP and Kafka steps
+## HTTP, Kafka and SignalR steps
 
 - **HTTP steps** are called from the reader's browser, so another origin has to allow the page with CORS. With Scalar's
   [`proxyUrl`](https://scalar.com/products/api-references/configuration) set (`WithProxy`), they go through that proxy instead,
@@ -83,6 +83,18 @@ the steps, and the workflow overview colors them.
   is its `default`; a step whose address still lacks one fails. A channel is listened to as soon as its address is known, so
   one that takes the output of an earlier step only gets the messages before that with `AutoOffsetReset.Earliest`.
   `AllowChannels` takes whole names, so list every address or leave it out.
+- **SignalR steps** connect to the hub from the reader's browser, without the bridge: a channel with a SignalR binding, or on a
+  server with the protocol `signalr`. A hub on another origin has to allow the page with CORS, credentials included. All steps of
+  a run share one connection, opened before the first step, so a step that joins a group or subscribes counts for the steps
+  after it. When the connection drops, the steps waiting on it fail: the hub has forgotten the subscriptions.
+  - **Sending** calls the operation's hub method with the payload as its one argument, and fails when the method throws. A
+    step that names the channel works too when clients can call only one method on it. For a method that takes JSON as text, as Wolverine's hub
+    does, write the payload as text with the content type `text/plain`. Methods that answer with a stream can't be called, and a
+    method's return value isn't shown.
+  - **Receiving** takes the next message of any method the hub calls on its clients, or of the operation's when the step
+    names one. JSON sent as text is read as JSON. Hubs send all kinds of messages, so give the step a `correlationId`.
+  - **Credentials** are those of the AsyncAPI document, whose server has to declare its security. A bearer token is sent the way SignalR does;
+    an API key goes into the URL, as browsers send no headers with a WebSocket. Basic authentication isn't possible.
 
 ## Signing in
 

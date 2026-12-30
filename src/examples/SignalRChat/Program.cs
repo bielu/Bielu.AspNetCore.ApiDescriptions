@@ -1,4 +1,10 @@
-﻿using Bielu.AspNetCore.ApiCatalog;
+﻿using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bielu.Arazzo.Models;
+using Bielu.AspNetCore.ApiCatalog;
+using Bielu.AspNetCore.Arazzo.Extensions;
+using Bielu.AspNetCore.Arazzo.Scalar;
+using Bielu.AspNetCore.Arazzo.Scalar.Runner;
 using Bielu.AspNetCore.AsyncApi.Extensions;
 using Bielu.AspNetCore.AsyncApi.Extensions.Protocols.SignalR;
 using Bielu.AspNetCore.AsyncApi.Scalar.SignalR;
@@ -132,7 +138,39 @@ builder.Services.AddAsyncApi("signalr-secure", options =>
     });
 });
 
-// 2d. Let AI agents read both documents through an MCP server (experimental): they can find the hub methods to call
+// 2d. A workflow over the hub, to run from Scalar. Its steps share one connection: the hub only lets a connection
+// that joined a room send to it.
+builder.Services.AddArazzo(options => options
+    .WithInfo("Chat workflows", "1.0.0")
+    .AddAsyncApiSource("chat", "signalr")
+    .AddWorkflow("chatInARoom", workflow => workflow
+        .WithSummary("Chat in a room")
+        .WithDescription("Joins a room, sends it a message, and waits for the hub to send that message back.")
+        .WithInputs<ChatInARoomInputs>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+        .Step("join", step => step
+            .Operation("ChatHub_JoinRoom_Receive")
+            .WithDescription("Join the room.")
+            .PayloadExpression("$inputs.room"))
+        .Step("send", step => step
+            .Operation("ChatHub_SendToRoom_Receive")
+            .WithDescription("Send the message to everyone in the room.")
+            .Payload(new JsonObject
+            {
+                ["user"] = "$inputs.user",
+                ["text"] = "$inputs.text",
+                ["room"] = "$inputs.room",
+                ["sentAt"] = "2026-01-01T12:00:00Z",
+            }))
+        .Step("receive", step => step
+            .Channel("chat", "chatHub", ArazzoStepAction.Receive)
+            .WithDescription("Receive the message from the hub.")
+            .WithCorrelationId("$inputs.text")
+            .WithTimeout(10_000)
+            .SuccessCriteria("$message.payload#/room == $inputs.room")
+            .Output("text", "$message.payload#/text"))
+        .Output("text", "$steps.receive.outputs.text")));
+
+// 2e. Let AI agents read both documents through an MCP server (experimental): they can find the hub methods to call
 // and the messages to expect, with the hub path, call type and payload schemas, without the app's source.
 #pragma warning disable BIELUMCP001
 builder.Services.AddMcpServer()
@@ -157,17 +195,23 @@ app.MapHub<SecureChatHub>(SecureHubPath).RequireAuthorization();
 app.MapAsyncApi();      // GET /asyncapi/signalr.json  +  /asyncapi/signalr-secure.json
 // MCP server (streamable HTTP) over the same documents, listed in the API catalog alongside them.
 app.MapMcp("/mcp").WithApiCatalogItem("MCP server");
+app.MapArazzo();        // GET /arazzo/v1.json
 app.MapApiCatalog();    // GET /.well-known/api-catalog: the AsyncAPI documents and the MCP server
 
 // Serve the SignalR-enabled Scalar bundle (GET /scalar/signalr/plugin.js).
 app.MapScalarSignalRAssets();
+app.MapScalarArazzoAssets();
+app.MapScalarArazzoRunnerAssets();
 
 // Render both AsyncAPI documents with Scalar and wire the interactive SignalR console.
 app.MapScalarApiReference(options =>
 {
     options.AddAsyncApiDocument("signalr", "SignalR Chat", "/asyncapi/signalr.json");
     options.AddAsyncApiDocument("signalr-secure", "SignalR Chat (Secured)", "/asyncapi/signalr-secure.json");
+    options.AddArazzoDocument("v1", "Workflows");
     options.WithSignalRClient();
+    options.WithArazzo();
+    options.WithArazzoRunner();
 });
 
 app.Run();
@@ -186,6 +230,9 @@ static void Push(SignalROperationBinding binding, string target)
     binding.Target = target;
     binding.Direction = SignalRProtocol.Directions.ServerToClient;
 }
+
+/// <summary>What the chatInARoom workflow is started with.</summary>
+internal sealed record ChatInARoomInputs(string Room = "arazzo", string User = "ada", string Text = "Hello from Arazzo");
 
 // Exposed so integration tests can host this app with WebApplicationFactory<Program>.
 public partial class Program;
