@@ -152,7 +152,10 @@ const question = shallowRef<
  * The passwords this run was given, before it or when it asked, not to be shown. Not read from the form, which
  * may have been edited since while the run is still shown.
  */
-let secrets: string[] = []
+const secrets = ref<string[]>([])
+const hide = (found: string[]) => {
+  secrets.value = [...new Set([...secrets.value, ...found])]
+}
 
 const ask = (asked: Question) =>
   new Promise<Record<string, unknown>>((resolve, reject) => {
@@ -172,7 +175,7 @@ const ask = (asked: Question) =>
       },
       answer: (inputs) => {
         question.value = undefined
-        secrets.push(...passwordsIn(asked.document, asked.schema, inputs))
+        hide(passwordsIn(asked.document, asked.schema, inputs))
         resolve(inputs)
       },
     }
@@ -292,7 +295,7 @@ const run = async () => {
   }
   generatedUsed = true
   steps.splice(0)
-  secrets = passwordsIn(arazzo.value, schema.value, inputs)
+  secrets.value = passwordsIn(arazzo.value, schema.value, inputs)
   result.value = undefined
   running.value = true
   abort = new AbortController()
@@ -309,6 +312,7 @@ const run = async () => {
         props.ignoreProxy
           ? undefined
           : (props.options?.proxyUrl as string | undefined),
+        hide,
       ),
       channels: brokerTransport(props.brokerPath, credentials),
       steps,
@@ -316,9 +320,7 @@ const run = async () => {
       ask,
       // Also those nobody typed: a default, or what a step passes on.
       started: (document, workflow, given) =>
-        secrets.push(
-          ...passwordsIn(document, inputsSchema(document, workflow), given),
-        ),
+        hide(passwordsIn(document, inputsSchema(document, workflow), given)),
       askExtension: props.askExtension,
     })
   } finally {
@@ -332,12 +334,12 @@ const stop = () => abort?.abort(new Error('Stopped'))
 // Leaving the document ends the run: nothing would show it any more.
 onBeforeUnmount(stop)
 
-/** The run's passwords and the Authorization header, wherever they turn up in what is shown. */
-const mask = (value: unknown) => maskValue(value, secrets)
+/** The run's passwords and cookies, and the Authorization header, wherever they turn up in what is shown. */
+const mask = (value: unknown) => maskValue(value, secrets.value)
 
 /** The same for the URL of a request, where `names` are the parameters that hold credentials. */
 const maskSentUrl = (url: string, names: string[]) =>
-  maskUrl(url, secrets, names)
+  maskUrl(url, secrets.value, names)
 
 const title = computed(
   () => props.workflow?.summary || props.workflow?.workflowId || '',
