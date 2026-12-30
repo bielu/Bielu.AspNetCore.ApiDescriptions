@@ -377,6 +377,56 @@ describe('fetchTransport', () => {
       expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=s=1; ids=1,2' })
     })
 
+    const withCookie = (cookie: Record<string, string>, parameters: HttpCall['parameters'], hide?: (secrets: string[]) => void) =>
+      httpTransport(() => ({ schemes: ['key'], header: {}, query: {}, cookie }) as never, '/proxy', hide)({ target: operation('/orders'), root: { servers: [{ url: 'https://api.test/v1' }] }, parameters, signal: new AbortController().signal })
+
+    it('prefers a cookie in the header the step sets over the credential of that name', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      const exchange = await withCookie({ session: 'configured', key: 'k3y' }, [{ name: 'cookie', in: 'header', value: 'theme=dark; session=own' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=own; key=k3y' })
+      expect(exchange.auth!.secrets).toEqual(['Cookie'])
+    })
+
+    it('sends cookies named like what every object has', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      await withCookie({ constructor: 'c' } as never, [{ name: '__proto__', in: 'cookie', value: 'p' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': '__proto__=p; constructor=c' })
+    })
+
+    it.each([
+      ['theme', 'a; admin=1'],
+      ['theme', '漢'],
+      ['theme', 'a\r\nb'],
+      ['a=b', 'c'],
+      ['', 'c'],
+    ])('refuses a cookie that would not arrive as it is: %s=%s', async (name, value) => {
+      // Act + Assert
+      await expect(through('/proxy', undefined, [{ name, in: 'cookie', value }])).rejects.toThrow(`The cookie “${name}” cannot be sent`)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('names the cookies to hide before it makes the call', async () => {
+      // Arrange
+      const hide = vi.fn()
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      // Act
+      await withCookie({ key: 'k' }, [{ name: 'Cookie', in: 'header', value: 'session=abc=123; theme=on' }, { name: 'id', in: 'cookie', value: 'user-7' }], hide).catch(() => undefined)
+
+      // Assert
+      expect(hide.mock.calls).toEqual([[['k', 'abc=123', 'user-7']]])
+    })
+
     it.each([
       ['network failure\n', 503, { 'x-content-type-options': 'nosniff' }],
       ['Forbidden: Access to private addresses is not allowed. Please use a public domain name.\n', 403, {}],
