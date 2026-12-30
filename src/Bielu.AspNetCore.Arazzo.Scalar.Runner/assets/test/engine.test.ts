@@ -392,6 +392,31 @@ describe('runWorkflow: what stops it before it starts', () => {
     expect(steps.map((step) => step.label)).toEqual(['send chat', 'receive chat'])
   })
 
+  it.each(['reserve', 'onStock'])('waits to see the message of an observed step, and sends or takes nothing (%s)', async (operationId) => {
+    // Arrange
+    const receive = vi.fn(async () => ({ header: {}, payload: { sku: 'A' } }))
+    const { channels } = channelsWith({ receive })
+    const observed = { stepId: 'seen', operationId, 'x-observe': true, outputs: { sku: '$message.payload#/sku' } } as ArazzoStep
+
+    // Act
+    const { result, steps } = await run([workflow([observed, { stepId: 'taken', operationId: 'onStock' }])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['open stock'])
+    expect((receive.mock.calls as unknown[][]).map((call) => call[4])).toEqual([true, false])
+    expect(steps[0]).toMatchObject({ label: 'observe stock', outputs: { sku: 'A' } })
+  })
+
+  it('fails an observed step that makes a call, without making it', async () => {
+    // Act
+    const { result } = await run([workflow([{ stepId: 'call', operationId: 'a', 'x-observe': true } as ArazzoStep])])
+
+    // Assert
+    expect(result.error).toBe('Step call failed: Only a message on a channel can be observed, not a call')
+    expect(log).toEqual([])
+  })
+
   it.each([
     ['succeeds', answer(), 'succeeded'],
     ['fails', answer(500), 'failed'],

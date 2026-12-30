@@ -96,6 +96,11 @@ the steps, and the workflow overview colors them.
   - **Credentials** are those of the AsyncAPI document, whose server has to declare its security. A bearer token is sent the way SignalR does;
     an API key goes into the URL, as browsers send no headers with a WebSocket. Basic authentication isn't possible.
 
+## Messages between others
+
+A step whose message the reader neither sends nor receives, such as an event one service publishes for another, can be
+[observed](extensions-observe.md): the run waits until it sees the message.
+
 ## Signing in
 
 The page gets Scalar's own Authentication section, once for every source that declares

@@ -499,6 +499,24 @@ public sealed class ArazzoStepBuilder
     }
 
     /// <summary>
+    /// Says that others exchange this step's message, such as a service the caller only hears from later. A runner waits to
+    /// see it on the channel, and neither sends it nor takes it from a later step that receives it.
+    /// </summary>
+    /// <remarks>
+    /// Written as the <c>x-observe</c> extension, which <c>Bielu.AspNetCore.Arazzo.Scalar.Runner</c> understands. Another
+    /// runner carries the step out itself. Only for a step on an AsyncAPI channel: a call to an API can't be seen.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// .Step("publishOrder", step => step
+    ///     .Channel("events", "order-placed", ArazzoStepAction.Send)
+    ///     .WithDescription("The shop publishes the order.")
+    ///     .Observe())
+    /// </code>
+    /// </example>
+    public ArazzoStepBuilder Observe() => WithExtension("x-observe", true);
+
+    /// <summary>
     /// Goes to a step when the reader gives an answer to what <see cref="Ask"/> asked. Without a match, the
     /// workflow goes on with the next step.
     /// </summary>
