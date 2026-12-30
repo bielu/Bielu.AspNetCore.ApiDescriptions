@@ -70,8 +70,9 @@ public sealed class SignalRChatAgentWorkflowTests : IClassFixture<WebApplication
 
         // Assert
         var documents = Structured(result)["documents"]!.AsArray();
-        documents.Select(document => document!["name"]!.GetValue<string>()).ShouldBe(["signalr", "signalr-secure"], ignoreOrder: true);
-        documents.ShouldAllBe(document => document!["specificationVersion"]!.GetValue<string>() == "3.1.0");
+        documents.Select(document => document!["name"]!.GetValue<string>()).ShouldBe(["signalr", "signalr-secure", "v1"], ignoreOrder: true);
+        // The hubs in AsyncAPI, the workflow over them in Arazzo.
+        documents.ShouldAllBe(document => document!["specificationVersion"]!.GetValue<string>() == (document["name"]!.GetValue<string>() == "v1" ? "1.1.0" : "3.1.0"));
         documents.Single(document => document!["name"]!.GetValue<string>() == "signalr")!["title"]!.GetValue<string>().ShouldBe("SignalR Chat");
     }
 

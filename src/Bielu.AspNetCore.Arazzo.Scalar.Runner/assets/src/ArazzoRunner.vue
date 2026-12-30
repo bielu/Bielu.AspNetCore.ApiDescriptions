@@ -32,6 +32,7 @@ import { runProgressEvent } from '@bielu/scalar-arazzo/helpers/run-progress'
 import RunQuestion from './RunQuestion.vue'
 import RunStep from './RunStep.vue'
 import { maskUrl, maskValue, passwordsIn } from './secrets'
+import { channelTransport, signalrTransport } from './signalr'
 import { brokerTransport, httpTransport } from './transports'
 import { workflowAuth } from './workflow-auth'
 
@@ -310,7 +311,10 @@ const run = async () => {
           ? undefined
           : (props.options?.proxyUrl as string | undefined),
       ),
-      channels: brokerTransport(props.brokerPath, credentials),
+      channels: channelTransport(
+        brokerTransport(props.brokerPath, credentials),
+        signalrTransport(credentials),
+      ),
       steps,
       signal: abort.signal,
       ask,
