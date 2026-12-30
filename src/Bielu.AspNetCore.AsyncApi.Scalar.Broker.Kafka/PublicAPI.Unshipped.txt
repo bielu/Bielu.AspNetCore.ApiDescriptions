@@ -1,1 +1,19 @@
 ﻿#nullable enable
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaConnectionOptions.ReadPayload.get -> System.Func<Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<string?>>?
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaConnectionOptions.ReadPayload.set -> void
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.<Clone>$() -> Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload!
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Deconstruct(out string! Topic, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Headers, out System.ReadOnlyMemory<byte> Value) -> void
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Equals(Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload? other) -> bool
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Headers.init -> void
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.KafkaPayload(string! Topic, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Headers, System.ReadOnlyMemory<byte> Value) -> void
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Topic.get -> string!
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Topic.init -> void
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Value.get -> System.ReadOnlyMemory<byte>
+Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Value.init -> void
+override Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.Equals(object? obj) -> bool
+override Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.GetHashCode() -> int
+override Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.ToString() -> string!
+static Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.operator !=(Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload? left, Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload? right) -> bool
+static Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload.operator ==(Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload? left, Bielu.AspNetCore.AsyncApi.Scalar.Broker.Kafka.KafkaPayload? right) -> bool

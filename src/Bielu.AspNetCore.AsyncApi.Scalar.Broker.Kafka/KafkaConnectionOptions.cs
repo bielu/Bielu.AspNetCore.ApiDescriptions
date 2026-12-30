@@ -24,4 +24,21 @@ public sealed class KafkaConnectionOptions
     /// console will move a real consumer group's committed offsets.
     /// </remarks>
     public Action<ConsumerConfig>? ConfigureConsumer { get; set; }
+
+    /// <summary>
+    /// Turns the value of a tailed message into text, for topics that carry something else than text, such as Avro or
+    /// Protobuf. Return JSON to have the console format it and Arazzo workflows read its fields, or <see langword="null" />
+    /// for a message to be read as UTF-8, which every message is when this isn't set.
+    /// </summary>
+    /// <remarks>
+    /// A message this throws for is shown as its length and the exception's message, and tailing goes on. Called for
+    /// one message at a time per tail, but by several tails at once. Publishing always sends text.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// connection.ReadPayload = (payload, _) => ValueTask.FromResult(
+    ///     payload.Topic == "orders" ? OrderPlaced.Decode(payload.Value).ToJson() : null);
+    /// </code>
+    /// </example>
+    public Func<KafkaPayload, CancellationToken, ValueTask<string?>>? ReadPayload { get; set; }
 }

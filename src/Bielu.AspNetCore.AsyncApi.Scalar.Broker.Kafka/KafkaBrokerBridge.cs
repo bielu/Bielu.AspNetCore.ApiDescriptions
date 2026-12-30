@@ -64,7 +64,7 @@ internal sealed class KafkaBrokerBridge(string bootstrapServers, KafkaConnection
         };
         options.ConfigureConsumer?.Invoke(config);
 
-        using var consumer = new ConsumerBuilder<string?, string>(config).Build();
+        using var consumer = new ConsumerBuilder<string?, byte[]?>(config).Build();
         consumer.Subscribe(request.Channel);
 
         try
@@ -83,14 +83,7 @@ internal sealed class KafkaBrokerBridge(string bootstrapServers, KafkaConnection
                     continue;
                 }
 
-                yield return new BrokerMessage(
-                    result.Topic,
-                    result.Message.Key,
-                    Headers(result.Message.Headers),
-                    result.Message.Value,
-                    result.Message.Timestamp.UtcDateTime,
-                    result.Partition.Value,
-                    result.Offset.Value);
+                yield return await ReadAsync(result, cancellationToken);
             }
         }
         finally
@@ -98,6 +91,45 @@ internal sealed class KafkaBrokerBridge(string bootstrapServers, KafkaConnection
             // Leave the group promptly instead of waiting for the session timeout to expire.
             consumer.Close();
         }
+    }
+
+    /// <summary>What the console shows of a consumed message.</summary>
+    internal async Task<BrokerMessage> ReadAsync(ConsumeResult<string?, byte[]?> result, CancellationToken cancellationToken)
+    {
+        var headers = Headers(result.Message.Headers);
+        return new BrokerMessage(
+            result.Topic,
+            result.Message.Key,
+            headers,
+            await PayloadAsync(result.Topic, headers, result.Message.Value, cancellationToken),
+            result.Message.Timestamp.UtcDateTime,
+            result.Partition.Value,
+            result.Offset.Value);
+    }
+
+    private async Task<string> PayloadAsync(string topic, Dictionary<string, string> headers, byte[]? value, CancellationToken cancellationToken)
+    {
+        if (value is null)
+        {
+            // A tombstone: as Confluent's own string deserializer has it.
+            return null!;
+        }
+
+        try
+        {
+            if (options.ReadPayload is { } read
+                && await read(new KafkaPayload(topic, headers, value), cancellationToken) is { } text)
+            {
+                return text;
+            }
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // One message the app can't read must not end the tail for those after it.
+            return $"<{value.Length} bytes, not read: {exception.Message}>";
+        }
+
+        return Encoding.UTF8.GetString(value);
     }
 
     private static Dictionary<string, string> Headers(Confluent.Kafka.Headers? headers)
