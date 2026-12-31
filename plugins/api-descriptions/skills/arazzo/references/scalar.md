@@ -50,7 +50,7 @@ Opt-in: a **Run** button on every workflow, which makes real HTTP calls from the
 - ASP.NET Core: add `Bielu.AspNetCore.Arazzo.Scalar.Runner`, then `app.MapScalarArazzoRunnerAssets()` and `.WithArazzoRunner()` next to `.WithArazzo()`.
 - Aspire AppHost: add `Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire` and call `.WithArazzoRunner()` next to `.WithArazzo()` on the Scalar resource. For Kafka steps use `.WithArazzoRunnerOptions(runner => runner.BrokerPath = "http://localhost:5000/bielu/scalar/broker")` instead: an absolute URL of the app, which has to allow the page with CORS.
 
-Cookies are only sent through a Scalar proxy (`ProxyUrl`). The proxy built into the Scalar.Aspire container does not send them.
+Cookie parameters (`in: cookie`) and API keys in a cookie are only sent through a Scalar proxy (`ProxyUrl`); the proxy built into the Scalar.Aspire container does not send them. Cookies the browser itself has for the page's own origin need no proxy.
 
 ## Without .NET
 

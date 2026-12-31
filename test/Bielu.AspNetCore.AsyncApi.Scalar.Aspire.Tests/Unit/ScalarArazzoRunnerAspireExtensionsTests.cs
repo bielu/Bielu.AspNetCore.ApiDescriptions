@@ -79,7 +79,7 @@ public class ScalarArazzoRunnerAspireExtensionsTests
         var pluginUrls = await GetPluginUrlsAsync(scalar => scalar.WithArazzoRunnerOptions(runner =>
         {
             runner.PluginUrl = "https://cdn.example.com/runner.mjs?v=2#top";
-            runner.BrokerPath = "http://localhost:5000/broker?a=1&b=2";
+            runner.BrokerPath = "http://localhost:5000/a&b=c/broker";
             runner.AskExtension = "x-question";
             runner.IgnoreProxy = true;
         }));
@@ -88,7 +88,7 @@ public class ScalarArazzoRunnerAspireExtensionsTests
         var url = new Uri(pluginUrls.ShouldHaveSingleItem());
         var query = System.Web.HttpUtility.ParseQueryString(url.Query);
         query["v"].ShouldBe("2");
-        query["brokerPath"].ShouldBe("http://localhost:5000/broker?a=1&b=2");
+        query["brokerPath"].ShouldBe("http://localhost:5000/a&b=c/broker");
         query["askExtension"].ShouldBe("x-question");
         query["ignoreProxy"].ShouldBe("true");
         url.Fragment.ShouldBe("#top");
@@ -107,6 +107,21 @@ public class ScalarArazzoRunnerAspireExtensionsTests
         // Act & Assert
         Should.Throw<ArgumentException>(() => scalar.WithArazzoRunnerOptions(runner => runner.BrokerPath = brokerPath))
             .Message.ShouldContain("is not an absolute HTTP URL");
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5000/broker?a=1")]
+    [InlineData("http://localhost:5000/broker?")]
+    [InlineData("https://localhost:5000/broker#top")]
+    public async Task WithArazzoRunnerOptions_BrokerPathWithQueryOrFragment_Throws(string brokerPath)
+    {
+        // Arrange
+        await using var builder = DistributedApplicationTestingBuilder.Create();
+        var scalar = builder.AddScalarApiReference();
+
+        // Act & Assert
+        Should.Throw<ArgumentException>(() => scalar.WithArazzoRunnerOptions(runner => runner.BrokerPath = brokerPath))
+            .Message.ShouldContain("has a query or fragment");
     }
 
     [Fact]
