@@ -37,6 +37,14 @@ export const optionsFromPage = (): ArazzoRunnerOptions => {
   return options?.ignoreProxy === true ? { ignoreProxy: true } : {}
 }
 
+/** Reads the options from the plugin module's own URL (`scalar-plugin.mjs?brokerPath=…`), all that `pluginUrls` offers. */
+export const optionsFromModuleUrl = (moduleUrl: string): ArazzoRunnerOptions => {
+  const query = new URL(moduleUrl).searchParams
+  const brokerPath = query.get('brokerPath')
+  const askExtension = query.get('askExtension')
+  return { ...(brokerPath ? { brokerPath } : {}), ...(askExtension && /^x-./.test(askExtension) ? { askExtension } : {}), ...(query.get('ignoreProxy') === 'true' ? { ignoreProxy: true } : {}) }
+}
+
 /** A view the plugin contributes, structurally matching `ActionViewComponent` of scalar/scalar#11558. */
 export type ArazzoRunnerView = { component: unknown; renderer?: unknown; props?: Record<string, unknown> }
 

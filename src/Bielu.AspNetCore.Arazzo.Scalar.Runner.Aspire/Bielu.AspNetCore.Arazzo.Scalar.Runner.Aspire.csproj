@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(BieluTargetFrameworks)</TargetFrameworks>
+        <IsAspireHost>false</IsAspireHost>
+        <RootNamespace>Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire</RootNamespace>
+        <Description>Aspire hosting helper that lets readers run Arazzo workflows from a Scalar.Aspire API Reference resource by pointing it at the @bielu/scalar-arazzo-runner bundle.</Description>
+        <PackageTags>scalar;arazzo;workflows;runner;aspire;api-reference</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Scalar.Aspire" />
+        <PackageReference Include="MessagePack" />
+        <PackageReference Include="YamlDotNet" />
+    </ItemGroup>
+
+    <!-- Generates the ScalarPluginBundleVersion constant from the npm package's version, so
+         DefaultPluginUrl pins the @bielu/scalar-arazzo-runner version released from this commit. -->
+    <PropertyGroup>
+        <ScalarPluginPackageJsonPath>$(MSBuildProjectDirectory)/../Bielu.AspNetCore.Arazzo.Scalar.Runner/assets/package.json</ScalarPluginPackageJsonPath>
+    </PropertyGroup>
+    <Import Project="..\Bielu.AspNetCore.AsyncApi.Scalar\build\ScalarPluginBundleVersion.targets" />
+
+    <ItemGroup>
+        <!-- The view the Run button is in: installing the runner is enough, and brings one that has a place for the button. -->
+        <ProjectReference Include="..\Bielu.AspNetCore.Arazzo.Scalar.Aspire\Bielu.AspNetCore.Arazzo.Scalar.Aspire.csproj" />
+        <!-- Validates the plugin options and passes them to the bundle, shared with the document-type plugins. -->
+        <ProjectReference Include="..\Bielu.AspNetCore.Scalar.Plugins.Shared\Bielu.AspNetCore.Scalar.Plugins.Shared.csproj" />
+    </ItemGroup>
+
+</Project>
