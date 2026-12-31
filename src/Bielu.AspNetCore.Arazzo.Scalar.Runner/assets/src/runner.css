@@ -101,3 +101,8 @@ bielu-arazzo-runner {
     animation: none;
   }
 }
+
+/* What the sign-in prompt covers stays readable, but is not to be used. */
+.bielu-arazzo-runner-modal .bar-sign-in-backdrop {
+  background: color-mix(in srgb, var(--scalar-background-1) 70%, transparent);
+}
