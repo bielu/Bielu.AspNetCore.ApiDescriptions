@@ -171,6 +171,17 @@ describe('signalrTransport', () => {
     expect((await transport.receive(channelOf(root), root, undefined, signal())).payload).toEqual({ data: { caseId: 'W-1' } })
   })
 
+  it('leaves a message it only looks at for the step that receives it', async () => {
+    const transport = signalrTransport()
+    await transport.open(channelOf(root), root, signal())
+    connections[0]!.push('ReceiveMessage', 'hello')
+
+    const seen = await transport.receive(channelOf(root), root, undefined, signal(), new Set())
+    const received = await transport.receive(channelOf(root), root, undefined, signal())
+
+    expect([seen.payload, received.payload]).toEqual(['hello', 'hello'])
+  })
+
   it('reads JSON sent as text, and gives several arguments as a list', async () => {
     const transport = signalrTransport()
     await transport.open(channelOf(root), root, signal())

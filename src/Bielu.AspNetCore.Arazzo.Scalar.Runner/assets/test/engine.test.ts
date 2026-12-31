@@ -392,6 +392,64 @@ describe('runWorkflow: what stops it before it starts', () => {
     expect(steps.map((step) => step.label)).toEqual(['send chat', 'receive chat'])
   })
 
+  it.each(['reserve', 'onStock'])('waits to see the message of an observed step, and sends or takes nothing (%s)', async (operationId) => {
+    // Arrange
+    const receive = vi.fn(async () => ({ header: {}, payload: { sku: 'A' } }))
+    const { channels } = channelsWith({ receive })
+    const observed = { stepId: 'seen', operationId, 'x-observe': true, outputs: { sku: '$message.payload#/sku' } } as ArazzoStep
+
+    // Act
+    const { result, steps } = await run([workflow([observed, { stepId: 'taken', operationId: 'onStock' }])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['open stock'])
+    expect((receive.mock.calls as unknown[][]).map((call) => call[4] instanceof Set)).toEqual([true, false])
+    expect(steps[0]).toMatchObject({ label: 'observe stock', outputs: { sku: 'A' } })
+  })
+
+  it('sees another message when an observed step is retried, and the same one as another step', async () => {
+    // Arrange
+    const messages = ['pending', 'ready'].map((state) => ({ header: {}, payload: { state } }))
+    const receive: ChannelTransport['receive'] = async (_target, _root, _correlation, _signal, seen) => {
+      const message = messages.find((candidate) => !seen!.has(candidate))!
+      seen!.add(message)
+      return message
+    }
+    const { channels } = channelsWith({ receive })
+    const observe = (stepId: string, more: Partial<ArazzoStep> = {}) => ({ stepId, operationId: 'reserve', 'x-observe': true, outputs: { state: '$message.payload#/state' }, ...more }) as ArazzoStep
+    const ready = observe('ready', { successCriteria: [{ condition: "$message.payload#/state == 'ready'" }], onFailure: [{ name: 'again', type: 'retry', retryLimit: 1 }] as ArazzoStep['onFailure'] })
+
+    // Act
+    const { result, steps } = await run([workflow([ready, observe('other')])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(steps.map((step) => [step.attempt, step.outputs])).toEqual([[2, { state: 'ready' }], [1, { state: 'pending' }]])
+  })
+
+  it('needs no values for the message of an observed step', async () => {
+    // Arrange
+    const { channels } = channelsWith({ receive: async () => ({ header: {}, payload: {} }) })
+    const observed = { stepId: 'seen', operationId: 'reserve', 'x-observe': true, requestBody: { payload: '$inputs.gone', replacements: [{ target: '/id', value: 1 }] } } as ArazzoStep
+
+    // Act
+    const { result, steps } = await run([workflow([observed])], { channels })
+
+    // Assert
+    expect(result.error).toBeUndefined()
+    expect(steps[0]!.missing).toEqual([])
+  })
+
+  it('fails an observed step that makes a call, without making it', async () => {
+    // Act
+    const { result } = await run([workflow([{ stepId: 'call', operationId: 'a', 'x-observe': true } as ArazzoStep])])
+
+    // Assert
+    expect(result.error).toBe('Step call failed: Only a message on a channel can be observed, not a call')
+    expect(log).toEqual([])
+  })
+
   it.each([
     ['succeeds', answer(), 'succeeded'],
     ['fails', answer(500), 'failed'],

@@ -33,8 +33,8 @@ export type ChannelTransport = {
   /** Starts listening. Rejects when the channel cannot be reached, which fails the steps that receive from it. */
   open: (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => Promise<void>
   send: (target: ChannelTarget, root: AnyRecord, message: ChannelMessage, signal: AbortSignal) => Promise<void>
-  /** The next message not received yet, answering `correlation` when it is given. */
-  receive: (target: ChannelTarget, root: AnyRecord, correlation: unknown, signal: AbortSignal) => Promise<ChannelMessage>
+  /** The next message not received yet, answering `correlation` when it is given. With `seen` it is left to be received, and the next one that is not in there yet. */
+  receive: (target: ChannelTarget, root: AnyRecord, correlation: unknown, signal: AbortSignal, seen?: Set<unknown>) => Promise<ChannelMessage>
   /** Ends what is still open once the run has ended, however it did. */
   close?: () => void
 }
@@ -648,13 +648,13 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
         throw new Error(`Cannot send to ${address}: ${await problem(response)}`)
       }
     },
-    receive: async (target, root, correlation, signal) => {
+    receive: async (target, root, correlation, signal, seen) => {
       const located = await locate(target, root, signal)
       const listener = listeners.get(keyOf(located, root))
       if (!listener) {
         throw new Error(`Nothing listens on ${located.address}`)
       }
-      return listener.inbox.next((message) => correlation === undefined || answers(message, correlation), signal)
+      return listener.inbox.next((message) => correlation === undefined || answers(message, correlation), signal, seen)
     },
   }
 }

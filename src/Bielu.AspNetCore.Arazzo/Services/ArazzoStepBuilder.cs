@@ -124,7 +124,7 @@ public sealed class ArazzoStepBuilder
     public ArazzoStepBuilder Channel(string sourceName, string channelName, ArazzoStepAction action, bool dynamic) =>
         Channel(sourceName, channelName, action);
 
-    /// <summary>Links this step's channel action to a <c>correlationId</c> defined in the AsyncAPI document. Only applicable when the step's action is "receive".</summary>
+    /// <summary>Links this step's channel action to a <c>correlationId</c> defined in the AsyncAPI document. Only applicable when the step's action is "receive", or when it is observed (<see cref="Observe"/>).</summary>
     public ArazzoStepBuilder WithCorrelationId(string correlationId)
     {
         ArgumentException.ThrowIfNullOrEmpty(correlationId);
@@ -497,6 +497,24 @@ public sealed class ArazzoStepBuilder
         Question = new ArazzoStepQuestion(message, [.. inputs]);
         return WithExtension(ArazzoStepQuestion.ExtensionName, Question.ToExtension());
     }
+
+    /// <summary>
+    /// Says that others exchange this step's message, such as a service the caller only hears from later. A runner waits to
+    /// see it on the channel, and neither sends it nor takes it from a later step that receives it.
+    /// </summary>
+    /// <remarks>
+    /// Written as the <c>x-observe</c> extension, which <c>Bielu.AspNetCore.Arazzo.Scalar.Runner</c> understands. Another
+    /// runner carries the step out itself. Only for a step on an AsyncAPI channel: a call to an API can't be seen.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// .Step("publishOrder", step => step
+    ///     .Channel("events", "order-placed", ArazzoStepAction.Send)
+    ///     .WithDescription("The shop publishes the order.")
+    ///     .Observe())
+    /// </code>
+    /// </example>
+    public ArazzoStepBuilder Observe() => WithExtension("x-observe", true);
 
     /// <summary>
     /// Goes to a step when the reader gives an answer to what <see cref="Ask"/> asked. Without a match, the
