@@ -22,6 +22,29 @@ app.MapScalarApiReference(options => options
     .WithArazzoRunner());
 ```
 
+## .NET Aspire
+
+`Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire` does the same for the Scalar resource of an AppHost, and brings
+`Bielu.AspNetCore.Arazzo.Scalar.Aspire` along. The app itself needs neither runner package.
+
+```csharp
+builder.AddScalarApiReference()
+    .WithArazzo()
+    .WithArazzoRunner()
+    .WithApiReference(api, options => options
+        .AddDocument("v1", "Shop")
+        .AddArazzoDocument("v1", "Workflows"));
+```
+
+Kafka steps go through the app's broker bridge, which the Scalar container doesn't serve. Give its URL with
+`WithArazzoRunnerOptions(runner => runner.BrokerPath = "http://localhost:5000/bielu/scalar/broker")` instead of
+`WithArazzoRunner()`, and allow the page with CORS in the app.
+
+HTTP steps go through the container's own proxy, which is on by default. It doesn't send cookies: it passes Scalar's
+`X-Scalar-Cookie` header on as it is, so an API that needs a cookie turns the call down, as it does Scalar's own Test Request.
+Set `ProxyUrl` to a [Scalar proxy](https://github.com/scalar/scalar/tree/main/projects/proxy-scalar-com) for those.
+`IgnoreProxy`, described below, is an option of `WithArazzoRunnerOptions` here too.
+
 ## The run dialog
 
 **Run** opens a dialog laid out like Scalar's own Test Request. **Inputs** has a row for each of the workflow's
@@ -97,8 +120,6 @@ namespace the XML itself declares for it. As in any XPath, a name without one me
 namespace write `*:order`. A replacement sets the text of the elements or attributes it selects.
 
 ## Limits
-
-There is no `.Aspire` package for the runner.
 
 When a `retry` action names a step or workflow to run first and that fails or isn't found, the run fails without trying the
 step again. It doesn't try again either when the named step now chooses another action than before: the run follows that one.

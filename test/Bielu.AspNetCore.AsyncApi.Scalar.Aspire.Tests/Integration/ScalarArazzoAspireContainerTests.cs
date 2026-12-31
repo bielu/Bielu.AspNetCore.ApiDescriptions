@@ -3,6 +3,7 @@ using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
 using Bielu.AspNetCore.Arazzo.Scalar.Aspire;
+using Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire;
 using Bielu.AspNetCore.Arazzo.Scalar.Tests.Browser;
 using Bielu.AspNetCore.AsyncApi.Scalar.Aspire.Tests.Fixtures;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +26,74 @@ namespace Bielu.AspNetCore.AsyncApi.Scalar.Aspire.Tests.Integration;
 public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
 {
     [DockerFact]
-    public async Task WithArazzoOptions_ContainerLoadsTheConfiguredModuleAndShowsPages()
+    public Task WithArazzoOptions_ContainerLoadsTheConfiguredModuleAndShowsPages() => InScalarAsync(
+        "v1",
+        (scalar, host) => scalar.WithArazzoOptions(arazzo =>
+        {
+            arazzo.PluginUrl = $"{host}/plugins/scalar-plugin.mjs?build=fixture#top";
+            arazzo.EndLabelExtension = "x-test-end";
+            arazzo.PagesExtension = "x-test-pages";
+            arazzo.PageExtension = "x-test-page";
+            arazzo.LabelExtension = "x-test-label";
+        }),
+        async (page, modules) =>
+        {
+            // Act
+            // The overview offers its views as tabs (#324).
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Pages", Exact = true }).First.ClickAsync();
+
+            // Assert: the module the browser asked for is the configured one, with every option and the custom query.
+            var requested = new Uri(modules.ShouldHaveSingleItem());
+            var query = System.Web.HttpUtility.ParseQueryString(requested.Query);
+            query["build"].ShouldBe("fixture");
+            query["endLabelExtension"].ShouldBe("x-test-end");
+            query["pagesExtension"].ShouldBe("x-test-pages");
+            query["pageExtension"].ShouldBe("x-test-page");
+            query["labelExtension"].ShouldBe("x-test-label");
+
+            // ... and the module read them back: the Pages view shows the configured page and label.
+            var overview = page.Locator(".bielu-arazzo .ba-overview").First;
+            (await overview.Locator(".ba-diagram-band-title text").AllTextContentsAsync()).ShouldContain("Checkout page · /checkout");
+            (await overview.Locator("[data-node-id='create'] > text").First.TextContentAsync()).ShouldBe("Place the order");
+            (await overview.Locator(".ba-diagram-node-failure > text").First.TextContentAsync()).ShouldBe("Declined page");
+        });
+
+    /// <summary>
+    /// The runner's module next to the view's: a workflow that signs in through the one it depends on, reads the session
+    /// from XML, and sends it on. The app is called by its name in Aspire, so this only works through the container's proxy.
+    /// </summary>
+    [DockerFact]
+    public Task WithArazzoRunner_ContainerRunsAWorkflowThroughItsProxy() => InScalarAsync(
+        "run",
+        (scalar, host) => scalar
+            .WithArazzo($"{host}/plugins/scalar-plugin.mjs")
+            .WithArazzoRunner($"{host}/plugins/runner.mjs"),
+        async (page, _) =>
+        {
+            // The OpenAPI document is loaded after the workflows: a step shows the path it calls once it is there.
+            await page.GetByText("/account").First.WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 30_000 });
+
+            // Act
+            await page.GetByRole(AriaRole.Button, new() { Name = "Run workflow readAccount" }).First.ClickAsync();
+            await page.Locator(".bar-run").ClickAsync();
+            var run = page.Locator(".bar-panel[data-run-status='succeeded'], .bar-panel[data-run-status='failed']");
+            await run.WaitForAsync(new() { Timeout = 60_000 });
+            output.WriteLine(await run.InnerTextAsync());
+
+            // Assert
+            (await run.GetAttributeAsync("data-run-status")).ShouldBe("succeeded");
+            var steps = await page.Locator(".bar-step").EvaluateAllAsync<string[]>("steps => steps.map(step => step.dataset.step + ' ' + step.dataset.status)");
+            steps.ShouldBe(["←signIn/open succeeded", "read succeeded"]);
+        });
+
+    /// <summary>
+    /// Opens the Arazzo document <paramref name="documentName" /> in a browser, in a Scalar container that
+    /// <paramref name="configure" /> gets with the URL of the host its plugin modules are at.
+    /// </summary>
+    private async Task InScalarAsync(
+        string documentName,
+        Action<IResourceBuilder<ScalarResource>, string> configure,
+        Func<IPage, ConcurrentQueue<string>, Task> actAndAssert)
     {
         if (BrowserAvailability.LaunchOptions is not { } launchOptions)
         {
@@ -39,7 +107,6 @@ public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
         // Arrange: Aspire runs the API (a file-based app serving the documents and the built plugin module) on a fixed
         // port, so the plugin URL can name it before the app starts.
         var port = FreePort();
-        var pluginUrl = $"http://localhost:{port}/plugins/scalar-plugin.mjs?build=fixture#top";
 
         await using var builder = DistributedApplicationTestingBuilder.Create();
 #pragma warning disable ASPIRECSHARPAPPS001 // File-based apps are in preview; this one is only a test fixture.
@@ -48,27 +115,21 @@ public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
             // Every interface, not only loopback: on Linux the Scalar container reaches the host through the Docker
             // bridge, which a loopback-only listener refuses (Docker Desktop forwards to loopback, so it hid this).
             .WithEnvironment("ASPNETCORE_URLS", "http://*:" + port)
-            .WithEnvironment("PLUGIN_MODULE", FindBuiltModule())
+            .WithEnvironment("PLUGIN_MODULE", FindBuiltModule("Bielu.AspNetCore.Arazzo.Scalar"))
+            .WithEnvironment("RUNNER_MODULE", FindBuiltModule("Bielu.AspNetCore.Arazzo.Scalar.Runner"))
             // A file-based app reports Running while `dotnet run` still builds it: wait until it really serves, or
             // the browser asks for the plugin module before anything listens and never asks again.
             .WithHttpHealthCheck("/openapi/v1.json");
 #pragma warning restore ASPIRECSHARPAPPS001
-        builder.AddScalarApiReference("scalar")
-            .WithArazzoOptions(arazzo =>
-            {
-                arazzo.PluginUrl = pluginUrl;
-                arazzo.EndLabelExtension = "x-test-end";
-                arazzo.PagesExtension = "x-test-pages";
-                arazzo.PageExtension = "x-test-page";
-                arazzo.LabelExtension = "x-test-label";
-            })
-            .WithApiReference(api, (options, _) =>
-            {
-                options
-                    .AddDocument("v1", "Shop", "/openapi/{documentName}.json")
-                    .AddArazzoDocument("v1", "Workflows", isDefault: true);
-                return Task.CompletedTask;
-            });
+        var scalar = builder.AddScalarApiReference("scalar");
+        configure(scalar, $"http://localhost:{port}");
+        scalar.WithApiReference(api, (options, _) =>
+        {
+            options
+                .AddDocument("v1", "Shop", "/openapi/{documentName}.json")
+                .AddArazzoDocument(documentName, "Workflows", isDefault: true);
+            return Task.CompletedTask;
+        });
 
         // The resources' own logs, and the orchestrator's, go to the test output, so a failure to start says why.
         builder.Services.AddLogging(logging => logging.AddProvider(new TestOutputLoggerProvider(output)));
@@ -97,7 +158,6 @@ public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
         page.Console += (_, message) => output.WriteLine($"[browser {message.Type}] {message.Text}");
         page.RequestFailed += (_, request) => output.WriteLine($"[browser request failed] {request.Url}: {request.Failure}");
 
-        // Act
         await page.GotoAsync(scalarUrl.ToString());
         try
         {
@@ -110,23 +170,8 @@ public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
             output.WriteLine($"Page {page.Url}: {await page.Locator("body").InnerTextAsync()}");
             throw;
         }
-        // The overview offers its views as tabs (#324).
-        await page.GetByRole(AriaRole.Tab, new() { Name = "Pages", Exact = true }).First.ClickAsync();
 
-        // Assert: the module the browser asked for is the configured one, with every option and the custom query.
-        var requested = new Uri(modules.ShouldHaveSingleItem());
-        var query = System.Web.HttpUtility.ParseQueryString(requested.Query);
-        query["build"].ShouldBe("fixture");
-        query["endLabelExtension"].ShouldBe("x-test-end");
-        query["pagesExtension"].ShouldBe("x-test-pages");
-        query["pageExtension"].ShouldBe("x-test-page");
-        query["labelExtension"].ShouldBe("x-test-label");
-
-        // ... and the module read them back: the Pages view shows the configured page and label.
-        var overview = page.Locator(".bielu-arazzo .ba-overview").First;
-        (await overview.Locator(".ba-diagram-band-title text").AllTextContentsAsync()).ShouldContain("Checkout page · /checkout");
-        (await overview.Locator("[data-node-id='create'] > text").First.TextContentAsync()).ShouldBe("Place the order");
-        (await overview.Locator(".ba-diagram-node-failure > text").First.TextContentAsync()).ShouldBe("Declined page");
+        await actAndAssert(page, modules);
     }
 
     /// <summary>
@@ -159,14 +204,14 @@ public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The plugin module the npm package ships, built from this repository. Building
-    /// <c>Bielu.AspNetCore.Arazzo.Scalar</c> (or the solution) produces it.
+    /// The plugin module an npm package ships, built from this repository. Building the .NET project it is in (or the
+    /// solution) produces it.
     /// </summary>
-    private static string FindBuiltModule()
+    private static string FindBuiltModule(string project)
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
-            var candidate = Path.Combine(directory.FullName, "src", "Bielu.AspNetCore.Arazzo.Scalar", "assets", "dist", "scalar-plugin.mjs");
+            var candidate = Path.Combine(directory.FullName, "src", project, "assets", "dist", "scalar-plugin.mjs");
             if (File.Exists(candidate))
             {
                 return candidate;
@@ -174,6 +219,6 @@ public class ScalarArazzoAspireContainerTests(ITestOutputHelper output)
         }
 
         throw new FileNotFoundException(
-            "dist/scalar-plugin.mjs was not found: build src/Bielu.AspNetCore.Arazzo.Scalar first, which runs the npm build.");
+            $"dist/scalar-plugin.mjs was not found: build src/{project} first, which runs the npm build.");
     }
 }

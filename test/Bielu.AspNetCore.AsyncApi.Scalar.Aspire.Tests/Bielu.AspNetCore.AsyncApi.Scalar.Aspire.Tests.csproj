@@ -44,6 +44,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bielu.AspNetCore.Arazzo.Scalar.Aspire\Bielu.AspNetCore.Arazzo.Scalar.Aspire.csproj" IsAspireProjectResource="false" />
+    <ProjectReference Include="..\..\src\Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire\Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire.csproj" IsAspireProjectResource="false" />
     <ProjectReference Include="..\..\src\Bielu.AspNetCore.LikeC4.Scalar.Aspire\Bielu.AspNetCore.LikeC4.Scalar.Aspire.csproj" IsAspireProjectResource="false" />
     <ProjectReference Include="..\..\src\Bielu.AspNetCore.OpenRpc.Scalar.Aspire\Bielu.AspNetCore.OpenRpc.Scalar.Aspire.csproj" IsAspireProjectResource="false" />
     <ProjectReference Include="..\..\src\Bielu.AspNetCore.AsyncApi.Scalar.Broker\Bielu.AspNetCore.AsyncApi.Scalar.Broker.csproj" IsAspireProjectResource="false" />

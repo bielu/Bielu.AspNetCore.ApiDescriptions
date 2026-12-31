@@ -16,3 +16,5 @@ app.MapScalarApiReference(options => options
 ```
 
 Steps on Kafka channels also need `Bielu.AspNetCore.AsyncApi.Scalar.Broker` and its Kafka driver.
+
+In an Aspire AppHost, use `Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire` instead.

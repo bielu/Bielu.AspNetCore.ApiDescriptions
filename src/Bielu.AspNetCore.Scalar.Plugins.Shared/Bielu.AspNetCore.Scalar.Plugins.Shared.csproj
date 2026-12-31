@@ -13,6 +13,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Bielu.AspNetCore.Arazzo.Scalar" />
         <InternalsVisibleTo Include="Bielu.AspNetCore.Arazzo.Scalar.Aspire" />
+        <InternalsVisibleTo Include="Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire" />
         <InternalsVisibleTo Include="Bielu.AspNetCore.LikeC4.Scalar" />
         <InternalsVisibleTo Include="Bielu.AspNetCore.LikeC4.Scalar.Aspire" />
         <InternalsVisibleTo Include="Bielu.AspNetCore.OpenRpc.Scalar" />
