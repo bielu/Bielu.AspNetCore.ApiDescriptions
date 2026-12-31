@@ -169,6 +169,88 @@ describe('resolveStepTarget', () => {
     })
   })
 
+  describe('a channel Scalar re-keyed when it upgraded an AsyncAPI 2.x document', () => {
+    // AsyncAPI 2.x keys a channel by its address. Scalar's upgrade to 3.x keys it by a slug and keeps the address.
+    const channelPath = '{$sourceDescriptions.eventsApi.url}#/channels/dev.pets.pet_adopted'
+    const upgraded = {
+      asyncapi: '3.1.0',
+      'x-original-aas-version': '2.6.0',
+      'x-scalar-original-source-url': '/asyncapi/v1.json',
+      channels: {
+        'dev-pets-pet-adopted': { address: 'dev.pets.pet_adopted' },
+        'pets-slash-adopted': { address: 'pets/adopted' },
+      },
+    }
+
+    it('resolves by the address the source document keys it by', () => {
+      // Arrange / Act
+      const target = resolveStepTarget(arazzo, { stepId: 's', channelPath }, { events: upgraded })
+
+      // Assert: the loaded document's own key, which its page in Scalar is found by
+      expect(target).toMatchObject({
+        kind: 'channel',
+        documentName: 'events',
+        channelName: 'dev-pets-pet-adopted',
+        channel: { address: 'dev.pets.pet_adopted' },
+      })
+    })
+
+    it('resolves an address with an escaped slash', () => {
+      // Arrange / Act
+      const target = resolveStepTarget(
+        arazzo,
+        { stepId: 's', channelPath: '{$sourceDescriptions.eventsApi.url}#/channels/pets~1adopted' },
+        { events: upgraded },
+      )
+
+      // Assert
+      expect(target).toMatchObject({ documentName: 'events', channelName: 'pets-slash-adopted' })
+    })
+
+    it.each([
+      ['orders~1created', 'orders-created', 'orders/created'],
+      ['orders-created', 'orders-created-2', 'orders-created'],
+      ['ref~1shared', 'ref-shared', 'ref/shared'],
+    ])('resolves %s when keys and addresses overlap, or the channel is a reference', (pointer, channelName, address) => {
+      // Arrange: what Scalar makes of the 2.x channels orders/created, orders-created, and ref/shared with a $ref
+      const events = {
+        ...upgraded,
+        channels: {
+          'orders-created': { address: 'orders/created' },
+          'orders-created-2': { address: 'orders-created' },
+          'ref-shared': { address: 'ref/shared', $ref: '#/components/channels/shared', messages: {} },
+        },
+        components: { channels: { shared: { description: 'Shared' } } },
+      }
+
+      // Act
+      const target = resolveStepTarget(arazzo, { stepId: 's', channelPath: `{$sourceDescriptions.eventsApi.url}#/channels/${pointer}` }, { events })
+
+      // Assert
+      expect(target).toMatchObject({ documentName: 'events', channelName, channel: { address } })
+    })
+
+    it.each(['dev.pets.gone', 'dev-pets-pet-adopted'])('leaves an address the document does not have unresolved, also when it is the key of another (%s)', (address) => {
+      // Arrange / Act
+      const target = resolveStepTarget(
+        arazzo,
+        { stepId: 's', channelPath: `{$sourceDescriptions.eventsApi.url}#/channels/${address}` },
+        { events: upgraded },
+      )
+
+      // Assert
+      expect(target).toMatchObject({ kind: 'channel', documentName: undefined })
+    })
+
+    it('does not take an address for a key in a document written in AsyncAPI 3', () => {
+      // Arrange / Act
+      const target = resolveStepTarget(arazzo, { stepId: 's', channelPath }, { events: { ...upgraded, 'x-original-aas-version': '3.0.0' } })
+
+      // Assert
+      expect(target).toMatchObject({ kind: 'channel', documentName: undefined })
+    })
+  })
+
   it('resolves an operationPath', () => {
     // Arrange
     const operationPath = '{$sourceDescriptions.petsApi.url}#/paths/~1pets~1{id}/get'
