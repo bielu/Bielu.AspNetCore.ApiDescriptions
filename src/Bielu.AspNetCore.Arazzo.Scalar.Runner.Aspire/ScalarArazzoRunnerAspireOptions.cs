@@ -16,8 +16,8 @@ public sealed class ScalarArazzoRunnerAspireOptions
     /// <summary>
     /// Where the app serves the broker bridge (<c>MapScalarBrokerAssets()</c>), for steps on Kafka channels, such as
     /// <c>http://localhost:5000/bielu/scalar/broker</c>. The API Reference runs in a container of its own, so this has to
-    /// be an absolute URL the reader's browser can reach, and the app has to allow the page with CORS. When unset, only
-    /// steps over HTTP can run.
+    /// be an absolute URL the reader's browser can reach, without a query or fragment, and the app has to allow the page with
+    /// CORS. When unset, only steps over HTTP can run.
     /// </summary>
     public string? BrokerPath { get; set; }
 
