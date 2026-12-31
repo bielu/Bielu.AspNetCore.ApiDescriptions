@@ -458,7 +458,7 @@ async function* events(response: Response): AsyncGenerator<Bridged> {
   }
 }
 
-/** The connections of the bridge, and its clock when the run began. */
+/** The connections of the bridge, and what its clock said when the run began. */
 type Connections = { list: { name: string; protocol: string }[]; since: number }
 
 /** The one request for them, which every step that needs them waits for. */
@@ -473,10 +473,13 @@ type Listener = { ready: Promise<void>; messages: ChannelMessage[]; failure?: Er
  *
  * The bridge answers before its consumer has joined, so it has to read from the start of the topic (Kafka's
  * `AutoOffsetReset.Earliest`) for a message sent right away to be seen; what is older than the run is dropped here.
+ * Made anew for each run, when it starts.
  */
 export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: CredentialsProvider): ChannelTransport => {
   const base = new URL(basePath, location.href).href.replace(/\/+$/, '')
   const listeners = new Map<string, Listener>()
+  /** When the run began, by the browser's clock: the first channel may only be opened once an earlier step gave its address. */
+  const began = Date.now()
   let discovery: Discovery | undefined
 
   /** Calls the bridge as the broker console does: with the credentials entered for the AsyncAPI document. */
@@ -488,7 +491,6 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   }
 
   const askConnections = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
-    const asked = Date.now()
     const response = await call('connections', root, { signal })
     if (!response.ok) {
       throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
@@ -496,8 +498,8 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const answered = Date.now()
     // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
     const date = Date.parse(response.headers.get('date') ?? '')
-    // What was sent while the bridge took its time belongs to the run as well.
-    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
+    // What was sent before the bridge was asked, or while it took its time, belongs to the run as well.
+    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? began - 1000 : date - (answered - began) }
   }
 
   /** The bridge's connections, asked for once. Each step waits for no longer than its own `signal` lets it. */

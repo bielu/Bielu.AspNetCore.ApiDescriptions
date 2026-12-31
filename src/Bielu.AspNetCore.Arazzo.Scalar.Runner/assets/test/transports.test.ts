@@ -610,13 +610,13 @@ describe('brokerTransport', () => {
   }
 
   /** The bridge of ScalarBrokerEndpointRouteBuilderExtensions: its connections, a stream per tail, and what is published. */
-  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined } = {}) => {
+  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined, dated = true } = {}) => {
     const encoder = new TextEncoder()
     const streams: ReadableStreamDefaultController<Uint8Array>[] = []
     const published: AnyRecord[] = []
     fetchMock.mockImplementation(async (url, init) => {
       if (url.endsWith('/connections')) {
-        return reply(JSON.stringify(connections), { headers: { date: new Date(NOW).toUTCString() } })
+        return reply(JSON.stringify(connections), { headers: dated ? { date: new Date(NOW).toUTCString() } : {} })
       }
       if (url.includes('/tail?')) {
         const body = new ReadableStream<Uint8Array>({
@@ -771,9 +771,9 @@ describe('brokerTransport', () => {
   it('ignores what is older than the run', async () => {
     // Arrange
     const { write, frame } = bridge()
-    const transport = brokerTransport()
     // The time the bridge takes to answer belongs to the run too: none here, or the old message may be part of it.
     const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    const transport = brokerTransport()
     await transport.open(target, root, signal())
     clock.mockRestore()
     write(frame({ id: 'old' }, { timestamp: new Date(NOW - 1).toISOString() }) + frame({ id: 'new' }, { timestamp: new Date(NOW).toISOString() }))
@@ -783,6 +783,27 @@ describe('brokerTransport', () => {
 
     // Assert
     expect(message.payload).toEqual({ id: 'new' })
+  })
+
+  it.each([
+    ['by the clock of the bridge', {}],
+    ['by its own, when the bridge gives no time', { dated: false }],
+  ])('keeps what was sent during the run before its first channel was opened, %s', async (_, details) => {
+    // Arrange: the address is only known three seconds into the run, and the browser is an hour ahead of the bridge.
+    const { write, frame } = bridge(details)
+    const ahead = 'dated' in details ? 0 : 3_600_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW - 3000 + ahead)
+    const transport = brokerTransport()
+    clock.mockReturnValue(NOW + ahead)
+    await transport.open(target, root, signal())
+    clock.mockRestore()
+    write(frame({ id: 'old' }, { timestamp: new Date(NOW - 4001).toISOString() }) + frame({ id: 'early' }, { timestamp: new Date(NOW - 2000).toISOString() }))
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message.payload).toEqual({ id: 'early' })
   })
 
   it('fails with what an error frame says, after the messages before it', async () => {
