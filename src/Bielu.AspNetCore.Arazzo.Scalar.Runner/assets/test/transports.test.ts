@@ -377,6 +377,56 @@ describe('fetchTransport', () => {
       expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=s=1; ids=1,2' })
     })
 
+    const withCookie = (cookie: Record<string, string>, parameters: HttpCall['parameters'], hide?: (secrets: string[]) => void) =>
+      httpTransport(() => ({ schemes: ['key'], header: {}, query: {}, cookie }) as never, '/proxy', hide)({ target: operation('/orders'), root: { servers: [{ url: 'https://api.test/v1' }] }, parameters, signal: new AbortController().signal })
+
+    it('prefers a cookie in the header the step sets over the credential of that name', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      const exchange = await withCookie({ session: 'configured', key: 'k3y' }, [{ name: 'cookie', in: 'header', value: 'theme=dark; session=own' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': 'theme=dark; session=own; key=k3y' })
+      expect(exchange.auth!.secrets).toEqual(['Cookie'])
+    })
+
+    it('sends cookies named like what every object has', async () => {
+      // Arrange
+      fetchMock.mockResolvedValue(reply('{}'))
+
+      // Act
+      await withCookie({ constructor: 'c' } as never, [{ name: '__proto__', in: 'cookie', value: 'p' }])
+
+      // Assert
+      expect(sent().headers).toEqual({ 'x-scalar-cookie': '__proto__=p; constructor=c' })
+    })
+
+    it.each([
+      ['theme', 'a; admin=1'],
+      ['theme', '漢'],
+      ['theme', 'a\r\nb'],
+      ['a=b', 'c'],
+      ['', 'c'],
+    ])('refuses a cookie that would not arrive as it is: %s=%s', async (name, value) => {
+      // Act + Assert
+      await expect(through('/proxy', undefined, [{ name, in: 'cookie', value }])).rejects.toThrow(`The cookie “${name}” cannot be sent`)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('names the cookies to hide before it makes the call', async () => {
+      // Arrange
+      const hide = vi.fn()
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      // Act
+      await withCookie({ key: 'k' }, [{ name: 'Cookie', in: 'header', value: 'session=abc=123; theme=on' }, { name: 'id', in: 'cookie', value: 'user-7' }], hide).catch(() => undefined)
+
+      // Assert
+      expect(hide.mock.calls).toEqual([[['abc=123', 'on', 'user-7', 'k']]])
+    })
+
     it.each([
       ['network failure\n', 503, { 'x-content-type-options': 'nosniff' }],
       ['Forbidden: Access to private addresses is not allowed. Please use a public domain name.\n', 403, {}],
@@ -560,13 +610,13 @@ describe('brokerTransport', () => {
   }
 
   /** The bridge of ScalarBrokerEndpointRouteBuilderExtensions: its connections, a stream per tail, and what is published. */
-  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined } = {}) => {
+  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined, dated = true } = {}) => {
     const encoder = new TextEncoder()
     const streams: ReadableStreamDefaultController<Uint8Array>[] = []
     const published: AnyRecord[] = []
     fetchMock.mockImplementation(async (url, init) => {
       if (url.endsWith('/connections')) {
-        return reply(JSON.stringify(connections), { headers: { date: new Date(NOW).toUTCString() } })
+        return reply(JSON.stringify(connections), { headers: dated ? { date: new Date(NOW).toUTCString() } : {} })
       }
       if (url.includes('/tail?')) {
         const body = new ReadableStream<Uint8Array>({
@@ -736,9 +786,9 @@ describe('brokerTransport', () => {
   it('ignores what is older than the run', async () => {
     // Arrange
     const { write, frame } = bridge()
-    const transport = brokerTransport()
     // The time the bridge takes to answer belongs to the run too: none here, or the old message may be part of it.
     const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    const transport = brokerTransport()
     await transport.open(target, root, signal())
     clock.mockRestore()
     write(frame({ id: 'old' }, { timestamp: new Date(NOW - 1).toISOString() }) + frame({ id: 'new' }, { timestamp: new Date(NOW).toISOString() }))
@@ -748,6 +798,27 @@ describe('brokerTransport', () => {
 
     // Assert
     expect(message.payload).toEqual({ id: 'new' })
+  })
+
+  it.each([
+    ['by the clock of the bridge', {}],
+    ['by its own, when the bridge gives no time', { dated: false }],
+  ])('keeps what was sent during the run before its first channel was opened, %s', async (_, details) => {
+    // Arrange: the address is only known three seconds into the run, and the browser is an hour ahead of the bridge.
+    const { write, frame } = bridge(details)
+    const ahead = 'dated' in details ? 0 : 3_600_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW - 3000 + ahead)
+    const transport = brokerTransport()
+    clock.mockReturnValue(NOW + ahead)
+    await transport.open(target, root, signal())
+    clock.mockRestore()
+    write(frame({ id: 'old' }, { timestamp: new Date(NOW - 4001).toISOString() }) + frame({ id: 'early' }, { timestamp: new Date(NOW - 2000).toISOString() }))
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message.payload).toEqual({ id: 'early' })
   })
 
   it('fails with what an error frame says, after the messages before it', async () => {

@@ -9,7 +9,7 @@ import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoReques
 import { askedInputs, askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { asText, checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
 import { isObserved } from './observe'
-import { addressOf, callsClient, type ChannelTransport, type HttpTransport, isHub, missingParameters, type ParameterValue, withParameters } from './transports'
+import { addressOf, callsClient, type ChannelTransport, contentTypeOf, type HttpTransport, isHub, missingParameters, type ParameterValue, withParameters } from './transports'
 import { untilStopped } from './until-stopped'
 import { replaceXPath } from './xpath'
 
@@ -163,7 +163,7 @@ const labelOf = (step: ArazzoStep, target: StepTarget | undefined, root: AnyReco
 }
 
 /** Sets the values a request body's `replacements` name in a copy of its payload. */
-const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: RunScope, missing: string[]): unknown => {
+const applyReplacements = (payload: unknown, body: ArazzoRequestBody, contentType: string | undefined, scope: RunScope, missing: string[]): unknown => {
   let result = clone(payload)
   for (const replacement of body.replacements ?? []) {
     // A copy: a later replacement may change something inside it.
@@ -171,7 +171,7 @@ const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: Run
     if (value === undefined) {
       continue
     }
-    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : /\bxml\b/i.test(body.contentType ?? '') ? 'xpath' : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
+    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : /\bxml\b/i.test(contentType ?? '') ? 'xpath' : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
     if (type === 'xpath') {
       result = replaceXPath(replacement.target, result, asText(value))
       if (result === undefined) {
@@ -208,11 +208,12 @@ const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: Run
   return result
 }
 
-const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep): ArazzoParameter[] => {
-  // A step's parameter replaces its workflow's of the same name and location.
+const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep, target: StepTarget | undefined): ArazzoParameter[] => {
+  // A step's parameter replaces its workflow's of the same name and location. For a channel, none means its address, as `path` does.
+  const unsaid = target?.kind === 'channel' ? 'path' : ''
   const merged = new Map<string, ArazzoParameter>()
   for (const parameter of [...resolveReusables<ArazzoParameter>(document, workflow.parameters), ...resolveReusables<ArazzoParameter>(document, step.parameters)]) {
-    merged.set(`${parameter.in ?? ''}:${parameter.name}`, parameter)
+    merged.set(`${parameter.in ?? unsaid}:${parameter.name}`, parameter)
   }
   return [...merged.values()]
 }
@@ -372,9 +373,15 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         return []
       }
       const known = { ...scope, exchange: undefined }
-      const values = parametersOf(document, workflow, step).flatMap((parameter): ParameterValue[] => {
+      const values = parametersOf(document, workflow, step, target).flatMap((parameter): ParameterValue[] => {
         const missing: string[] = []
-        const value = fillIn(parameter.value, known, missing)
+        let value: unknown
+        try {
+          value = fillIn(parameter.value, known, missing)
+        } catch {
+          // The run may never get to the step, which says so itself when it does.
+          missing.push(parameter.name)
+        }
         // Not its default either: the step will have a value.
         return [{ name: parameter.name, in: parameter.in, value: missing.length ? `{${parameter.name}}` : value }]
       })
@@ -725,13 +732,16 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       if (observed && !receiving) {
         throw new Error('Only a message on a channel can be observed, not a call')
       }
-      const parameters: ParameterValue[] = parametersOf(document, workflow, step).map((parameter) => ({
+      const parameters: ParameterValue[] = parametersOf(document, workflow, step, target).map((parameter) => ({
         name: parameter.name,
         in: parameter.in,
         value: fillIn(parameter.value, scope, missing),
       }))
       const body = step.requestBody
-      const payload = body?.payload === undefined ? undefined : applyReplacements(parseTemplate(fillIn(clone(body.payload), scope, missing), body.contentType), body, scope, missing)
+      // The one it is sent with, when the step leaves it to the operation.
+      const root = rootOf(target)
+      const contentType = target?.kind === 'operation' && root ? contentTypeOf({ target, root, parameters, contentType: body?.contentType }) : body?.contentType
+      const payload = body?.payload === undefined ? undefined : applyReplacements(parseTemplate(fillIn(clone(body.payload), scope, missing), body.contentType), body, contentType, scope, missing)
 
       if (target?.kind === 'workflow') {
         const next = resolveWorkflow(document, step.workflowId, documents)
@@ -747,7 +757,6 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         // Also when it went on to another workflow, which gave its outcome.
         completed.set(next.workflow, result)
       } else {
-        const root = rootOf(target)
         if (!target || !root) {
           throw new Error(target ? `${target.identifier} was not found in the loaded documents` : 'The step has no target')
         }

@@ -63,6 +63,17 @@ const declaredContentType = (root: AnyRecord, target: OperationTarget): string |
   return types.find((type) => /json/i.test(type)) ?? types[0]
 }
 
+/** Where a parameter goes: as the step says, else as the operation declares it. */
+const locationOf = (parameter: ParameterValue, declared: { name?: string; in?: string }[]): string =>
+  parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
+
+/** The content type a body is sent with: the step's, that of a header it sets, or else one the operation takes. */
+export const contentTypeOf = ({ target, root, parameters, contentType }: Pick<HttpCall, 'target' | 'root' | 'parameters' | 'contentType'>): string | undefined => {
+  const declared = operationParameters(root, target)
+  const header = parameters.find((parameter) => parameter.name.toLowerCase() === 'content-type' && parameter.value !== undefined && locationOf(parameter, declared) === 'header')
+  return contentType ?? (header && asSimple(header.value)) ?? declaredContentType(root, target)
+}
+
 /** Fetches. `shown` is the URL an error may show: without the query, which may hold an API key, or a value filled in. */
 const send = async (input: string, init: RequestInit, shown: string, proxied = false): Promise<Response> => {
   try {
@@ -134,12 +145,28 @@ const proxyFailure = (response: Response, body: string): string | undefined => {
 /** The headers a browser doesn't let a page set, and the names Scalar's proxy takes them under. */
 const PROXIED_HEADERS = new Map([['cookie', X_SCALAR_COOKIE], ['date', X_SCALAR_DATE], ['dnt', X_SCALAR_DNT], ['referer', X_SCALAR_REFERER], ['user-agent', X_SCALAR_USER_AGENT]])
 
+/** A cookie as it is sent. Refused where it would end up as another one, or as none: encoding it would change what the API gets. */
+const cookiePair = (name: string, value: string): string => {
+  if (!/^[\x21-\x7e]+$/.test(name) || /[;=]/.test(name) || !/^[\x20-\x7e]*$/.test(value) || value.includes(';')) {
+    throw new Error(`The cookie “${name}” cannot be sent: its name or value has a character a cookie cannot hold, such as “;” or one outside ASCII`)
+  }
+  return `${name}=${value}`
+}
+
+/** The cookies in the text of a `Cookie` header. */
+const cookiesOf = (header: string): [name: string, value: string][] =>
+  header.split(';').map((pair) => {
+    const [name = '', ...value] = pair.split('=')
+    return [name.trim(), value.join('=').trim()]
+  })
+
 /**
  * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
  * when there is one and Scalar would use it for that server. It is sent the `credentials` found for it, except where
- * the step sets that header or parameter itself.
+ * the step sets that header or parameter itself. `hide` gets the cookies of each call before it is made, as whatever the
+ * API answers or an output copies may repeat them.
  */
-export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
+export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string, hide?: (secrets: string[]) => void): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
   if (!target.path || !target.method) {
     throw new Error('Only operations under paths can be called')
   }
@@ -150,10 +177,10 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   const headers: Record<string, string> = {}
   const path: Record<string, unknown> = {}
   const query: Record<string, unknown> = {}
-  const cookies: Record<string, string> = {}
+  const cookies = new Map<string, string>()
   const search = new URLSearchParams()
   for (const parameter of parameters) {
-    const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
+    const location = locationOf(parameter, declared)
     if (parameter.value === undefined) {
       continue
     }
@@ -167,28 +194,32 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
         search.append(parameter.name, asField(item))
       }
     } else if (location === 'cookie' && proxied) {
-      cookies[parameter.name] = asSimple(parameter.value)
+      cookies.set(parameter.name, asSimple(parameter.value))
     } else {
       throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”${location === 'cookie' ? ", only Scalar's proxy can, and this call does not go through one" : ''}`)
     }
   }
   const granted = credentials?.(root, target.operation as AnyRecord, proxied)
   const secrets: string[] = []
+  const ownCookies = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
+  const own = ownCookies ? cookiesOf(headers[ownCookies]!) : []
   for (const [name, value] of Object.entries(granted?.cookie ?? {})) {
-    if (cookies[name] === undefined) {
-      cookies[name] = value
+    if (!cookies.has(name) && !own.some(([given]) => given === name)) {
+      cookies.set(name, value)
       // One header holds them all.
       secrets.push('Cookie')
     }
   }
-  if (Object.keys(cookies).length) {
+  if (cookies.size) {
     // With those of a `Cookie` header the step sets itself, in one: a request has no more.
-    const own = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
-    const text = [own && headers[own], ...Object.entries(cookies).map(([name, value]) => `${name}=${value}`)].filter(Boolean).join('; ')
-    if (own) {
-      delete headers[own]
+    const text = [ownCookies && headers[ownCookies], ...[...cookies].map(([name, value]) => cookiePair(name, value))].filter(Boolean).join('; ')
+    if (ownCookies) {
+      delete headers[ownCookies]
     }
     headers.Cookie = text
+  }
+  if (cookies.size || own.length) {
+    hide?.([...own, ...cookies].map(([, value]) => value))
   }
   for (const [name, value] of Object.entries(granted?.header ?? {})) {
     if (!Object.keys(headers).some((given) => given.toLowerCase() === name.toLowerCase())) {
@@ -214,7 +245,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   const method = target.method.toUpperCase()
   // One content type, however a header parameter spells its name: fetch would join two into an invalid one.
   const given = Object.keys(headers).find((name) => name.toLowerCase() === 'content-type')
-  const type = body === undefined ? undefined : (contentType ?? (given && headers[given]) ?? declaredContentType(root, target) ?? 'application/json')
+  const type = body === undefined ? undefined : (contentTypeOf({ target, root, parameters, contentType }) ?? 'application/json')
   if (type && given) {
     delete headers[given]
   }
@@ -471,7 +502,7 @@ async function* events(response: Response): AsyncGenerator<Bridged> {
   }
 }
 
-/** The connections of the bridge, and its clock when the run began. */
+/** The connections of the bridge, and what its clock said when the run began. */
 type Connections = { list: { name: string; protocol: string }[]; since: number }
 
 /** The one request for them, which every step that needs them waits for. */
@@ -486,10 +517,13 @@ type Listener = { ready: Promise<void>; inbox: Inbox<ChannelMessage> }
  *
  * The bridge answers before its consumer has joined, so it has to read from the start of the topic (Kafka's
  * `AutoOffsetReset.Earliest`) for a message sent right away to be seen; what is older than the run is dropped here.
+ * Made anew for each run, when it starts.
  */
 export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: CredentialsProvider): ChannelTransport => {
   const base = new URL(basePath, location.href).href.replace(/\/+$/, '')
   const listeners = new Map<string, Listener>()
+  /** When the run began, by the browser's clock: the first channel may only be opened once an earlier step gave its address. */
+  const began = Date.now()
   let discovery: Discovery | undefined
 
   /** Calls the bridge as the broker console does: with the credentials entered for the AsyncAPI document. */
@@ -501,7 +535,6 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   }
 
   const askConnections = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
-    const asked = Date.now()
     const response = await call('connections', root, { signal })
     if (!response.ok) {
       throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
@@ -509,8 +542,8 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const answered = Date.now()
     // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
     const date = Date.parse(response.headers.get('date') ?? '')
-    // What was sent while the bridge took its time belongs to the run as well.
-    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
+    // What was sent before the bridge was asked, or while it took its time, belongs to the run as well.
+    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? began - 1000 : date - (answered - began) }
   }
 
   /** The bridge's connections, asked for once. Each step waits for no longer than its own `signal` lets it. */
