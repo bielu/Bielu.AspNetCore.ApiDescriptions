@@ -150,7 +150,8 @@ builder.Services.AddArazzo(options => options
         .Step("join", step => step
             .Operation("ChatHub_JoinRoom_Receive")
             .WithDescription("Join the room.")
-            .PayloadExpression("$inputs.room"))
+            // As text: without it, a room named {} would be sent as an object.
+            .PayloadExpression("$inputs.room", "text/plain"))
         .Step("send", step => step
             .Operation("ChatHub_SendToRoom_Receive")
             .WithDescription("Send the message to everyone in the room.")
@@ -166,7 +167,8 @@ builder.Services.AddArazzo(options => options
             .WithDescription("Receive the message from the hub.")
             .WithCorrelationId("$inputs.text")
             .WithTimeout(10_000)
-            .SuccessCriteria("$message.payload#/room == $inputs.room")
+            // Not the room: the hub trims its name.
+            .SuccessCriteria("$message.payload#/user == $inputs.user")
             .Output("text", "$message.payload#/text"))
         .Output("text", "$steps.receive.outputs.text")));
 

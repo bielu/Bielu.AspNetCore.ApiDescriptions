@@ -333,19 +333,27 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   const listening = new AbortController()
   /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
   const opening = new Map<string, Promise<void>>()
+  /** Those of them that failed: the step that receives tries once more, as the credentials or the server may be right by then. */
+  const failed = new Set<string>()
   const rootOf = (target: StepTarget | undefined) => (target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined)
-  // By its address too: with other parameters it is another one.
-  const channelKey = (target: ChannelTarget, root: AnyRecord) => `${target.documentName}\n${target.channelName ?? target.identifier}\n${addressOf(target, root)}`
+  // By its address too: with other parameters it is another one. A hub is listened to per operation, each being a method of its own.
+  const channelKey = (target: ChannelTarget, root: AnyRecord) =>
+    [target.documentName, target.channelName ?? target.identifier, addressOf(target, root), target.operation && isHub(target, root) ? (target.operationName ?? target.identifier) : ''].join('\n')
 
-  /** Starts opening the channels that are not open yet, and waits for them, but no longer than `OPENING_LIMIT`. */
-  const open = async (targets: ChannelTarget[], until: AbortSignal): Promise<void> => {
+  /** Starts opening the channels that are not open yet, with `again` also those that failed to, and waits for them, but no longer than `OPENING_LIMIT`. */
+  const open = async (targets: ChannelTarget[], until: AbortSignal, again = false): Promise<void> => {
     const started: Promise<void>[] = []
     for (const target of targets) {
       const root = rootOf(target)
       // Without its document, the step says so itself; without its address, it is opened once that is known.
-      if (root && !missingParameters(target, root).length && !opening.has(channelKey(target, root))) {
+      if (!root || missingParameters(target, root).length) {
+        continue
+      }
+      const key = channelKey(target, root)
+      if (!opening.has(key) || (again && failed.delete(key))) {
         const opened = channels.open(target, root, listening.signal)
-        opening.set(channelKey(target, root), opened)
+        opening.set(key, opened)
+        opened.catch(() => failed.add(key))
         started.push(opened)
       }
     }
@@ -772,7 +780,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           awaited = `The ${through} did not answer`
           record.activity = `Waiting for the ${through}`
           // One whose address was not known before this step, or is that of a step a `retry` runs first.
-          await open([channel], controller.signal)
+          await open([channel], controller.signal, true)
           await untilStopped(opening.get(channelKey(channel, root)) ?? Promise.resolve(), controller.signal)
           awaited = 'No matching message'
           record.status = 'waiting'
