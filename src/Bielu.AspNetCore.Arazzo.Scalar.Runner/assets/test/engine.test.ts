@@ -1126,6 +1126,23 @@ describe('runWorkflow: nested workflows', () => {
       expect(log).toEqual(['open stock', 'login', 'b'])
     })
 
+    it.each([false, true])('does not repeat one that another handed over to, also when it hands over in turn: %s', async (chained) => {
+      // Arrange
+      const goto = (workflowId: string) => ({ onSuccess: [{ name: 'on', type: 'goto' as const, workflowId, parameters: [{ name: 'for', value: workflowId }] }] })
+      const one = (workflowId: string, operationId: string, next?: string): ArazzoWorkflow => ({ workflowId, steps: [{ stepId: 's', operationId, ...(next ? goto(next) : {}) }] })
+      const confirm: ArazzoWorkflow = { ...one('confirm', 'c'), outputs: { of: 'confirm' } }
+      const main = workflow([{ stepId: 'last', operationId: 'login', parameters: [{ name: 'who', in: 'query', value: '$workflows.charge.inputs.for' }, { name: 'of', in: 'query', value: '$workflows.charge.outputs.of' }] }], { dependsOn: ['begin', 'charge'] })
+
+      // Act
+      const { result, steps } = await run([main, one('begin', 'a', 'charge'), one('charge', 'b', chained ? 'confirm' : undefined), confirm])
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual(chained ? ['a', 'b', 'c', 'login'] : ['a', 'b', 'login'])
+      expect(steps.map((step) => step.status)).toEqual(log.map(() => 'succeeded'))
+      expect(calls.at(-1)!.parameters.map(({ value }) => value)).toEqual(['charge', chained ? 'confirm' : undefined])
+    })
+
     describe('and need inputs', () => {
       const inputs = { type: 'object', properties: { user: { type: 'string' }, tries: { type: 'integer', default: 3 }, code: { type: 'string' } }, required: ['user', 'tries', 'code'] }
       const asking: ArazzoWorkflow = {

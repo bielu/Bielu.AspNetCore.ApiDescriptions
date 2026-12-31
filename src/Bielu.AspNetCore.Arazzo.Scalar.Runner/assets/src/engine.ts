@@ -456,7 +456,6 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         if (result.status !== 'succeeded') {
           return `Workflow ${workflow.workflowId} was not started, ${workflowId}, which it depends on, failed: ${result.error}`
         }
-        completed.set(needed.workflow, result)
         kept.add(own)
       }
       remember(scope, workflowId, needed, completed.get(needed.workflow)!)
@@ -479,7 +478,12 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         return { status: 'failed', inputs, outputs: {}, error: unmet }
       }
       options.started?.(document, workflow, inputs)
-      return await runSteps(document, workflow, scope, prefix, depth, until)
+      const result = await runSteps(document, workflow, scope, prefix, depth, until)
+      if (result.status === 'succeeded') {
+        // Also one that handed over to another workflow: what it did itself must not be repeated.
+        completed.set(workflow, { inputs: scope.inputs, outputs: result.outputs })
+      }
+      return result
     } finally {
       underway.pop()
     }
@@ -713,9 +717,6 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
 
     const missing: string[] = []
     const outputs = fillIn(clone(workflow.outputs ?? {}), scope, missing) as Record<string, unknown>
-    if (!error) {
-      completed.set(workflow, { inputs: scope.inputs, outputs })
-    }
     return { status: error ? 'failed' : 'succeeded', inputs: scope.inputs, outputs, error }
   }
 
