@@ -745,6 +745,40 @@ describe('runWorkflow: hubs with parameters in their address', () => {
       expect(log).toEqual([...expected, 'a'])
     })
 
+    describe('and has its address from one it depends on', () => {
+      const hub = { documents: hubWith({ address: 'rooms/{id}', bindings: { 'x-signalr': {} } }) }
+      const setup: ArazzoWorkflow = { workflowId: 'setup', steps: [{ stepId: 'allocate', operationId: 'a', outputs: { room: '$response.body#/room' } }], outputs: { room: '$steps.allocate.outputs.room' } }
+      const read: ArazzoWorkflow = { workflowId: 'child', dependsOn: ['setup'], steps: [wait('$workflows.setup.outputs.room')] }
+      const submit: ArazzoWorkflow = { workflowId: 'submit', steps: [create] }
+
+      it.each<[string, ArazzoWorkflow[]]>([
+        ['its parent depends on too', [workflow([create, invoke()], { dependsOn: ['setup'] }), read]],
+        ['its parent ran as a step', [workflow([{ stepId: 'first', workflowId: 'setup' }, create, invoke()]), read]],
+        ['the one that goes to it depends on', [workflow([{ ...create, onSuccess: [{ name: 'on', type: 'goto', workflowId: 'child' }] }], { dependsOn: ['setup'] }), read]],
+        ['another one it waits for ran', [{ ...read, workflowId: 'main', dependsOn: ['early', 'submit', 'setup'] }, submit, { workflowId: 'early', dependsOn: ['setup'], steps: [{ stepId: 'x', operationId: 'c' }] }]],
+      ])('are opened once that ran, before the message is sent: %s', async (_, workflows) => {
+        // Act
+        const { result } = await run([...workflows, setup], { ...hub, channels: channelsAt(), answers: { a: answer(200, { room: 'blue' }) } })
+
+        // Assert
+        expect(result.status).toBe('succeeded')
+        expect(log.filter((entry) => entry !== 'c')).toEqual(['a', 'open rooms/blue', 'placeOrder'])
+      })
+
+      it('are not opened with what it gives when it runs again elsewhere', async () => {
+        // Arrange
+        const main = workflow([{ stepId: 'other', workflowId: 'child' }, create, wait('$workflows.setup.outputs.room')], { dependsOn: ['setup'] })
+        const again: ArazzoWorkflow = { workflowId: 'child', steps: [{ stepId: 'again', workflowId: 'setup' }] }
+
+        // Act
+        const { result } = await run([main, again, setup], { ...hub, channels: channelsAt(), answers: { a: [answer(200, { room: 'blue' }), answer(200, { room: 'red' })] } })
+
+        // Assert
+        expect(result.status).toBe('succeeded')
+        expect(log).toEqual(['a', 'open rooms/blue', 'a', 'placeOrder'])
+      })
+    })
+
     it('are found when the workflows invoke each other', async () => {
       // Arrange
       const loop: ArazzoWorkflow = { workflowId: 'child', steps: [{ ...wait('blue'), onFailure: [{ name: 'again', type: 'goto', workflowId: 'main', parameters: [{ name: 'room', value: '{$inputs.room}x' }] }] }] }
