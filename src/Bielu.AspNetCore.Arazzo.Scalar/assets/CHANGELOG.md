@@ -1,5 +1,11 @@
 # @bielu/scalar-arazzo
 
+## 1.5.1
+
+### Patch Changes
+
+- [#522](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/522) [`ba3bafb`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/ba3bafb7be325cab8c8c0d0d7a360156b58d4230) Thanks [@bielu](https://github.com/bielu)! - The Arazzo view finds the channel a step targets in an AsyncAPI 2.x document. Scalar upgrades such a document to AsyncAPI 3 and renames its channels, so the view reported a declared channel as one "the loaded source doesn't declare" and didn't show or link it.
+
 ## 1.5.0
 
 ### Minor Changes

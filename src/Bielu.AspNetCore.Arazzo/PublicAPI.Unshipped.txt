@@ -1,2 +1,1 @@
 ﻿#nullable enable
-Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder.Observe() -> Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder!

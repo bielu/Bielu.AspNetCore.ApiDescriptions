@@ -4,3 +4,10 @@ Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerExtensions
 const Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerDefaults.AssetsPath = "/bielu/scalar/arazzo-runner" -> string!
 static Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerExtensions.MapScalarArazzoRunnerAssets(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints, string! path = "/bielu/scalar/arazzo-runner") -> Microsoft.AspNetCore.Routing.IEndpointRouteBuilder!
 static Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerExtensions.WithArazzoRunner(this Scalar.AspNetCore.ScalarOptions! options, string! assetsPath = "/bielu/scalar/arazzo-runner") -> Scalar.AspNetCore.ScalarOptions!
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.AssetsPath.get -> string!
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.AssetsPath.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.IgnoreProxy.get -> bool
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.IgnoreProxy.set -> void
+Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions.ScalarArazzoRunnerOptions() -> void
+static Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerExtensions.WithArazzoRunnerOptions(this Scalar.AspNetCore.ScalarOptions! options, System.Action<Bielu.AspNetCore.Arazzo.Scalar.Runner.ScalarArazzoRunnerOptions!>! configure) -> Scalar.AspNetCore.ScalarOptions!
