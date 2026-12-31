@@ -71,7 +71,7 @@ public static class ScalarArazzoRunnerAspireExtensions
     /// <returns>The same resource builder for chaining.</returns>
     /// <exception cref="ArgumentException">
     /// <see cref="ScalarArazzoRunnerAspireOptions.AskExtension" /> is not a specification extension (<c>x-</c> followed by a
-    /// name), or <see cref="ScalarArazzoRunnerAspireOptions.BrokerPath" /> is not an absolute HTTP URL.
+    /// name), or <see cref="ScalarArazzoRunnerAspireOptions.BrokerPath" /> is not an absolute HTTP URL, or has a query or fragment.
     /// </exception>
     /// <example>
     /// <code>
@@ -103,6 +103,14 @@ public static class ScalarArazzoRunnerAspireExtensions
             {
                 throw new ArgumentException(
                     $"{nameof(ScalarArazzoRunnerAspireOptions.BrokerPath)} '{brokerPath}' is not an absolute HTTP URL: the API Reference is not served by the app the bridge is in.",
+                    nameof(configure));
+            }
+
+            // The runner puts the bridge's endpoints after it, which would end up in the query or fragment.
+            if (brokerPath.IndexOfAny(['?', '#']) >= 0)
+            {
+                throw new ArgumentException(
+                    $"{nameof(ScalarArazzoRunnerAspireOptions.BrokerPath)} '{brokerPath}' has a query or fragment: it has to be the URL the endpoints of the bridge are under.",
                     nameof(configure));
             }
 
