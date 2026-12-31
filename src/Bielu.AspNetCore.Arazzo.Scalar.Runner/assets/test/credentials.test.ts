@@ -325,10 +325,106 @@ describe('the calls of a workflow', () => {
     expect(askedFor([{ session: [] }, { bearer: [] }], { secrets: { session: entered }, ...options })).toEqual(expected)
   })
 
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ['through the proxy', {}, true],
+    ['past the proxy', { ignoreProxy: true }, false],
+    ['without a proxy', { proxyUrl: '' }, false],
+    ['to a local server of its own', { proxyUrl: 'https://proxy.example.com', more: { servers: [{ url: 'http://localhost:5000' }] } }, false],
+  ])('go by the Cookie header of a step only when it is sent: %s', async (_, options, sent) => {
+    // Arrange
+    const security = [{ session: [] }, { bearer: [] }]
+    const parameters = [{ name: 'Cookie', in: 'header', value: 'sid=own' }]
+    const { proxyUrl = '/proxy', ignoreProxy, more = {} } = options as Record<string, any>
+    const target = { kind: 'operation', path: '/buy', method: 'post', operation: { security, ...more } } as any
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'))
+    vi.stubGlobal('fetch', request)
+
+    // Act
+    const asked = askedFor(security, { step: { parameters }, ...options })
+    await httpTransport(scalarCredentials(stateOf({ bearer })), ignoreProxy ? undefined : proxyUrl)({ target, root: api, parameters, signal: new AbortController().signal })
+
+    // Assert
+    vi.unstubAllGlobals()
+    expect(asked).toEqual(sent ? [] : ['shop'])
+    expect((request.mock.calls[0]![1].headers as Record<string, string>).Authorization).toBe(sent ? undefined : 'Bearer t0k')
+  })
+
   it('are not asked for a cookie they cannot carry when there is nothing else', () => {
     // Act + Assert
     expect(askedFor([{ session: [] }], { ignoreProxy: true })).toEqual([])
     expect(askedFor([{ session: [] }])).toEqual(['shop'])
+  })
+})
+
+describe('the bridge', () => {
+  const secured = (name: string) => ({ security: [{ $ref: `#/components/securitySchemes/${name}` }] })
+  const events = {
+    asyncapi: '3.0.0',
+    'x-scalar-navigation': { name: 'shop' },
+    servers: { live: { host: 'x', protocol: 'signalr', ...secured('hub') }, east: { host: 'y', protocol: 'kafka', ...secured('east') }, west: { host: 'z', protocol: 'kafka' } },
+    components: { securitySchemes: { hub: { type: 'http', scheme: 'bearer' }, east: { type: 'http', scheme: 'bearer' } } },
+  }
+  const on = (server: string) => ({ kind: 'channel', identifier: 'orders', channelName: 'orders', channel: { address: 'orders', servers: [{ $ref: `#/servers/${server}` }] } }) as any
+  const token = (value: string) => ({ type: 'http', 'x-scalar-secret-token': value })
+
+  it('is called with what the server of the channel asks for, also to receive, and not with that of a hub', async () => {
+    // Arrange
+    const signal = new AbortController().signal
+    const calls: [string, string | undefined][] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const { pathname, searchParams } = new URL(url)
+      calls.push([`${pathname.split('/').pop()} ${searchParams.get('connection') ?? ''}`.trim(), (init.headers as Record<string, string> | undefined)?.Authorization])
+      return pathname.endsWith('/connections') ? new Response('[{"name":"east","protocol":"kafka"},{"name":"west","protocol":"kafka"}]') : new Response(new ReadableStream())
+    })
+    const transport = brokerTransport('/bridge', scalarCredentials(stateOf({ hub: token('hub'), east: token('east') })))
+
+    // Act
+    await transport.open(on('west'), events, signal)
+    await transport.open(on('east'), events, signal)
+    await transport.send(on('west'), events, { header: {}, payload: 1 }, signal)
+
+    // Assert
+    vi.unstubAllGlobals()
+    expect(calls).toEqual([
+      ['connections', undefined],
+      ['tail west', undefined],
+      ['connections', 'Bearer east'],
+      ['tail east', 'Bearer east'],
+      ['publish', undefined],
+    ])
+  })
+})
+
+describe('the bridge, when the credentials change during a run', () => {
+  it('is not asked for its connections again, and keeps the channel that is open', async () => {
+    // Arrange
+    const events = {
+      asyncapi: '3.0.0',
+      'x-scalar-navigation': { name: 'shop' },
+      servers: { east: { host: 'y', protocol: 'kafka', security: [{ $ref: '#/components/securitySchemes/bearer' }] } },
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    }
+    const channel = { kind: 'channel', identifier: 'orders', channelName: 'orders', channel: { address: 'orders' } } as any
+    const signal = new AbortController().signal
+    const paths: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      paths.push(new URL(url).pathname)
+      return paths.length === 1
+        ? new Response('[{"name":"east","protocol":"kafka"}]')
+        : new Response(`data: ${JSON.stringify({ channel: 'orders', payload: '{"id":7}', timestamp: new Date(Date.now() + 1000).toISOString() })}\n\n`)
+    })
+    const secrets: Record<string, unknown> = { bearer }
+    const transport = brokerTransport('/bridge', scalarCredentials(stateOf(secrets)))
+
+    // Act
+    await transport.open(channel, events, signal)
+    delete secrets.bearer
+    const message = await transport.receive(channel, events, undefined, signal)
+
+    // Assert
+    vi.unstubAllGlobals()
+    expect(message.payload).toEqual({ id: 7 })
+    expect(paths).toEqual(['/bridge/connections', '/bridge/tail'])
   })
 })
 

@@ -3,8 +3,8 @@ import { fetchOpenIDConnectDiscovery } from 'scalar-oauth/fetch-openid-connect-d
 import { openIDDiscoveryToFlows } from 'scalar-oauth/openid-discovery-to-flows'
 import { getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
-import { authNameOf, requirementsOf, requirementsToOffer, scalarCredentials, type SecuredCall, type SecuredSource, securityOf } from './credentials'
-import { isProxied, serverOf } from './transports'
+import { authNameOf, carriesCookies, requirementsOf, requirementsToOffer, scalarCredentials, type SecuredCall, type SecuredSource, securityOf, sendable } from './credentials'
+import { serverOf } from './transports'
 import type { WorkflowAuth } from './workflow-auth'
 
 type AnyRecord = Record<string, any>
@@ -15,16 +15,6 @@ const POPUP_FLOWS = ['authorizationCode', 'implicit'] as const
 /** What can be filled in for a call from the page: not a broker's own credentials, or a client certificate, nor a cookie the call can't carry. */
 const isEnterable = (scheme: AnyRecord | undefined, cookies: boolean) =>
   ['http', 'oauth2', 'openIdConnect'].includes(scheme?.type) || (scheme?.type === 'apiKey' && ['header', 'query', ...(cookies ? ['cookie'] : [])].includes(scheme.in))
-
-/** Whether a call can carry cookies, as the call itself will decide. */
-const carriesCookies = (root: AnyRecord, { target }: SecuredCall, proxyUrl?: string) => {
-  try {
-    return !!target && isProxied(root, target, proxyUrl)
-  } catch {
-    // A server without a valid URL, which the step will say.
-    return false
-  }
-}
 
 /** A source's schemes with what was entered for them, and the ones selected in its Authentication section. */
 const securityState = (source: SecuredSource, auth: WorkflowAuth['auth'], options?: AnyRecord) => {
@@ -41,12 +31,14 @@ export const sourcesToSignIn = (sources: SecuredSource[], auth: WorkflowAuth['au
   return sources.flatMap((source) => {
     const { document } = source
     const { schemes } = securityState(source, auth, options)
-    const needed = (source.calls ?? [{}]).flatMap((call) => {
-      const cookies = carriesCookies(document, call, ignoreProxy ? undefined : options?.proxyUrl)
+    const cookiesOf = (call: SecuredCall) => carriesCookies(document, call, ignoreProxy ? undefined : options?.proxyUrl)
+    const calls = (source.calls ?? [{}]).map((call) => ({ ...call, given: sendable(call.given, cookiesOf(call)) }))
+    const needed = calls.flatMap((call) => {
+      const cookies = cookiesOf(call)
       const entered = credentials(document, call.operation, cookies, call.given)
       return entered.missing || entered.expired ? requirementsOf(document, schemes, call).filter((requirement) => Object.keys(requirement).every((name) => isEnterable(schemes[name], cookies))) : []
     })
-    return needed.length ? [{ ...source, needed }] : []
+    return needed.length ? [{ ...source, calls, needed }] : []
   })
 }
 
