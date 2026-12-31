@@ -50,6 +50,8 @@ export type Credentials = {
   missing?: string[]
   /** The token used says itself that it is no longer valid, and there was nothing better. */
   expired?: boolean
+  /** The reader selected these themselves, rather than that they were the ones filled in. */
+  chosen?: boolean
 }
 
 /**
@@ -152,6 +154,24 @@ export const requirementsToOffer = ({ document, calls = [], needed: unmet }: Sec
   return !needed.length || needed.some((requirement) => Object.keys(requirement).sort().join('\n') === first) ? requirements : needed
 }
 
+const schemesIn = (requirement: Record<string, string[]> = {}) => Object.keys(requirement).sort().join('\n')
+
+/**
+ * The scheme to show and sign in with first for a source: the one selected, unless that is none of what is still needed.
+ * A workflow may need several of one document, for the servers of a channel, and the selected one be there already.
+ */
+export const selectionToOffer = (source: SecuredSource, schemes: AnyRecord, auth: AuthState, preferred?: any) => {
+  const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName: authNameOf(source.document) }), undefined, requirementsToOffer(source, schemes), schemes, preferred)
+  const needed = source.needed?.map(schemesIn) ?? []
+  if (!needed.length || needed.includes(schemesIn(selected.selectedSchemes[selected.selectedIndex] as Record<string, string[]> | undefined))) {
+    return selected
+  }
+  const at = selected.selectedSchemes.findIndex((requirement: unknown) => needed.includes(schemesIn(requirement as Record<string, string[]>)))
+  return at >= 0
+    ? { ...selected, selectedIndex: at }
+    : { ...selected, selectedIndex: selected.selectedSchemes.length, selectedSchemes: [...selected.selectedSchemes, ...getSelectedSecurity(undefined, undefined, source.needed!.slice(0, 1), schemes).selectedSchemes] }
+}
+
 /**
  * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
  * also in the workflows it invokes, goes to or depends on. A step that sets them itself, say with the token of a
@@ -188,19 +208,21 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
       if (!target || !root) {
         continue
       }
-      const call: SecuredCall =
+      const calls: SecuredCall[] =
         target.kind === 'operation'
-          ? { operation: target.operation as AnyRecord | undefined, target, given: givenParameters(root, target, parametersOf(document, current, step, target) as ParameterValue[]) }
+          ? [{ operation: target.operation as AnyRecord | undefined, target, given: givenParameters(root, target, parametersOf(document, current, step, target) as ParameterValue[]) }]
           : target.kind === 'channel'
-            ? { operation: isHub(target, root) ? hubAccess(target, root) : bridgeAccess(target, root) }
-            : {}
+            ? (isHub(target, root) ? [hubAccess(target, root)] : bridgeAccess(target, root)).map((operation) => ({ operation }))
+            : [{}]
       const { schemes } = securityOf(root)
-      const asked = requirementsOf(root, schemes, { operation: call.operation })
-      const own = waysWithout(requirementsOf(root, schemes, { ...call, given: sendable(call.given, carriesCookies(root, call, proxyUrl)) })) > waysWithout(asked)
-      if (!own && asked.some((requirement) => Object.keys(requirement).length)) {
-        const source = found.get(target.documentName!) ?? { name: target.sourceName ?? target.documentName!, document: root, calls: [] }
-        source.calls!.push(call)
-        found.set(target.documentName!, source)
+      for (const call of calls) {
+        const asked = requirementsOf(root, schemes, { operation: call.operation })
+        const own = waysWithout(requirementsOf(root, schemes, { ...call, given: sendable(call.given, carriesCookies(root, call, proxyUrl)) })) > waysWithout(asked)
+        if (!own && asked.some((requirement) => Object.keys(requirement).length)) {
+          const source = found.get(target.documentName!) ?? { name: target.sourceName ?? target.documentName!, document: root, calls: [] }
+          source.calls!.push(call)
+          found.set(target.documentName!, source)
+        }
       }
     }
   }
@@ -228,7 +250,8 @@ export const scalarCredentials =
     if (!requirements.some((requirement) => Object.keys(requirement).length) || asked.some((requirement, index) => Object.keys(requirement).length && !Object.keys(requirements[index]!).length)) {
       return NONE
     }
-    const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName }), undefined, requirements, schemes, authentication?.preferredSecurityScheme)
+    const selection = auth.getAuthSelectedSchemas({ type: 'document', documentName })
+    const selected = getSelectedSecurity(selection, undefined, requirements, schemes, authentication?.preferredSecurityScheme)
     const chosen = (selected.selectedSchemes[selected.selectedIndex] ?? {}) as Record<string, string[]>
     const keyOf = (requirement: Record<string, string[]>) => Object.keys(requirement).sort().join('\n')
     // The selected one when the operation takes it, then any other that was filled in.
@@ -243,7 +266,7 @@ export const scalarCredentials =
           needProxy.add(names.join(' + '))
           continue
         }
-        const result: Credentials = { header: {}, query: {}, schemes: names }
+        const result: Credentials = { header: {}, query: {}, schemes: names, ...(selection && keyOf(requirement) === keyOf(chosen) ? { chosen: true } : {}) }
         for (const part of parts as { in: string; name: string; value: string; format?: string }[]) {
           const value = part.format === 'basic' ? `Basic ${base64(part.value)}` : part.format === 'bearer' ? `Bearer ${part.value}` : part.value
           if (part.in === 'cookie') {

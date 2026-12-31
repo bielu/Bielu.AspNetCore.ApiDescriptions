@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ArazzoAuthentication from '../src/ArazzoAuthentication.vue'
 import { sourcesToSignIn } from '../src/sign-in'
 import { createWorkflowAuth, workflowAuth } from '../src/workflow-auth'
-import { scalarCredentials, sourcesToAuthorize, type AuthState } from '../src/credentials'
+import { scalarCredentials, selectionToOffer, sourcesToAuthorize, type AuthState } from '../src/credentials'
 import { brokerTransport, httpTransport } from '../src/transports'
 
 const operation = (security?: unknown) => ({ operationId: 'open', ...(security ? { security } : {}) })
@@ -392,6 +392,94 @@ describe('the bridge', () => {
       ['tail east', 'Bearer east'],
       ['publish', undefined],
     ])
+  })
+})
+
+describe('the bridge, for a channel on servers with different credentials', () => {
+  const secured = (name: string) => ({ host: name, protocol: 'kafka', security: [{ $ref: `#/components/securitySchemes/${name}` }] })
+  const eventsWith = (servers: Record<string, unknown>): Record<string, any> => ({
+    asyncapi: '3.0.0',
+    'x-scalar-navigation': { name: 'shop' },
+    'x-scalar-original-source-url': 'http://shop.test/asyncapi.json',
+    servers,
+    channels: { orders: { address: 'orders' } },
+    operations: { onOrder: { action: 'receive', channel: { $ref: '#/channels/orders' } } },
+    components: { securitySchemes: { east: { type: 'http', scheme: 'bearer' }, west: { type: 'http', scheme: 'bearer' } } },
+  })
+  const both = eventsWith({ east: secured('east'), west: secured('west') })
+  const channel = { kind: 'channel', identifier: 'orders', channelName: 'orders', channel: { address: 'orders' } } as any
+  const token = (value: string) => ({ type: 'http', 'x-scalar-secret-token': value })
+  const entered = { east: token('e'), west: token('w') }
+  const selecting = (name: string) => ({ selectedIndex: 0, selectedSchemes: [{ [name]: [] }] })
+  const signal = new AbortController().signal
+  const calls: [string, string | undefined][] = []
+  /** A bridge with only a connection to `west`, whose list `allowed` may see: anyone, when there are none. */
+  const bridge = (allowed: string[] = []) => {
+    calls.length = 0
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname.split('/').pop()!
+      const authorization = (init.headers as Record<string, string> | undefined)?.Authorization
+      calls.push([path, authorization])
+      return path === 'tail'
+        ? new Response(new ReadableStream())
+        : allowed.length && !allowed.includes(authorization ?? '')
+          ? new Response(null, { status: 401 })
+          : new Response('[{"name":"west","protocol":"kafka"}]')
+    })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each<[string, Record<string, any>, Record<string, unknown>, string | undefined, string | undefined, string | undefined]>([
+    ['nothing while it is not known which', both, entered, undefined, undefined, 'Bearer w'],
+    ['the selected ones first', both, entered, 'east', 'Bearer e', 'Bearer w'],
+    ['the only ones there are', both, { west: entered.west }, undefined, 'Bearer w', 'Bearer w'],
+    ['the only ones there are, but not to the connection of another server', both, { east: entered.east }, undefined, 'Bearer e', undefined],
+    ['none to a server that needs none', eventsWith({ east: secured('east'), west: { host: 'west', protocol: 'kafka' } }), entered, undefined, undefined, undefined],
+  ])('is sent %s', async (_, events, secrets, selected, discovery, connection) => {
+    // Arrange
+    bridge()
+    const transport = brokerTransport('/bridge', scalarCredentials(stateOf(secrets, selected && selecting(selected))))
+
+    // Act
+    await transport.open(channel, events, signal)
+    await transport.send(channel, events, { header: {}, payload: 1 }, signal)
+
+    // Assert
+    expect(calls).toEqual([['connections', discovery], ['tail', connection], ['publish', connection]])
+  })
+
+  it('says to select one when the bridge lists nothing without, and sends no token it would have to guess', async () => {
+    // Arrange
+    bridge(['Bearer w'])
+    const open = (selected?: string) => brokerTransport('/bridge', scalarCredentials(stateOf(entered, selected && selecting(selected)))).open(channel, both, signal)
+
+    // Act
+    const refused = await open().catch((error: Error) => error.message)
+    const guessed = [...calls]
+    await open('west')
+
+    // Assert
+    expect(refused).toBe('The broker bridge does not say which connections it has without credentials, and the servers east and west have different credentials. Select one in the Authentication section, or have the channel name one server')
+    expect(guessed).toEqual([['connections', undefined]])
+    expect(calls.slice(1)).toEqual([['connections', 'Bearer w'], ['tail', 'Bearer w']])
+  })
+
+  it('needs those of each server entered, and offers the one still missing whatever is selected', () => {
+    // Arrange
+    const arazzo = { arazzo: '1.1.0', sourceDescriptions: [{ name: 'shop', url: 'http://shop.test/asyncapi.json', type: 'asyncapi' }], workflows: [{ workflowId: 'main', steps: [{ stepId: 'wait', operationId: 'onOrder' }] }] } as any
+    const neededWith = (events: Record<string, any>, secrets: Record<string, unknown>) =>
+      sourcesToSignIn(sourcesToAuthorize(arazzo, arazzo.workflows[0], { shop: events }), stateOf(secrets, selecting('east')) as any)
+
+    // Act
+    const [source] = neededWith(both, { east: entered.east })
+    const offered = selectionToOffer(source!, both.components.securitySchemes, stateOf({}, selecting('east')))
+
+    // Assert
+    expect(neededWith(both, {})[0]!.needed).toEqual([{ east: [] }, { west: [] }])
+    expect(source!.needed).toEqual([{ west: [] }])
+    expect(offered).toEqual({ selectedIndex: 1, selectedSchemes: [{ east: [] }, { west: [] }] })
+    expect(neededWith(both, entered)).toEqual([])
+    expect(neededWith(eventsWith({ east: secured('east'), west: { host: 'west', protocol: 'kafka' } }), {})).toEqual([])
   })
 })
 

@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { AuthSelector } from '@scalar/api-client/blocks/scalar-auth-selector-block'
-import {
-  getSelectedSecurity,
-  mergeSecurity,
-} from '@scalar/workspace-store/request-example'
+import { mergeSecurity } from '@scalar/workspace-store/request-example'
 import { computed } from 'vue'
 
 import {
   authNameOf,
-  requirementsToOffer,
   securityOf,
+  selectionToOffer,
   type SecuredSource,
 } from './credentials'
 import { workflowAuth } from './workflow-auth'
@@ -65,11 +62,10 @@ const sections = computed(() =>
     return {
       ...source,
       securitySchemes,
-      selected: getSelectedSecurity(
-        auth.getAuthSelectedSchemas({ type: 'document', documentName }),
-        undefined,
-        requirementsToOffer(called, securitySchemes),
+      selected: selectionToOffer(
+        called,
         securitySchemes,
+        auth,
         authentication.value?.preferredSecurityScheme,
       ),
     }
