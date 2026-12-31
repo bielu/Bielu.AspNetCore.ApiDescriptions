@@ -197,11 +197,12 @@ const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: Run
   return result
 }
 
-const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep): ArazzoParameter[] => {
-  // A step's parameter replaces its workflow's of the same name and location.
+const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep, target: StepTarget | undefined): ArazzoParameter[] => {
+  // A step's parameter replaces its workflow's of the same name and location. For a channel, none means its address, as `path` does.
+  const unsaid = target?.kind === 'channel' ? 'path' : ''
   const merged = new Map<string, ArazzoParameter>()
   for (const parameter of [...resolveReusables<ArazzoParameter>(document, workflow.parameters), ...resolveReusables<ArazzoParameter>(document, step.parameters)]) {
-    merged.set(`${parameter.in ?? ''}:${parameter.name}`, parameter)
+    merged.set(`${parameter.in ?? unsaid}:${parameter.name}`, parameter)
   }
   return [...merged.values()]
 }
@@ -361,9 +362,15 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         return []
       }
       const known = { ...scope, exchange: undefined }
-      const values = parametersOf(document, workflow, step).flatMap((parameter): ParameterValue[] => {
+      const values = parametersOf(document, workflow, step, target).flatMap((parameter): ParameterValue[] => {
         const missing: string[] = []
-        const value = fillIn(parameter.value, known, missing)
+        let value: unknown
+        try {
+          value = fillIn(parameter.value, known, missing)
+        } catch {
+          // The run may never get to the step, which says so itself when it does.
+          missing.push(parameter.name)
+        }
         // Not its default either: the step will have a value.
         return [{ name: parameter.name, in: parameter.in, value: missing.length ? `{${parameter.name}}` : value }]
       })
@@ -710,7 +717,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       deadlines.add(timer)
     }
     try {
-      const parameters: ParameterValue[] = parametersOf(document, workflow, step).map((parameter) => ({
+      const parameters: ParameterValue[] = parametersOf(document, workflow, step, target).map((parameter) => ({
         name: parameter.name,
         in: parameter.in,
         value: fillIn(parameter.value, scope, missing),
