@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChannelTarget, OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
-import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, serverOf } from '../src/transports'
+import { answers, brokerChannel, brokerTransport, DEFAULT_BROKER_PATH, fetchTransport, type HttpCall, httpTransport, missingParameters, serverOf, withParameters } from '../src/transports'
 
 type AnyRecord = Record<string, any>
 
@@ -519,6 +519,69 @@ describe('brokerChannel', () => {
   })
 })
 
+describe('withParameters', () => {
+  const root = { components: { parameters: { Region: { default: 'eu' } } } }
+  const target = (details: AnyRecord = {}): ChannelTarget => ({
+    kind: 'channel',
+    identifier: 'c',
+    sourceName: 'events',
+    documentName: 'events',
+    channelName: 'orders',
+    channel: { address: 'orders.{region}.{id}', parameters: { id: { location: '$message.payload#/id' }, region: { $ref: '#/components/parameters/Region' } }, bindings: { kafka: {} }, ...details },
+    operation: undefined,
+  })
+  const addressOf = (channel: ChannelTarget) => brokerChannel(channel, root)?.address
+
+  it.each<[string, HttpCall['parameters'], string]>([
+    ['what the step gives, as it is', [{ name: 'id', in: 'path', value: 'a/b 1' }, { name: 'region', value: 'us' }], 'orders.us.a/b 1'],
+    ['where the message has it, and its default', [], 'orders.eu.located $message.payload#/id'],
+    ['not a header, or an empty value', [{ name: 'region', in: 'header', value: 'us' }, { name: 'id', in: 'path', value: '' }], 'orders.eu.located $message.payload#/id'],
+    ['zero', [{ name: 'id', in: 'path', value: 0 }], 'orders.eu.0'],
+  ])('fills in %s', (_, given, expected) => {
+    // Act + Assert
+    expect(addressOf(withParameters(target(), root, given, (expression) => `located ${expression}`))).toBe(expected)
+  })
+
+  it.each([
+    ['topic', { kafka: { topic: 'o-{id}' } }],
+    ['queue', { amqp: { queue: { name: 'o-{id}' } } }],
+    ['exchange', { amqp: { exchange: { name: 'o-{id}' } } }],
+  ])('fills in the %s of the binding, and leaves the document as it is', (_, bindings) => {
+    // Arrange
+    const channel = target({ bindings })
+    const before = JSON.stringify(channel)
+
+    // Act
+    const result = withParameters(channel, root, [{ name: 'id', value: 7 }])
+
+    // Assert
+    expect(addressOf(result)).toBe('o-7')
+    expect(JSON.stringify(channel)).toBe(before)
+  })
+
+  it('says which have no value, and none is called', async () => {
+    // Arrange
+    const channel = withParameters(target(), root, [])
+
+    // Act
+    const act = brokerTransport().send(channel, root, { header: {}, payload: 1 }, new AbortController().signal)
+
+    // Assert
+    expect(missingParameters(channel, root)).toEqual(['id'])
+    await expect(act).rejects.toThrow('The address of channel “orders” has no value for id')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves a channel alone whose address only looks like it has parameters', () => {
+    // Arrange
+    const channel = target({ address: '{x}', parameters: undefined })
+
+    // Act + Assert
+    expect(withParameters(channel, root, [{ name: 'x', value: 1 }])).toBe(channel)
+    expect(missingParameters(channel, root)).toEqual([])
+  })
+})
+
 describe('answers', () => {
   it('matches on the key, a header or a value anywhere in the payload', () => {
     // Arrange
@@ -547,13 +610,13 @@ describe('brokerTransport', () => {
   }
 
   /** The bridge of ScalarBrokerEndpointRouteBuilderExtensions: its connections, a stream per tail, and what is published. */
-  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined } = {}) => {
+  const bridge = ({ connections = [{ name: 'main', protocol: 'kafka', endpoint: 'localhost:9092' }] as AnyRecord[], tail = undefined as Response | undefined, dated = true } = {}) => {
     const encoder = new TextEncoder()
     const streams: ReadableStreamDefaultController<Uint8Array>[] = []
     const published: AnyRecord[] = []
     fetchMock.mockImplementation(async (url, init) => {
       if (url.endsWith('/connections')) {
-        return reply(JSON.stringify(connections), { headers: { date: new Date(NOW).toUTCString() } })
+        return reply(JSON.stringify(connections), { headers: dated ? { date: new Date(NOW).toUTCString() } : {} })
       }
       if (url.includes('/tail?')) {
         const body = new ReadableStream<Uint8Array>({
@@ -708,9 +771,9 @@ describe('brokerTransport', () => {
   it('ignores what is older than the run', async () => {
     // Arrange
     const { write, frame } = bridge()
-    const transport = brokerTransport()
     // The time the bridge takes to answer belongs to the run too: none here, or the old message may be part of it.
     const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    const transport = brokerTransport()
     await transport.open(target, root, signal())
     clock.mockRestore()
     write(frame({ id: 'old' }, { timestamp: new Date(NOW - 1).toISOString() }) + frame({ id: 'new' }, { timestamp: new Date(NOW).toISOString() }))
@@ -720,6 +783,27 @@ describe('brokerTransport', () => {
 
     // Assert
     expect(message.payload).toEqual({ id: 'new' })
+  })
+
+  it.each([
+    ['by the clock of the bridge', {}],
+    ['by its own, when the bridge gives no time', { dated: false }],
+  ])('keeps what was sent during the run before its first channel was opened, %s', async (_, details) => {
+    // Arrange: the address is only known three seconds into the run, and the browser is an hour ahead of the bridge.
+    const { write, frame } = bridge(details)
+    const ahead = 'dated' in details ? 0 : 3_600_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW - 3000 + ahead)
+    const transport = brokerTransport()
+    clock.mockReturnValue(NOW + ahead)
+    await transport.open(target, root, signal())
+    clock.mockRestore()
+    write(frame({ id: 'old' }, { timestamp: new Date(NOW - 4001).toISOString() }) + frame({ id: 'early' }, { timestamp: new Date(NOW - 2000).toISOString() }))
+
+    // Act
+    const message = await transport.receive(target, root, undefined, signal())
+
+    // Assert
+    expect(message.payload).toEqual({ id: 'early' })
   })
 
   it('fails with what an error frame says, after the messages before it', async () => {

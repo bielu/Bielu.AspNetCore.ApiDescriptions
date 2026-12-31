@@ -299,6 +299,59 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   return { protocol, address: named || target.channel?.address || target.channelName! }
 }
 
+const PLACEHOLDER = /\{([^{}]+)\}/g
+
+/** The parameters a channel declares for its address, by name. */
+const channelParameters = (target: ChannelTarget, root: AnyRecord): Record<string, AnyRecord | undefined> =>
+  Object.fromEntries(Object.entries((target.channel?.parameters ?? {}) as AnyRecord).map(([name, parameter]) => [name, deref(root, parameter) as AnyRecord | undefined]))
+
+/** The parameters in a channel's address (or topic, or queue) that have no value yet: the broker would take `{id}` as it is. */
+export const missingParameters = (target: ChannelTarget, root: AnyRecord): string[] => {
+  const declared = Object.keys(channelParameters(target, root))
+  return [...(brokerChannel(target, root)?.address ?? '').matchAll(PLACEHOLDER)].map((match) => match[1]!).filter((name) => declared.includes(name))
+}
+
+/**
+ * A channel with the values of its parameters in its address, and in the topic or queue its bindings name: those
+ * `given`, else the ones `located` finds in the message by a parameter's `location`, else their defaults.
+ */
+export const withParameters = (target: ChannelTarget, root: AnyRecord, given: ParameterValue[], located: (expression: string) => unknown = () => undefined): ChannelTarget => {
+  const declared = channelParameters(target, root)
+  if (!Object.keys(declared).length) {
+    return target
+  }
+  const values = Object.fromEntries(
+    Object.entries(declared).map(([name, parameter]) => [
+      name,
+      // Arazzo has no location for them; `path` is the one that comes closest.
+      [
+        given.find((candidate) => candidate.name === name && (candidate.in === undefined || candidate.in === 'path'))?.value,
+        typeof parameter?.location === 'string' ? located(parameter.location) : undefined,
+        parameter?.default,
+      ].find((value) => value !== undefined && value !== null && value !== ''),
+    ]),
+  )
+  const fill = <T>(text: T): T => (typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : asField(values[name]))) as T) : text)
+  const bindings = deref(root, target.channel!.bindings) as AnyRecord | undefined
+  const { kafka, amqp } = bindings ?? {}
+  return {
+    ...target,
+    channel: {
+      ...target.channel,
+      address: fill(target.channel!.address),
+      ...(bindings
+        ? {
+            bindings: {
+              ...bindings,
+              ...(kafka ? { kafka: { ...kafka, topic: fill(kafka.topic) } } : {}),
+              ...(amqp ? { amqp: { ...amqp, queue: amqp.queue && { ...amqp.queue, name: fill(amqp.queue.name) }, exchange: amqp.exchange && { ...amqp.exchange, name: fill(amqp.exchange.name) } } } : {}),
+            },
+          }
+        : {}),
+    },
+  }
+}
+
 /** What a value says, however it is written: with its references resolved, and whatever the order of its properties. */
 const contentOf = (root: AnyRecord, value: unknown, inside: unknown[] = []): unknown => {
   const item = deref(root, value)
@@ -405,7 +458,7 @@ async function* events(response: Response): AsyncGenerator<Bridged> {
   }
 }
 
-/** The connections of the bridge, and its clock when the run began. */
+/** The connections of the bridge, and what its clock said when the run began. */
 type Connections = { list: { name: string; protocol: string }[]; since: number }
 
 /** The one request for them, which every step that needs them waits for. */
@@ -420,10 +473,13 @@ type Listener = { ready: Promise<void>; messages: ChannelMessage[]; failure?: Er
  *
  * The bridge answers before its consumer has joined, so it has to read from the start of the topic (Kafka's
  * `AutoOffsetReset.Earliest`) for a message sent right away to be seen; what is older than the run is dropped here.
+ * Made anew for each run, when it starts.
  */
 export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: CredentialsProvider): ChannelTransport => {
   const base = new URL(basePath, location.href).href.replace(/\/+$/, '')
   const listeners = new Map<string, Listener>()
+  /** When the run began, by the browser's clock: the first channel may only be opened once an earlier step gave its address. */
+  const began = Date.now()
   let discovery: Discovery | undefined
 
   /** Calls the bridge as the broker console does: with the credentials entered for the AsyncAPI document. */
@@ -435,7 +491,6 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   }
 
   const askConnections = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
-    const asked = Date.now()
     const response = await call('connections', root, { signal })
     if (!response.ok) {
       throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
@@ -443,8 +498,8 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const answered = Date.now()
     // The bridge's clock, not the browser's, is the one near the broker's; the header has whole seconds.
     const date = Date.parse(response.headers.get('date') ?? '')
-    // What was sent while the bridge took its time belongs to the run as well.
-    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? asked - 1000 : date - (answered - asked) }
+    // What was sent before the bridge was asked, or while it took its time, belongs to the run as well.
+    return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? began - 1000 : date - (answered - began) }
   }
 
   /** The bridge's connections, asked for once. Each step waits for no longer than its own `signal` lets it. */
@@ -475,6 +530,10 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     const channel = brokerChannel(target, root)
     if (!channel) {
       throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not on a Kafka, MQTT or AMQP broker`)
+    }
+    const missing = missingParameters(target, root)
+    if (missing.length) {
+      throw new Error(`The address of channel “${target.channelName ?? target.identifier}” has no value for ${missing.join(', ')}`)
     }
     const { list, since } = await connect(root, signal)
     return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }
