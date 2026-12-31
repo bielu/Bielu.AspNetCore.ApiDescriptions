@@ -374,21 +374,23 @@ export const withParameters = (target: ChannelTarget, root: AnyRecord, given: Pa
       ].find((value) => value !== undefined && value !== null && value !== ''),
     ]),
   )
-  const fill = <T>(text: T): T => (typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : asField(values[name]))) as T) : text)
+  const fill = <T>(text: T, encode: (value: string) => string = (value) => value): T =>
+    typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : encode(asField(values[name])))) as T) : text
   const bindings = deref(root, target.channel!.bindings) as AnyRecord | undefined
   const { kafka, amqp } = bindings ?? {}
   return {
     ...target,
     channel: {
       ...target.channel,
-      address: fill(target.channel!.address),
+      // A hub's is part of a URL; a topic or queue is named as it is.
+      address: fill(target.channel!.address, isHub(target, root) ? encodeURIComponent : undefined),
       ...(bindings
         ? {
             bindings: {
               ...bindings,
               ...(kafka ? { kafka: { ...kafka, topic: fill(kafka.topic) } } : {}),
               ...(amqp ? { amqp: { ...amqp, queue: amqp.queue && { ...amqp.queue, name: fill(amqp.queue.name) }, exchange: amqp.exchange && { ...amqp.exchange, name: fill(amqp.exchange.name) } } } : {}),
-              ...Object.fromEntries([SIGNALR, `x-${SIGNALR}`].filter((name) => bindings[name]).map((name) => [name, { ...bindings[name], hub: fill(bindings[name].hub) }])),
+              ...Object.fromEntries([SIGNALR, `x-${SIGNALR}`].filter((name) => bindings[name]).map((name) => [name, { ...bindings[name], hub: fill(bindings[name].hub, encodeURIComponent) }])),
             },
           }
         : {}),
