@@ -207,6 +207,29 @@ describe('resolveStepTarget', () => {
       expect(target).toMatchObject({ documentName: 'events', channelName: 'pets-slash-adopted' })
     })
 
+    it.each([
+      ['orders~1created', 'orders-created', 'orders/created'],
+      ['orders-created', 'orders-created-2', 'orders-created'],
+      ['ref~1shared', 'ref-shared', 'ref/shared'],
+    ])('resolves %s when keys and addresses overlap, or the channel is a reference', (pointer, channelName, address) => {
+      // Arrange: what Scalar makes of the 2.x channels orders/created, orders-created, and ref/shared with a $ref
+      const events = {
+        ...upgraded,
+        channels: {
+          'orders-created': { address: 'orders/created' },
+          'orders-created-2': { address: 'orders-created' },
+          'ref-shared': { address: 'ref/shared', $ref: '#/components/channels/shared', messages: {} },
+        },
+        components: { channels: { shared: { description: 'Shared' } } },
+      }
+
+      // Act
+      const target = resolveStepTarget(arazzo, { stepId: 's', channelPath: `{$sourceDescriptions.eventsApi.url}#/channels/${pointer}` }, { events })
+
+      // Assert
+      expect(target).toMatchObject({ documentName: 'events', channelName, channel: { address } })
+    })
+
     it('leaves an address the document does not have unresolved', () => {
       // Arrange / Act
       const target = resolveStepTarget(

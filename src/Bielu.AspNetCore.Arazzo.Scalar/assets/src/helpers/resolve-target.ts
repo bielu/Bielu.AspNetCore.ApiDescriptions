@@ -287,20 +287,21 @@ export const sourceNameOf = (reference: string): string | undefined =>
 /**
  * The segments of a channel pointer as the loaded document keys the channel. AsyncAPI 2.x keys a channel by its
  * address, which is what a step's pointer names; Scalar upgrades such a document to 3.x as it loads it, keying the
- * channel by a slug of the address (`orders.created` → `orders-created`) and keeping the address in `address`. In a
- * document written in AsyncAPI 3 the pointer has to name the key, so an address is not looked up there.
+ * channel by a slug of the address (`orders.created` → `orders-created`) and keeping the address in `address`. The
+ * address comes first there, as the slug of one channel can be the address of another. In a document written in AsyncAPI 3 the
+ * pointer has to name the key, so an address is not looked up there.
  */
 const channelSegments = (document: AnyRecord, segments: string[]): string[] => {
   const channels = document.channels
   const [section, name, ...rest] = segments
-  if (section !== 'channels' || name === undefined || !isRecord(channels) || Object.prototype.hasOwnProperty.call(channels, name)) {
+  if (section !== 'channels' || name === undefined || !isRecord(channels)) {
     return segments
   }
   const authored = document['x-original-aas-version']
   if (typeof authored !== 'string' || !/^[12]\./.test(authored)) {
     return segments
   }
-  const key = Object.keys(channels).find((candidate) => (deref(document, channels[candidate]) as AnyRecord | undefined)?.address === name)
+  const key = Object.keys(channels).find((candidate) => (withSiblings(document, channels[candidate]) as AnyRecord | undefined)?.address === name)
   return key === undefined ? segments : [section, key, ...rest]
 }
 
