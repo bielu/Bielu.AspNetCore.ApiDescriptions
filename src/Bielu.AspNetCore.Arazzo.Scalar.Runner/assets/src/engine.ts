@@ -384,7 +384,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         return []
       }
       const known = { ...scope, exchange: undefined }
-      const values = parametersOf(document, workflow, step, target).flatMap((parameter): ParameterValue[] => {
+      const needed = missingParameters(target, root)
+      const unknown = new Set<string>()
+      const values = parametersOf(document, workflow, step, target).map((parameter): ParameterValue => {
         const missing: string[] = []
         let value: unknown
         try {
@@ -393,10 +395,13 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           // The run may never get to the step, which says so itself when it does.
           missing.push(parameter.name)
         }
-        // Not its default either: the step will have a value.
-        return [{ name: parameter.name, in: parameter.in, value: missing.length ? `{${parameter.name}}` : value }]
+        if (missing.length && (parameter.in ?? 'path') === 'path') {
+          unknown.add(parameter.name)
+        }
+        return { name: parameter.name, in: parameter.in, value }
       })
-      return [withParameters(target, root, values)]
+      // Not with its default either: the step will have a value.
+      return needed.some((name) => unknown.has(name)) ? [] : [withParameters(target, root, values)]
     })
 
   /** Puts a question to the reader, whose time is nobody's: not of the steps that invoked this workflow either. */
@@ -440,6 +445,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     for (const workflowId of workflow.dependsOn ?? []) {
       const needed = resolveWorkflow(document, workflowId, documents)!
       if (!completed.has(needed.workflow)) {
+        // What this one receives may be sent by the one that runs first, and an earlier one may have given the address.
+        await open(addressed(document, workflow, scope), until)
         const own = `${prefix}←${workflowId}/`
         list(needed.document, needed.workflow, own, depth + 1, at)
         const start = `${own}${runOrder(needed.workflow.steps ?? [], needed.document)[0]?.stepId}`
