@@ -1,9 +1,9 @@
 import { authorizeOauth2 } from 'scalar-oauth/oauth'
 import { fetchOpenIDConnectDiscovery } from 'scalar-oauth/fetch-openid-connect-discovery'
 import { openIDDiscoveryToFlows } from 'scalar-oauth/openid-discovery-to-flows'
-import { getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
+import { mergeSecurity } from '@scalar/workspace-store/request-example'
 
-import { authNameOf, carriesCookies, requirementsOf, requirementsToOffer, scalarCredentials, type SecuredCall, type SecuredSource, securityOf, sendable } from './credentials'
+import { authNameOf, carriesCookies, requirementsOf, scalarCredentials, selectionToOffer, type SecuredCall, type SecuredSource, securityOf, sendable } from './credentials'
 import { serverOf } from './transports'
 import type { WorkflowAuth } from './workflow-auth'
 
@@ -21,7 +21,7 @@ const securityState = (source: SecuredSource, auth: WorkflowAuth['auth'], option
   const authentication = options?.authentication as AnyRecord | undefined
   const documentName = authNameOf(source.document)
   const schemes = mergeSecurity(securityOf(source.document).schemes, authentication?.securitySchemes, auth, documentName, options?.oauth2RedirectUri) as AnyRecord
-  const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName }), undefined, requirementsToOffer(source, schemes), schemes, authentication?.preferredSecurityScheme)
+  const selected = selectionToOffer(source, schemes, auth, authentication?.preferredSecurityScheme)
   return { schemes, chosen: (selected.selectedSchemes[selected.selectedIndex] ?? {}) as Record<string, string[]> }
 }
 
