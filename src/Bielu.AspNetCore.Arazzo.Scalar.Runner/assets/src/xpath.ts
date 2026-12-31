@@ -5,14 +5,20 @@ import { evaluateXPath, evaluateXPathToBoolean, evaluateXPathToNodes } from 'fon
  * `document.evaluate` only knows 1.0. An older version a document names is read as 3.1 as well.
  */
 
-/** Where browsers put the `parsererror` they answer with: Chromium and WebKit, and Firefox. XML may have one of its own. */
-const ERROR_NAMESPACES = ['http://www.w3.org/1999/xhtml', 'http://www.mozilla.org/newlayout/xml/parsererror.xml']
+/** The `parsererror` elements in a document, each as its namespace and what it is made of. */
+const parserErrors = (document: Document): string[] =>
+  [...document.getElementsByTagName('parsererror')].map((element) => [element.namespaceURI, ...[...element.children].map((child) => child.localName)].join(' '))
+
+let reported: string | undefined
+
+/** What this browser's own looks like, as each has another: XML may have an element of that name too. */
+const reportedError = (): string | undefined => (reported ??= parserErrors(new DOMParser().parseFromString('<', 'application/xml'))[0])
 
 const parse = (value: unknown): Document => {
   const text = typeof value === 'string' ? value.trim() : ''
   const document = text ? new DOMParser().parseFromString(text, 'application/xml') : undefined
   // A browser answers with a document that says what is wrong, rather than throwing.
-  if (!document?.documentElement || [...document.getElementsByTagName('parsererror')].some((element) => ERROR_NAMESPACES.includes(element.namespaceURI ?? ''))) {
+  if (!document?.documentElement || parserErrors(document).some((error) => error === reportedError())) {
     throw new Error('An XPath expression needs XML, which this is not')
   }
   return document
