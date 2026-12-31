@@ -146,3 +146,4 @@ Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder.Ask(string! message, params s
 Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder.OnAnswer(string! input, bool answer, string! stepId) -> Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder!
 Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder.OnAnswer(string! input, string! answer, string! stepId) -> Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder!
 Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder.OnAnswer<TStep>(string! input, string! answer) -> Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder!
+Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder.Observe() -> Bielu.AspNetCore.Arazzo.Services.ArazzoStepBuilder!

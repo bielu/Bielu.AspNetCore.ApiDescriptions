@@ -1,5 +1,51 @@
 # @bielu/scalar-arazzo-runner
 
+## 0.2.0
+
+### Minor Changes
+
+- [#516](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/516) [`bcdde43`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/bcdde43fe68d6993ad784a41338ecec7ecf422f5) Thanks [@bielu](https://github.com/bielu)! - Add `Bielu.AspNetCore.Arazzo.Scalar.Runner.Aspire`: `WithArazzoRunner()` lets readers run Arazzo workflows from a Scalar.Aspire API Reference resource. The `@bielu/scalar-arazzo-runner` module reads `brokerPath` and `askExtension` from its URL.
+
+- [#514](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/514) [`0b43001`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/0b43001a0d4edc83e34e759666c2b39627777758) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner fills in the parameters in a channel's address, also in the topic or queue its binding names: from the step's parameters, the message a step sends, or their defaults. Before, it took `{id}` for part of the name.
+
+- [#513](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/513) [`c58fed2`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/c58fed25a475d10efe95b38992d831838992b65e) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner sends cookie parameters, and API keys in a cookie, when its calls go through Scalar's proxy. Without the proxy, it says that a cookie needs it.
+
+- [#511](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/511) [`8bdbc0c`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/8bdbc0cb93fa4b97bb9fb5bcaa8394c9b993ab02) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner runs the workflows in a workflow's `dependsOn` first, each once per run, and gives their inputs and outputs as `$workflows.<id>`. It asks for the required inputs that have no default. Before, such a workflow failed.
+
+- [#520](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/520) [`9d46e23`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/9d46e231b09f54ad90ba59ad3e8915f7da0a73ad) Thanks [@bielu](https://github.com/bielu)! - `Observe()` on an Arazzo step, written as `x-observe`, marks a message that others exchange. The Arazzo runner waits to see it on the channel, instead of sending it, and leaves it for the step that receives it. A correlation id on such a step is no longer reported by `BARAZZO005` or the document validation.
+
+- [#512](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/512) [`58c0859`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/58c085915a59414e148dcf70585b13a893cc21c2) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner makes the HTTP calls of a run through Scalar's proxy (`proxyUrl`), when Scalar's own Test Request would. If your page already sets one, it now also receives the credentials and bodies of workflow calls; `WithArazzoRunnerOptions(runner => runner.IgnoreProxy = true)` (`ignoreProxy` in the npm package) keeps calling the APIs directly.
+
+- [#523](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/523) [`8d9ae14`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/8d9ae14675fb2e280dbf52035136f3e92f2dc77e) Thanks [@bielu](https://github.com/bielu)! - **Run** asks the reader to sign in when a workflow needs credentials that are missing or expired: in the provider's window for OAuth 2 and OpenID Connect, or in a prompt with Scalar's own fields for a user name and password, a token or an API key. The workflow runs right after.
+
+- [#519](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/519) [`8bed2be`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/8bed2bea80020662c752f8bea3b26bfbdfc7f610) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner sends to and receives from SignalR hubs, from the browser and without the broker bridge. All steps of a run share one connection per hub, signed in with the credentials of Scalar's Authentication section.
+
+- [#515](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/515) [`4dc5465`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/4dc54657eeb2fdddcc0da7c1e455f091cc7fdac5) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner evaluates XPath 3.1 in success criteria, selectors and payload replacements, over responses, messages and payloads that are XML.
+
+### Patch Changes
+
+- [#528](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/528) [`86564c7`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/86564c7b3b966ec02a4249caa216aad77f4f9be6) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner sends the broker bridge only the credentials the channel's own servers ask for. It sent the first that were entered for any server of the AsyncAPI document, which could be the token of a SignalR hub. For a hub that takes a user and password or a token, it now uses or asks for the token, as only that can be sent.
+
+- [#526](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/526) [`023a718`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/023a718165be2c90653668f3350c492f64964004) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner listens on a channel whose address the inputs give before it runs the workflows the workflow depends on, so it no longer misses a message those have sent. It also no longer connects to a hub at the literal `{placeholder}` while the value is still to come from an earlier step.
+
+- [#534](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/534) [`3abd1a3`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/3abd1a3b3598ddaa0e00d05ae1d462e7f123b90a) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner also listens in time on a channel whose address comes from a workflow in `dependsOn` that ran already, when a workflow that runs later receives from it. A message an earlier step had sent was missed.
+
+- [#533](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/533) [`a906c6f`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/a906c6f74ac4b4ee2a17ad41c7e6ac736b22fb4a) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner sends the broker bridge the credentials of the server whose connection it uses. For a channel on several servers it could send those of another one. When the servers have different credentials, a bridge that needs some to list its connections gets those selected in the Authentication section, and a run asks for those of every server, unless one of them needs none.
+
+- [#524](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/524) [`7728b3a`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/7728b3ac1a89a3cfaece4ada2d3464039a93ff5e) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner decides per call which credentials it needs. A SignalR hub is only sent the credentials its own server asks for: a hub on a public server got the token meant for another server of the same document, and a hub on a private one connected without asking to sign in. **Run** no longer asks for a cookie or API key that the workflow obtains itself, does ask when the cookie that was entered can't be sent, as without a proxy, and a step that sets one of two required schemes is sent the other.
+
+- [#528](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/528) [`6aeb85f`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/6aeb85fceaaedad7179ceaae2e63d36a8c3a3a23) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner no longer leaves out the token a call needs because the step sets a `Cookie` header that call can't send: without a proxy, the browser drops it. The credentials that were entered are sent, or asked for before the run.
+
+- [#532](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/532) [`e382ae9`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/e382ae98ddcd30cc5966a75081f554ed71ff08ce) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner's dialog shows whatever Scalar version the page has. With another version of Scalar's modal than the one bundled, such as in `@scalar/api-reference` 1.89.0, it opened but stayed transparent, so **Run** seemed to do nothing.
+
+- [#529](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/529) [`3d52ef4`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/3d52ef4bede59038b7003485758f469f60342bb7) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner listens on a channel with parameters in its address as soon as that is known, also when a workflow receives from it that only runs later, as a step or by a `goto`. A message an earlier step had sent was missed.
+
+- [#530](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/530) [`848e8c4`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/848e8c4b34bd8c79df1968f19fa76b3b08617f40) Thanks [@bielu](https://github.com/bielu)! - The run details of the Arazzo runner hide an API key a step sets itself, such as one from a sign-in step, wherever its value turns up. Only the keys entered in Scalar were hidden in the request.
+
+- [#525](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/525) [`205650c`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/205650c52e2d22d0897aec1b7be61af6dc5d14cb) Thanks [@bielu](https://github.com/bielu)! - The Arazzo runner no longer runs a workflow twice that others depend on, when it had already run by a `goto` and went on to another workflow itself. Its calls were repeated, although they had succeeded.
+
+- [#527](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/527) [`2395d37`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/2395d3702f343025a455e19d7d62639e6b1d03a4) Thanks [@bielu](https://github.com/bielu)! - The run details of the Arazzo runner hide a password inside XML too when it has characters XML escapes, such as `&` or `<`. What is sent was and is the password itself.
+
 ## 0.1.0
 
 ### Minor Changes
