@@ -287,11 +287,11 @@ export const sourceNameOf = (reference: string): string | undefined =>
 /**
  * The segments of a channel pointer as the loaded document keys the channel. AsyncAPI 2.x keys a channel by its
  * address, which is what a step's pointer names; Scalar upgrades such a document to 3.x as it loads it, keying the
- * channel by a slug of the address (`orders.created` → `orders-created`) and keeping the address in `address`. The
- * address comes first there, as the slug of one channel can be the address of another. In a document written in AsyncAPI 3 the
- * pointer has to name the key, so an address is not looked up there.
+ * channel by a slug of the address (`orders.created` → `orders-created`) and keeping the address in `address`. Only the
+ * address counts there: the slug of one channel can be the address of another, or of one the document doesn't have,
+ * which is `undefined`. In a document written in AsyncAPI 3 the pointer has to name the key.
  */
-const channelSegments = (document: AnyRecord, segments: string[]): string[] => {
+const channelSegments = (document: AnyRecord, segments: string[]): string[] | undefined => {
   const channels = document.channels
   const [section, name, ...rest] = segments
   if (section !== 'channels' || name === undefined || !isRecord(channels)) {
@@ -302,7 +302,7 @@ const channelSegments = (document: AnyRecord, segments: string[]): string[] => {
     return segments
   }
   const key = Object.keys(channels).find((candidate) => (withSiblings(document, channels[candidate]) as AnyRecord | undefined)?.address === name)
-  return key === undefined ? segments : [section, key, ...rest]
+  return key === undefined ? undefined : [section, key, ...rest]
 }
 
 /** Resolves `operationPath`/`channelPath`, which name their source explicitly. */
@@ -319,8 +319,8 @@ const findByPointer = (
   }
 
   const segments = channelSegments(loaded.document, parseJsonPointer(match[2] ?? ''))
-  const node = walk(loaded.document, segments)
-  if (!isRecord(node)) {
+  const node = segments && walk(loaded.document, segments)
+  if (!segments || !isRecord(node)) {
     return undefined
   }
 

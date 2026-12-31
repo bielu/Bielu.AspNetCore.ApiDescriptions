@@ -230,11 +230,11 @@ describe('resolveStepTarget', () => {
       expect(target).toMatchObject({ documentName: 'events', channelName, channel: { address } })
     })
 
-    it('leaves an address the document does not have unresolved', () => {
+    it.each(['dev.pets.gone', 'dev-pets-pet-adopted'])('leaves an address the document does not have unresolved, also when it is the key of another (%s)', (address) => {
       // Arrange / Act
       const target = resolveStepTarget(
         arazzo,
-        { stepId: 's', channelPath: '{$sourceDescriptions.eventsApi.url}#/channels/dev.pets.gone' },
+        { stepId: 's', channelPath: `{$sourceDescriptions.eventsApi.url}#/channels/${address}` },
         { events: upgraded },
       )
 
