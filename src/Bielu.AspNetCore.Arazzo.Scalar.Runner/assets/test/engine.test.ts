@@ -707,6 +707,57 @@ describe('runWorkflow: hubs with parameters in their address', () => {
     expect(log).toEqual(['placeOrder', 'open rooms/Room%207'])
   })
 
+  describe('in a workflow that is run later', () => {
+    const create: ArazzoStep = { stepId: 'create', operationId: 'placeOrder', outputs: { id: '$response.body#/id' } }
+    const child = (value?: string): ArazzoWorkflow => ({ workflowId: 'child', steps: [value === undefined ? { stepId: 'wait', operationId: 'said' } : wait(value)] })
+    const invoke = (value?: string): ArazzoStep => ({ stepId: 'read', workflowId: 'child', ...(value === undefined ? {} : { parameters: [{ name: 'room', value }] }) })
+    const goto = (value: string): ArazzoStep => ({ ...create, onSuccess: [{ name: 'on', type: 'goto', workflowId: 'child', parameters: [{ name: 'room', value }] }] })
+
+    it.each<[string, ArazzoStep[], ArazzoWorkflow, string[]]>([
+      ['a value of its own', [create, invoke()], child('blue'), ['open rooms/blue', 'placeOrder']],
+      ['the default', [create, invoke()], child(), ['open rooms/lobby', 'placeOrder']],
+      ['an input it is given', [create, invoke('$inputs.room')], child('$inputs.room'), ['open rooms/green', 'placeOrder']],
+      ['an input a goto gives it', [goto('$inputs.room')], child('$inputs.room'), ['open rooms/green', 'placeOrder']],
+      ['an input that is still to come, not the default', [create, invoke('$steps.create.outputs.id')], child('$inputs.room'), ['placeOrder', 'open rooms/7']],
+    ])('are opened as soon as their address is known: %s', async (_, steps, later, expected) => {
+      // Act
+      const { result } = await run([workflow(steps), later], { inputs: { room: 'green' }, documents: hubWith({ address: 'rooms/{id}', bindings: { 'x-signalr': {} } }), channels: channelsAt(), answers: { placeOrder: answer(200, { id: 7 }) } })
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual(expected)
+    })
+
+    it.each<[string, string[], string[]]>([
+      ['with its defaults', [], ['open rooms/blue', 'placeOrder']],
+      ['not when the reader is asked first, who may change them', ['code'], ['placeOrder', 'open rooms/red']],
+    ])('are opened for a workflow another depends on %s', async (_, required, expected) => {
+      // Arrange
+      const main = workflow([{ stepId: 'end', operationId: 'a' }], { dependsOn: ['submit', 'read'] })
+      const submit: ArazzoWorkflow = { workflowId: 'submit', steps: [create] }
+      const read = { workflowId: 'read', inputs: { type: 'object', required, properties: { room: { type: 'string', default: 'blue' }, code: { type: 'string' } } }, steps: [wait('$inputs.room')] } as ArazzoWorkflow
+
+      // Act
+      const { result } = await run([main, submit, read], { documents: hubWith({ address: 'rooms/{id}', bindings: { 'x-signalr': {} } }), channels: channelsAt(), ask: async () => ({ room: 'red', code: '1' }) })
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual([...expected, 'a'])
+    })
+
+    it('are found when the workflows invoke each other', async () => {
+      // Arrange
+      const loop: ArazzoWorkflow = { workflowId: 'child', steps: [{ ...wait('blue'), onFailure: [{ name: 'again', type: 'goto', workflowId: 'main', parameters: [{ name: 'room', value: '{$inputs.room}x' }] }] }] }
+
+      // Act
+      const { result } = await run([workflow([create, invoke('$inputs.room')]), loop], { inputs: { room: 'green' }, documents: hubWith({ address: 'rooms/{id}', bindings: { 'x-signalr': {} } }), channels: channelsAt() })
+
+      // Assert
+      expect(result.status).toBe('succeeded')
+      expect(log).toEqual(['open rooms/blue', 'placeOrder'])
+    })
+  })
+
   it.each([
     ['its inputs say', '$inputs.room', ['open rooms/blue', 'a', 'b']],
     ['one of them gave', '$workflows.first.outputs.room', ['a', 'open rooms/red', 'b']],

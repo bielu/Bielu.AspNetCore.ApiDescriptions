@@ -372,18 +372,69 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     }
   }
 
+  /** What a workflow nobody passes inputs to starts with: their defaults, and the names of the required ones without. */
+  const defaultInputs = (document: ArazzoDocument, workflow: ArazzoWorkflow) => {
+    const asked = askedInputs(workflow, options.askExtension)
+    const all = inputsSchema(document, workflow)
+    const schema = all && pickInputs(all, (name) => !asked.has(name))
+    const properties = Object.entries(schema?.properties ?? {}).map(([name, value]) => [name, resolveLocalRef(document, value) as AnyRecord | undefined] as const)
+    const defaults: Record<string, unknown> = Object.fromEntries(properties.filter(([, value]) => value?.default !== undefined).map(([name, value]) => [name, clone(value!.default)]))
+    return { schema, defaults, needed: (schema?.required ?? []).filter((name) => defaults[name] === undefined) }
+  }
+
   /**
    * The channels a workflow's steps receive from whose address depends on values, as far as those are known by now.
-   * Opened before the next step, which may be the one that has the message sent.
+   * Opened before the next step, which may be the one that has the message sent. Also those of the workflows it can
+   * reach, with the inputs they will get: `within` are the ones leading here, and `visited` the inputs each was looked at with.
    */
-  const addressed = (document: ArazzoDocument, workflow: ArazzoWorkflow, scope: RunScope): ChannelTarget[] =>
-    (workflow.steps ?? []).flatMap((step) => {
-      const target = resolveStepTarget(document, step, documents)
-      const root = rootOf(target)
-      if (!root || !listens(step, target, root) || !target.channel?.parameters) {
+  const addressed = (document: ArazzoDocument, workflow: ArazzoWorkflow, scope: RunScope, within: ArazzoWorkflow[] = [], visited = new Map<ArazzoWorkflow, Set<string>>()): ChannelTarget[] => {
+    const known = { ...scope, exchange: undefined }
+    const follow = (workflowId: string | undefined, given: ArazzoParameter[]): ChannelTarget[] => {
+      const next = resolveWorkflow(document, workflowId, documents)
+      if (!next || next.workflow === workflow || within.includes(next.workflow)) {
         return []
       }
-      const known = { ...scope, exchange: undefined }
+      const inputs = Object.fromEntries(
+        given.flatMap((parameter) => {
+          const missing: string[] = []
+          try {
+            const value = fillIn(parameter.value, known, missing)
+            return missing.length ? [] : [[parameter.name, value]]
+          } catch {
+            return []
+          }
+        }),
+      )
+      const looked = visited.get(next.workflow) ?? new Set<string>()
+      visited.set(next.workflow, looked)
+      const key = JSON.stringify(inputs)
+      if (looked.has(key)) {
+        return []
+      }
+      looked.add(key)
+      return addressed(next.document, next.workflow, { document: next.document, inputs, outputs: {}, steps: Object.create(null), workflows: Object.create(null) }, [...within, workflow], visited)
+    }
+    const before = (workflow.dependsOn ?? []).flatMap((workflowId) => {
+      const needed = resolveWorkflow(document, workflowId, documents)
+      if (!needed || completed.has(needed.workflow)) {
+        return []
+      }
+      // When the reader is asked for one, the defaults may be changed as well.
+      const start = defaultInputs(needed.document, needed.workflow)
+      return follow(workflowId, start.needed.length ? [] : Object.entries(start.defaults).map(([name, value]) => ({ name, value }) as ArazzoParameter))
+    })
+    const own = (workflow.steps ?? []).flatMap((step) => {
+      const reached = [...effectiveSuccessActions(document, workflow, step), ...effectiveFailureActions(document, workflow, step)].flatMap((action) =>
+        action.workflowId ? follow(action.workflowId, resolveReusables<ArazzoParameter>(document, action.parameters)) : [],
+      )
+      const target = resolveStepTarget(document, step, documents)
+      if (target?.kind === 'workflow') {
+        return [...follow(step.workflowId, parametersOf(document, workflow, step, target)), ...reached]
+      }
+      const root = rootOf(target)
+      if (!root || !listens(step, target, root) || !target.channel?.parameters) {
+        return reached
+      }
       const needed = missingParameters(target, root)
       const unknown = new Set<string>()
       const values = parametersOf(document, workflow, step, target).map((parameter): ParameterValue => {
@@ -401,8 +452,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         return { name: parameter.name, in: parameter.in, value }
       })
       // Not with its default either: the step will have a value.
-      return needed.some((name) => unknown.has(name)) ? [] : [withParameters(target, root, values)]
+      return needed.some((name) => unknown.has(name)) ? reached : [withParameters(target, root, values), ...reached]
     })
+    return [...before, ...own]
+  }
 
   /** Puts a question to the reader, whose time is nobody's: not of the steps that invoked this workflow either. */
   const put = (question: Question, record: StepRun, until: AbortSignal): Promise<Record<string, unknown>> => {
@@ -416,12 +469,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
    * says when it needs one that has none. Never another workflow's input of the same name, which may mean something else.
    */
   const inputsToStart = async (document: ArazzoDocument, workflow: ArazzoWorkflow, dependent: ArazzoWorkflow, path: string, until: AbortSignal): Promise<Record<string, unknown>> => {
-    const asked = askedInputs(workflow, options.askExtension)
-    const all = inputsSchema(document, workflow)
-    const schema = all && pickInputs(all, (name) => !asked.has(name))
-    const properties = Object.entries(schema?.properties ?? {}).map(([name, value]) => [name, resolveLocalRef(document, value) as AnyRecord | undefined] as const)
-    const defaults = Object.fromEntries(properties.filter(([, value]) => value?.default !== undefined).map(([name, value]) => [name, clone(value!.default)]))
-    const needed = (schema?.required ?? []).filter((name) => defaults[name] === undefined)
+    const { schema, defaults, needed } = defaultInputs(document, workflow)
     if (!needed.length) {
       return defaults
     }
