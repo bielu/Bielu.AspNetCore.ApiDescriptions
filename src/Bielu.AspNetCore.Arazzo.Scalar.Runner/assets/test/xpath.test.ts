@@ -38,9 +38,12 @@ describe('an XPath criterion', () => {
     expect(check(condition, soap)).toEqual({ condition, met: expected })
   })
 
-  it('reads XML with a `parsererror` of its own', () => {
+  it.each([
+    ['', '<root><parsererror>none</parsererror><ok>yes</ok></root>'],
+    [' in the namespace browsers use for theirs', '<root xmlns="http://www.w3.org/1999/xhtml"><parsererror>none</parsererror><ok>yes</ok></root>'],
+  ])('reads XML with a `parsererror` of its own%s', (_, body) => {
     // Act + Assert
-    expect(check("/root/ok = 'yes'", '<root><parsererror>none</parsererror><ok>yes</ok></root>')).toEqual({ condition: "/root/ok = 'yes'", met: true })
+    expect(check("//*:ok = 'yes'", body)).toEqual({ condition: "//*:ok = 'yes'", met: true })
   })
 
   it('takes an older version it names', () => {
