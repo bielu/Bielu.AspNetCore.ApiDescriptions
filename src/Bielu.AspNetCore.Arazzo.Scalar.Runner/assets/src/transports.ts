@@ -71,7 +71,12 @@ const locationOf = (parameter: ParameterValue, declared: { name?: string; in?: s
   parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
 
 /** A header, query parameter or cookie a step sets itself. Without a name it may be any: in a `Cookie` header that is only known during the run. */
-export type GivenParameter = { in: string; name?: string }
+export type GivenParameter = {
+  in: string
+  name?: string
+  /** From a `Cookie` header, which a page can't send: a direct call goes without. */
+  proxied?: true
+}
 
 /** What a step sets itself, by where that goes. */
 export const givenParameters = (root: AnyRecord, target: OperationTarget, parameters: ParameterValue[]): GivenParameter[] => {
@@ -83,7 +88,7 @@ export const givenParameters = (root: AnyRecord, target: OperationTarget, parame
       if (location !== 'header' || parameter.name.toLowerCase() !== 'cookie') {
         return [{ in: location, name: parameter.name }]
       }
-      return typeof parameter.value === 'string' ? cookiesOf(parameter.value).map(([name]) => ({ in: 'cookie', name: /^\$|\{\$/.test(name) ? undefined : name })) : [{ in: 'cookie' }]
+      return typeof parameter.value === 'string' ? cookiesOf(parameter.value).map(([name]) => ({ in: 'cookie', name: /^\$|\{\$/.test(name) ? undefined : name, proxied: true })) : [{ in: 'cookie', proxied: true }]
     })
 }
 

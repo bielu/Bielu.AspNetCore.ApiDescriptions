@@ -325,6 +325,30 @@ describe('the calls of a workflow', () => {
     expect(askedFor([{ session: [] }, { bearer: [] }], { secrets: { session: entered }, ...options })).toEqual(expected)
   })
 
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ['through the proxy', {}, true],
+    ['past the proxy', { ignoreProxy: true }, false],
+    ['without a proxy', { proxyUrl: '' }, false],
+    ['to a local server of its own', { proxyUrl: 'https://proxy.example.com', more: { servers: [{ url: 'http://localhost:5000' }] } }, false],
+  ])('go by the Cookie header of a step only when it is sent: %s', async (_, options, sent) => {
+    // Arrange
+    const security = [{ session: [] }, { bearer: [] }]
+    const parameters = [{ name: 'Cookie', in: 'header', value: 'sid=own' }]
+    const { proxyUrl = '/proxy', ignoreProxy, more = {} } = options as Record<string, any>
+    const target = { kind: 'operation', path: '/buy', method: 'post', operation: { security, ...more } } as any
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'))
+    vi.stubGlobal('fetch', request)
+
+    // Act
+    const asked = askedFor(security, { step: { parameters }, ...options })
+    await httpTransport(scalarCredentials(stateOf({ bearer })), ignoreProxy ? undefined : proxyUrl)({ target, root: api, parameters, signal: new AbortController().signal })
+
+    // Assert
+    vi.unstubAllGlobals()
+    expect(asked).toEqual(sent ? [] : ['shop'])
+    expect((request.mock.calls[0]![1].headers as Record<string, string>).Authorization).toBe(sent ? undefined : 'Bearer t0k')
+  })
+
   it('are not asked for a cookie they cannot carry when there is nothing else', () => {
     // Act + Assert
     expect(askedFor([{ session: [] }], { ignoreProxy: true })).toEqual([])

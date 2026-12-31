@@ -6,7 +6,7 @@ import { normalizeArazzoDocument } from '@bielu/scalar-arazzo/helpers/normalize'
 import { type ChannelTarget, type OperationTarget, resolveStepTarget, resolveWorkflow } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { ArazzoDocument, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 import { parametersOf } from './engine'
-import { type GivenParameter, givenParameters, hubServer, isHub, type ParameterValue } from './transports'
+import { type GivenParameter, givenParameters, hubServer, isHub, isProxied, type ParameterValue } from './transports'
 
 type AnyRecord = Record<string, any>
 
@@ -102,6 +102,19 @@ export const hubAccess = (target: ChannelTarget, root: AnyRecord): AnyRecord => 
   return { security: server ? getAsyncApiSecurityRequirements(root as any, null, server as any, { serverName: name }) : [] }
 }
 
+/** Whether a call can carry cookies, as the call itself will decide. */
+export const carriesCookies = (root: AnyRecord, { target }: SecuredCall, proxyUrl?: string): boolean => {
+  try {
+    return !!target && isProxied(root, target, proxyUrl)
+  } catch {
+    // A server without a valid URL, which the step will say.
+    return false
+  }
+}
+
+/** What of the `given` parameters a call really sends. */
+export const sendable = (given: GivenParameter[] = [], cookies: boolean): GivenParameter[] => given.filter((parameter) => cookies || !parameter.proxied)
+
 /** Whether a call already has what a scheme is for. */
 const isGiven = (scheme: AnyRecord | undefined, given: GivenParameter[]): boolean => {
   const [location, name] = scheme?.type === 'apiKey' ? [scheme.in, String(scheme.name)] : ['http', 'oauth2', 'openIdConnect'].includes(scheme?.type) ? ['header', 'Authorization'] : []
@@ -133,9 +146,9 @@ export const requirementsToOffer = ({ document, calls = [], needed: unmet }: Sec
 /**
  * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
  * also in the workflows it invokes, goes to or depends on. A step that sets them itself, say with the token of a
- * sign-in step, needs none.
+ * sign-in step, needs none; whether it can send a `Cookie` header depends on the `proxyUrl` the calls go through.
  */
-export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkflow, documents: AnyRecord): SecuredSource[] => {
+export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkflow, documents: AnyRecord, proxyUrl?: string): SecuredSource[] => {
   const found = new Map<string, SecuredSource>()
   const visited = new Set<unknown>()
   const visit = (document: ArazzoDocument, current: ArazzoWorkflow) => {
@@ -175,7 +188,7 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
             : {}
       const { schemes } = securityOf(root)
       const asked = requirementsOf(root, schemes, { operation: call.operation })
-      const own = waysWithout(requirementsOf(root, schemes, call)) > waysWithout(asked)
+      const own = waysWithout(requirementsOf(root, schemes, { ...call, given: sendable(call.given, carriesCookies(root, call, proxyUrl)) })) > waysWithout(asked)
       if (!own && asked.some((requirement) => Object.keys(requirement).length)) {
         const source = found.get(target.documentName!) ?? { name: target.sourceName ?? target.documentName!, document: root, calls: [] }
         source.calls!.push(call)
@@ -202,7 +215,7 @@ export const scalarCredentials =
     const authentication = options?.authentication as AnyRecord | undefined
     const schemes = mergeSecurity(securityOf(root).schemes, authentication?.securitySchemes, auth as any, documentName)
     const asked = requirementsOf(root, schemes, { operation })
-    const requirements = requirementsOf(root, schemes, { operation, given })
+    const requirements = requirementsOf(root, schemes, { operation, given: sendable(given, cookies) })
     // The call may have got in to one of the ways itself: nothing of another is sent along then.
     if (!requirements.some((requirement) => Object.keys(requirement).length) || asked.some((requirement, index) => Object.keys(requirement).length && !Object.keys(requirements[index]!).length)) {
       return NONE

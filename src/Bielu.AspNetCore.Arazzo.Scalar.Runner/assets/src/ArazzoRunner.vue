@@ -140,10 +140,22 @@ const reset = () => {
 }
 watch(schema, reset, { immediate: true })
 
+/** The proxy the calls go through, which may not be meant for them. */
+const callProxy = computed(() =>
+  props.ignoreProxy
+    ? undefined
+    : (props.options?.proxyUrl as string | undefined),
+)
+
 /** The sources this workflow calls that ask for credentials. */
 const toAuthorize = computed(() =>
   arazzo.value && props.workflow
-    ? sourcesToAuthorize(arazzo.value, props.workflow, props.documents ?? {})
+    ? sourcesToAuthorize(
+        arazzo.value,
+        props.workflow,
+        props.documents ?? {},
+        callProxy.value,
+      )
     : [],
 )
 
@@ -317,13 +329,7 @@ const run = async () => {
       documents: props.documents ?? {},
       workflowId: props.workflow.workflowId,
       inputs: JSON.parse(JSON.stringify(inputs)) as Record<string, unknown>,
-      http: httpTransport(
-        credentials,
-        props.ignoreProxy
-          ? undefined
-          : (props.options?.proxyUrl as string | undefined),
-        hide,
-      ),
+      http: httpTransport(credentials, callProxy.value, hide),
       channels: channelTransport(
         brokerTransport(props.brokerPath, credentials),
         signalrTransport(credentials),
