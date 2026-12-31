@@ -540,6 +540,35 @@ describe('runWorkflow: channels with parameters in their address', () => {
     expect(log).toEqual(['open jobs.0', 'receive jobs.0', 'a', 'open jobs.1', 'receive jobs.1', 'a', 'open jobs.2', 'receive jobs.2'])
   })
 
+  it('are the ones a step names, over its workflow, whether either says `path` or not', async () => {
+    // Arrange
+    const shared = (location?: 'path') => ({ parameters: [{ name: 'id', in: location, value: 'shared' }] })
+    const own = (location?: 'path'): ArazzoStep => ({ stepId: 'wait', operationId: 'onJob', parameters: [{ name: 'id', in: location, value: 'own' }] })
+
+    // Act
+    await run([workflow([own('path')], shared())], { ...withJobs, channels: byAddress() })
+    await run([workflow([own()], shared('path'))], { ...withJobs, channels: byAddress() })
+
+    // Assert
+    expect(log).toEqual(['open jobs.own', 'receive jobs.own', 'open jobs.own', 'receive jobs.own'])
+  })
+
+  it('only fail the step whose parameter cannot be evaluated, when the run gets there', async () => {
+    // Arrange
+    const invalid = { ...receive(''), parameters: [{ name: 'id', in: 'path', value: { context: '$inputs', selector: '$[', type: 'jsonpath' } }] } as ArazzoStep
+    const first = { stepId: 'begin', operationId: 'a' }
+
+    // Act
+    const ended = await run([workflow([{ ...first, onSuccess: [{ name: 'done', type: 'end' }] }, invalid])], { ...withJobs, channels: byAddress() })
+    const reached = await run([workflow([first, invalid])], { ...withJobs, channels: byAddress() })
+
+    // Assert
+    expect(ended.result.status).toBe('succeeded')
+    expect(statuses(ended.steps)).toEqual({ begin: 'succeeded', wait: 'skipped' })
+    expect(statuses(reached.steps)).toEqual({ begin: 'succeeded', wait: 'failed' })
+    expect(log).toEqual(['a', 'a'])
+  })
+
   it('are sent to where the message itself says', async () => {
     // Act
     await run([workflow([{ stepId: 'begin', operationId: 'startJob', requestBody: { payload: { job: { id: 'x' } } } }])], { ...withJobs, channels: byAddress() })
