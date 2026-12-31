@@ -8,7 +8,7 @@ import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 import { askedInputs, askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { asText, checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
-import { brokerChannel, type ChannelTransport, contentTypeOf, type HttpTransport, missingParameters, type ParameterValue, withParameters } from './transports'
+import { addressOf, callsClient, type ChannelTransport, contentTypeOf, type HttpTransport, isHub, missingParameters, type ParameterValue, withParameters } from './transports'
 import { untilStopped } from './until-stopped'
 import { replaceXPath } from './xpath'
 
@@ -141,14 +141,20 @@ const parseTemplate = (payload: unknown, contentType: string | undefined): unkno
   }
 }
 
-export const actionOf = (step: ArazzoStep, target: ChannelTarget): string | undefined => step.action ?? target.operation?.action
+/** Whether a step sends or receives. One that only names a hub's operation does the opposite of the hub. */
+export const actionOf = (step: ArazzoStep, target: ChannelTarget, root: AnyRecord | undefined): string | undefined => {
+  if (step.action || !target.operation || !root || !isHub(target, root)) {
+    return step.action ?? target.operation?.action
+  }
+  return callsClient(root, target.operation) ? 'receive' : 'send'
+}
 
-const labelOf = (step: ArazzoStep, target: StepTarget | undefined): string => {
+const labelOf = (step: ArazzoStep, target: StepTarget | undefined, root: AnyRecord | undefined): string => {
   if (target?.kind === 'operation' && target.method && target.path) {
     return `${target.method.toUpperCase()} ${target.path}`
   }
   const name = target ? targetDisplayName(target) || target.identifier : 'no target'
-  return target?.kind === 'channel' ? `${actionOf(step, target) ?? 'use'} ${target.channelName ?? name}` : name
+  return target?.kind === 'channel' ? `${actionOf(step, target, root) ?? 'use'} ${target.channelName ?? name}` : name
 }
 
 /** Sets the values a request body's `replacements` name in a copy of its payload. */
@@ -221,7 +227,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         stepId: step.stepId,
         depth,
         kind: target?.kind,
-        label: labelOf(step, target),
+        label: labelOf(step, target, rootOf(target)),
         status: 'pending',
         attempt: 0,
         criteria: [],
@@ -261,7 +267,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
       const target = resolveStepTarget(document, step, documents)
       const reached = [step.workflowId, ...[...effectiveSuccessActions(document, workflow, step), ...effectiveFailureActions(document, workflow, step)].map((action) => action.workflowId)]
       return [
-        ...(target?.kind === 'channel' && actionOf(step, target) === 'receive' ? [target] : []),
+        ...(target?.kind === 'channel' && actionOf(step, target, rootOf(target)) === 'receive' ? [target] : []),
         ...reached.flatMap(receivesOf),
       ]
     }))
@@ -322,19 +328,27 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   const listening = new AbortController()
   /** The channels being opened. Only a step that receives from one fails with it, or waits for it: the run may never get there. */
   const opening = new Map<string, Promise<void>>()
+  /** Those of them that failed: the step that receives tries once more, as the credentials or the server may be right by then. */
+  const failed = new Set<string>()
   const rootOf = (target: StepTarget | undefined) => (target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined)
-  // By its address too: with other parameters it is another one.
-  const channelKey = (target: ChannelTarget, root: AnyRecord) => `${target.documentName}\n${target.channelName ?? target.identifier}\n${brokerChannel(target, root)?.address}`
+  // By its address too: with other parameters it is another one. A hub is listened to per operation, each being a method of its own.
+  const channelKey = (target: ChannelTarget, root: AnyRecord) =>
+    [target.documentName, target.channelName ?? target.identifier, addressOf(target, root), target.operation && isHub(target, root) ? (target.operationName ?? target.identifier) : ''].join('\n')
 
-  /** Starts opening the channels that are not open yet, and waits for them, but no longer than `OPENING_LIMIT`. */
-  const open = async (targets: ChannelTarget[], until: AbortSignal): Promise<void> => {
+  /** Starts opening the channels that are not open yet, with `again` also those that failed to, and waits for them, but no longer than `OPENING_LIMIT`. */
+  const open = async (targets: ChannelTarget[], until: AbortSignal, again = false): Promise<void> => {
     const started: Promise<void>[] = []
     for (const target of targets) {
       const root = rootOf(target)
       // Without its document, the step says so itself; without its address, it is opened once that is known.
-      if (root && !missingParameters(target, root).length && !opening.has(channelKey(target, root))) {
+      if (!root || missingParameters(target, root).length) {
+        continue
+      }
+      const key = channelKey(target, root)
+      if (!opening.has(key) || (again && failed.delete(key))) {
         const opened = channels.open(target, root, listening.signal)
-        opening.set(channelKey(target, root), opened)
+        opening.set(key, opened)
+        opened.catch(() => failed.add(key))
         started.push(opened)
       }
     }
@@ -358,7 +372,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     (workflow.steps ?? []).flatMap((step) => {
       const target = resolveStepTarget(document, step, documents)
       const root = rootOf(target)
-      if (!root || target?.kind !== 'channel' || !target.channel?.parameters || actionOf(step, target) !== 'receive') {
+      if (!root || target?.kind !== 'channel' || !target.channel?.parameters || actionOf(step, target, root) !== 'receive') {
         return []
       }
       const known = { ...scope, exchange: undefined }
@@ -705,7 +719,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     scope.exchange = undefined
     const missing: string[] = []
     const target = resolveStepTarget(document, step, documents)
-    const receiving = target?.kind === 'channel' && actionOf(step, target) === 'receive'
+    const receiving = target?.kind === 'channel' && actionOf(step, target, rootOf(target)) === 'receive'
     const limit = step.timeout ?? (receiving ? DEFAULT_RECEIVE_TIMEOUT : undefined)
     // Stopped with the workflow it is in, or on its own when it takes too long.
     const controller = new AbortController()
@@ -752,11 +766,12 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           if (step.correlationId !== undefined && (correlation === undefined || correlation === null || correlation === '')) {
             throw new Error(`The correlation id ${step.correlationId} has no value, so no message can be matched`)
           }
-          awaited = 'The broker bridge did not answer'
-          record.activity = 'Waiting for the broker bridge'
           const channel = withParameters(target, root, parameters)
+          const through = isHub(channel, root) ? 'hub' : 'broker bridge'
+          awaited = `The ${through} did not answer`
+          record.activity = `Waiting for the ${through}`
           // One whose address was not known before this step, or is that of a step a `retry` runs first.
-          await open([channel], controller.signal)
+          await open([channel], controller.signal, true)
           await untilStopped(opening.get(channelKey(channel, root)) ?? Promise.resolve(), controller.signal)
           awaited = 'No matching message'
           record.status = 'waiting'
@@ -764,7 +779,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           const message = await channels.receive(channel, root, correlation, controller.signal)
           record.status = 'running'
           scope.exchange = { message }
-        } else if (actionOf(step, target) === 'send') {
+        } else if (actionOf(step, target, root) === 'send') {
           const header = Object.fromEntries(parameters.filter((parameter) => parameter.in === 'header' && parameter.value !== undefined).map((parameter) => [parameter.name, String(parameter.value)]))
           const message = { header, payload }
           const channel = withParameters(target, root, parameters, (expression) => evaluateExpression(expression, { ...scope, exchange: { message } }))
@@ -836,6 +851,7 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   } finally {
     signal.removeEventListener('abort', stopListening)
     listening.abort(new Error('The run ended'))
+    channels.close?.()
     for (const record of steps) {
       if (record.status === 'pending') {
         record.status = 'skipped'

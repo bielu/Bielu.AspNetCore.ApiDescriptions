@@ -12,6 +12,9 @@
     <ProjectReference Include="..\..\Bielu.AspNetCore.AsyncApi.Scalar.SignalR\Bielu.AspNetCore.AsyncApi.Scalar.SignalR.csproj" />
     <ProjectReference Include="..\..\Bielu.AspNetCore.ApiCatalog\Bielu.AspNetCore.ApiCatalog.csproj" />
     <ProjectReference Include="..\..\Bielu.AspNetCore.ApiDescriptions.Mcp\Bielu.AspNetCore.ApiDescriptions.Mcp.csproj" />
+    <ProjectReference Include="..\..\Bielu.AspNetCore.Arazzo\Bielu.AspNetCore.Arazzo.csproj" />
+    <ProjectReference Include="..\..\Bielu.AspNetCore.Arazzo.Scalar\Bielu.AspNetCore.Arazzo.Scalar.csproj" />
+    <ProjectReference Include="..\..\Bielu.AspNetCore.Arazzo.Scalar.Runner\Bielu.AspNetCore.Arazzo.Scalar.Runner.csproj" />
   </ItemGroup>
 
   <ItemGroup>

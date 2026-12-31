@@ -2,8 +2,10 @@ import { restoreOriginalHeaders } from '@scalar/helpers/http/restore-original-he
 import { X_SCALAR_COOKIE, X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
 import { redirectToProxy, shouldUseProxy } from '@scalar/helpers/url/redirect-to-proxy'
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import { protocolBinding } from '@bielu/scalar-core'
 import type { CredentialsProvider } from './credentials'
 import type { Exchange } from './evaluate'
+import { createInbox, type Inbox } from './inbox'
 import { untilStopped } from './until-stopped'
 
 type AnyRecord = Record<string, any>
@@ -33,6 +35,8 @@ export type ChannelTransport = {
   send: (target: ChannelTarget, root: AnyRecord, message: ChannelMessage, signal: AbortSignal) => Promise<void>
   /** The next message not received yet, answering `correlation` when it is given. */
   receive: (target: ChannelTarget, root: AnyRecord, correlation: unknown, signal: AbortSignal) => Promise<ChannelMessage>
+  /** Ends what is still open once the run has ended, however it did. */
+  close?: () => void
 }
 
 /**
@@ -284,6 +288,8 @@ export const fetchTransport: HttpTransport = httpTransport()
 /** Where `MapScalarBrokerAssets()` serves the broker bridge, on the page's origin. */
 export const DEFAULT_BROKER_PATH = '/bielu/scalar/broker'
 
+const SIGNALR = 'signalr'
+
 const BROKER_PROTOCOLS = ['kafka', 'mqtt', 'amqp']
 
 /** The names AsyncAPI servers give the same protocols: over TLS, or of one version. */
@@ -310,20 +316,46 @@ export const brokerChannel = (target: ChannelTarget, root: AnyRecord): { protoco
   return { protocol, address: named || target.channel?.address || target.channelName! }
 }
 
+/** The SignalR binding among a channel's, a server's or an operation's: `x-signalr`, or `signalr` in earlier documents. */
+export const signalrBinding = (root: AnyRecord, bindings: unknown): AnyRecord | undefined => protocolBinding(deref(root, bindings) as AnyRecord | undefined, SIGNALR)
+
+/** The SignalR servers a channel is on: of its own, or of all the document's when it names none. */
+export const signalrServers = (target: ChannelTarget, root: AnyRecord): AnyRecord[] =>
+  ((target.channel?.servers?.length ? target.channel.servers : Object.values(root.servers ?? {})) as unknown[])
+    .map((server) => deref(root, server) as AnyRecord | undefined)
+    .filter((server): server is AnyRecord => protocolOf(root, server) === SIGNALR || signalrBinding(root, server?.bindings) !== undefined)
+
+/** Whether a channel is a SignalR hub. One that is on a broker as well is reached there. */
+export const isHub = (target: ChannelTarget, root: AnyRecord): boolean =>
+  !brokerChannel(target, root) && (signalrBinding(root, target.channel?.bindings) !== undefined || signalrServers(target, root).length > 0)
+
+/**
+ * Whether the hub calls an operation's method on its clients, rather than they on the hub. AsyncAPI's `action` is what
+ * the app itself does, so without a direction in the binding `send` means the hub does.
+ */
+export const callsClient = (root: AnyRecord, operation: AnyRecord): boolean => {
+  const direction = signalrBinding(root, operation.bindings)?.direction
+  return direction ? direction === 'serverToClient' : operation.action === 'send'
+}
+
+/** What a channel is reached at: the topic or queue of a broker, or the path of a hub. */
+export const addressOf = (target: ChannelTarget, root: AnyRecord): string | undefined =>
+  brokerChannel(target, root)?.address ?? (isHub(target, root) ? (signalrBinding(root, target.channel?.bindings)?.hub ?? target.channel?.address ?? target.channelName) : undefined)
+
 const PLACEHOLDER = /\{([^{}]+)\}/g
 
 /** The parameters a channel declares for its address, by name. */
 const channelParameters = (target: ChannelTarget, root: AnyRecord): Record<string, AnyRecord | undefined> =>
   Object.fromEntries(Object.entries((target.channel?.parameters ?? {}) as AnyRecord).map(([name, parameter]) => [name, deref(root, parameter) as AnyRecord | undefined]))
 
-/** The parameters in a channel's address (or topic, or queue) that have no value yet: the broker would take `{id}` as it is. */
+/** The parameters in a channel's address (or topic, queue or hub path) that have no value yet: it would take `{id}` as it is. */
 export const missingParameters = (target: ChannelTarget, root: AnyRecord): string[] => {
   const declared = Object.keys(channelParameters(target, root))
-  return [...(brokerChannel(target, root)?.address ?? '').matchAll(PLACEHOLDER)].map((match) => match[1]!).filter((name) => declared.includes(name))
+  return [...(addressOf(target, root) ?? '').matchAll(PLACEHOLDER)].map((match) => match[1]!).filter((name) => declared.includes(name))
 }
 
 /**
- * A channel with the values of its parameters in its address, and in the topic or queue its bindings name: those
+ * A channel with the values of its parameters in its address, and in the topic, queue or hub its bindings name: those
  * `given`, else the ones `located` finds in the message by a parameter's `location`, else their defaults.
  */
 export const withParameters = (target: ChannelTarget, root: AnyRecord, given: ParameterValue[], located: (expression: string) => unknown = () => undefined): ChannelTarget => {
@@ -342,20 +374,23 @@ export const withParameters = (target: ChannelTarget, root: AnyRecord, given: Pa
       ].find((value) => value !== undefined && value !== null && value !== ''),
     ]),
   )
-  const fill = <T>(text: T): T => (typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : asField(values[name]))) as T) : text)
+  const fill = <T>(text: T, encode: (value: string) => string = (value) => value): T =>
+    typeof text === 'string' ? (text.replace(PLACEHOLDER, (match, name: string) => (values[name] === undefined ? match : encode(asField(values[name])))) as T) : text
   const bindings = deref(root, target.channel!.bindings) as AnyRecord | undefined
   const { kafka, amqp } = bindings ?? {}
   return {
     ...target,
     channel: {
       ...target.channel,
-      address: fill(target.channel!.address),
+      // A hub's is part of a URL; a topic or queue is named as it is.
+      address: fill(target.channel!.address, isHub(target, root) ? encodeURIComponent : undefined),
       ...(bindings
         ? {
             bindings: {
               ...bindings,
               ...(kafka ? { kafka: { ...kafka, topic: fill(kafka.topic) } } : {}),
               ...(amqp ? { amqp: { ...amqp, queue: amqp.queue && { ...amqp.queue, name: fill(amqp.queue.name) }, exchange: amqp.exchange && { ...amqp.exchange, name: fill(amqp.exchange.name) } } } : {}),
+              ...Object.fromEntries([SIGNALR, `x-${SIGNALR}`].filter((name) => bindings[name]).map((name) => [name, { ...bindings[name], hub: fill(bindings[name].hub, encodeURIComponent) }])),
             },
           }
         : {}),
@@ -475,7 +510,7 @@ type Connections = { list: { name: string; protocol: string }[]; since: number }
 /** The one request for them, which every step that needs them waits for. */
 type Discovery = { answer: Promise<Connections>; waiting: number; request: AbortController }
 
-type Listener = { ready: Promise<void>; messages: ChannelMessage[]; failure?: Error; wake: Set<() => void> }
+type Listener = { ready: Promise<void>; inbox: Inbox<ChannelMessage> }
 
 /**
  * Channels over the server-side broker bridge of `Bielu.AspNetCore.AsyncApi.Scalar.Broker`, since a browser speaks
@@ -540,7 +575,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   const locate = async (target: ChannelTarget, root: AnyRecord, signal: AbortSignal) => {
     const channel = brokerChannel(target, root)
     if (!channel) {
-      throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not on a Kafka, MQTT or AMQP broker`)
+      throw new Error(`The runner cannot reach channel “${target.channelName ?? target.identifier}”: it is not a SignalR hub, nor on a Kafka, MQTT or AMQP broker`)
     }
     const missing = missingParameters(target, root)
     if (missing.length) {
@@ -569,19 +604,16 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     if (!response.ok || !response.body) {
       throw new Error(`Cannot listen on ${located.address}: ${await problem(response)}`)
     }
-    const notify = () => listener.wake.forEach((wake) => wake())
     void (async () => {
       try {
         for await (const message of events(response)) {
           if (Date.parse(message.timestamp) >= located.since) {
-            listener.messages.push({ header: message.headers ?? {}, payload: parseBody(message.payload, 'json'), key: message.key ?? undefined })
-            notify()
+            listener.inbox.push({ header: message.headers ?? {}, payload: parseBody(message.payload, 'json'), key: message.key ?? undefined })
           }
         }
         throw new Error('the bridge closed the connection')
       } catch (error) {
-        listener.failure = new Error(`Stopped listening on ${located.address}: ${error instanceof Error ? error.message : error}`)
-        notify()
+        listener.inbox.fail(new Error(`Stopped listening on ${located.address}: ${error instanceof Error ? error.message : error}`))
       }
     })()
   }
@@ -592,7 +624,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
       const key = keyOf(located, root)
       let listener = listeners.get(key)
       if (!listener) {
-        listener = { ready: Promise.resolve(), messages: [], wake: new Set() }
+        listener = { ready: Promise.resolve(), inbox: createInbox() }
         listener.ready = listen(listener, located, root, signal)
         listeners.set(key, listener)
       }
@@ -622,25 +654,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
       if (!listener) {
         throw new Error(`Nothing listens on ${located.address}`)
       }
-      for (;;) {
-        const index = listener.messages.findIndex((message) => correlation === undefined || answers(message, correlation))
-        if (index >= 0) {
-          return listener.messages.splice(index, 1)[0]!
-        }
-        signal.throwIfAborted()
-        if (listener.failure) {
-          throw listener.failure
-        }
-        await new Promise<void>((resolve) => {
-          const wake = () => {
-            listener.wake.delete(wake)
-            signal.removeEventListener('abort', wake)
-            resolve()
-          }
-          listener.wake.add(wake)
-          signal.addEventListener('abort', wake)
-        })
-      }
+      return listener.inbox.next((message) => correlation === undefined || answers(message, correlation), signal)
     },
   }
 }

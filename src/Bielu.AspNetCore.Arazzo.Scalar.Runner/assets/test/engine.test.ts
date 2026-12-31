@@ -16,6 +16,16 @@ const documents: Record<string, unknown> = {
     'x-scalar-original-source-url': 'https://docs.test/openapi.json',
     paths: { '/login': post('login'), '/orders': post('placeOrder'), '/orders/{id}': get('getOrder'), '/a': get('a'), '/b': get('b'), '/c': get('c') },
   },
+  hub: {
+    asyncapi: '3.0.0',
+    'x-scalar-original-source-url': 'https://docs.test/hub.json',
+    channels: { chat: { address: 'chat', bindings: { 'x-signalr': {} } } },
+    operations: {
+      say: { action: 'receive', channel: { $ref: '#/channels/chat' }, bindings: { 'x-signalr': { target: 'Say', direction: 'clientToServer' } } },
+      said: { action: 'send', channel: { $ref: '#/channels/chat' }, bindings: { 'x-signalr': { target: 'Said', direction: 'serverToClient' } } },
+      left: { action: 'send', channel: { $ref: '#/channels/chat' }, bindings: { 'x-signalr': { target: 'Left', direction: 'serverToClient' } } },
+    },
+  },
   events: {
     asyncapi: '3.0.0',
     'x-scalar-original-source-url': 'https://docs.test/asyncapi.json',
@@ -33,6 +43,7 @@ const documentOf = (workflows: ArazzoWorkflow[], components?: ArazzoDocument['co
   sourceDescriptions: [
     { name: 'api', url: 'https://docs.test/openapi.json', type: 'openapi' },
     { name: 'events', url: 'https://docs.test/asyncapi.json', type: 'asyncapi' },
+    { name: 'hub', url: 'https://docs.test/hub.json', type: 'asyncapi' },
   ],
   workflows,
   components,
@@ -328,6 +339,72 @@ describe('runWorkflow: what stops it before it starts', () => {
     expect(log).toEqual(['a'])
     expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'failed', after: 'skipped' })
     expect(steps[1]!.error).toBe('No broker bridge')
+  })
+
+  it('listens to each operation of a hub before the first step, and to a channel of a broker once', async () => {
+    // Arrange
+    const { channels } = channelsWith({
+      open: async (target) => void log.push(`open ${target.operationName ?? target.channelName}`),
+      receive: async (target) => (log.push(`receive ${target.operationName}`), { header: {}, payload: {} }),
+    })
+    const receive = (operationId: string, stepId = operationId): ArazzoStep => ({ stepId, operationId })
+
+    // Act
+    await run([workflow([{ stepId: 'call', operationId: 'a' }, receive('said'), receive('left'), receive('said', 'again'), receive('onStock'), receive('onStock', 'more')])], { channels })
+
+    // Assert
+    expect(log).toEqual(['open said', 'open left', 'open onStock', 'a', 'receive said', 'receive left', 'receive said', 'receive onStock', 'receive onStock'])
+  })
+
+  it('opens a channel again for the step that receives from it, also when that is retried', async () => {
+    // Arrange: refused before the first step and the first time the step needs it, and let in after that.
+    let refusals = 2
+    const { channels } = channelsWith({
+      open: async () => {
+        log.push('open')
+        if (refusals-- > 0) {
+          throw new Error('Status code 401')
+        }
+      },
+      receive: async () => (log.push('receive'), { header: {}, payload: {} }),
+    })
+    const wait: ArazzoStep = { stepId: 'wait', operationId: 'said', onFailure: [{ name: 'again', type: 'retry', retryLimit: 1 }] as ArazzoStep['onFailure'] }
+
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'call', operationId: 'a' }, wait, { ...wait, stepId: 'more' }])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(steps[1]!.attempt).toBe(2)
+    expect(log).toEqual(['open', 'a', 'open', 'open', 'receive', 'receive'])
+  })
+
+  it("does the opposite of the hub for a step that only names one of a hub's operations", async () => {
+    // Arrange
+    const { channels } = channelsWith({ receive: async () => (log.push('receive chat'), { header: {}, payload: 'hi' }) })
+
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'say', operationId: 'say' }, { stepId: 'hear', operationId: 'said' }])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['open chat', 'send chat', 'receive chat'])
+    expect(steps.map((step) => step.label)).toEqual(['send chat', 'receive chat'])
+  })
+
+  it.each([
+    ['succeeds', answer(), 'succeeded'],
+    ['fails', answer(500), 'failed'],
+  ])('closes the channels once, after the last step, when the run %s', async (_, given, status) => {
+    // Arrange
+    const { channels } = channelsWith({ close: vi.fn(() => void log.push('close')) })
+
+    // Act
+    const { result } = await run([workflow([{ stepId: 'call', operationId: 'a' }])], { channels, answers: { a: given } })
+
+    // Assert
+    expect(result.status).toBe(status)
+    expect(log).toEqual(['a', 'close'])
   })
 
   it('finishes without the channel when no step gets to receive from it', async () => {
