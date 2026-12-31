@@ -87,6 +87,13 @@ export const givenParameters = (root: AnyRecord, target: OperationTarget, parame
     })
 }
 
+/** Whether a header or query parameter is an API key of the document, whoever sets it. */
+const isApiKey = (root: AnyRecord, location: 'header' | 'query', name: string): boolean =>
+  Object.values((root.components?.securitySchemes ?? {}) as AnyRecord).some((reference) => {
+    const scheme = deref(root, reference) as AnyRecord | undefined
+    return scheme?.type === 'apiKey' && scheme.in === location && (location === 'header' ? String(scheme.name).toLowerCase() === name.toLowerCase() : scheme.name === name)
+  })
+
 /** The content type a body is sent with: the step's, that of a header it sets, or else one the operation takes. */
 export const contentTypeOf = ({ target, root, parameters, contentType }: Pick<HttpCall, 'target' | 'root' | 'parameters' | 'contentType'>): string | undefined => {
   const declared = operationParameters(root, target)
@@ -183,8 +190,8 @@ const cookiesOf = (header: string): [name: string, value: string][] =>
 /**
  * Calls an operation with `fetch`, from the page, as Scalar's own API client does: through the proxy at `proxyUrl`,
  * when there is one and Scalar would use it for that server. It is sent the `credentials` found for it, except where
- * the step sets that header or parameter itself. `hide` gets the cookies of each call before it is made, as whatever the
- * API answers or an output copies may repeat them.
+ * the step sets that header or parameter itself. `hide` gets the cookies and API keys of each call before it is made, as
+ * whatever the API answers or an output copies may repeat them.
  */
 export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: string, hide?: (secrets: string[]) => void): HttpTransport => async ({ target, root, parameters, body, contentType, signal }) => {
   if (!target.path || !target.method) {
@@ -252,6 +259,14 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
       secrets.push(name)
     }
   }
+  const { length: added } = secrets
+  // Those the step sets itself are no less secret.
+  secrets.push(...Object.keys(headers).filter((name) => !secrets.includes(name) && isApiKey(root, 'header', name)))
+  secrets.push(...new Set([...search.keys()].filter((name) => !secrets.includes(name) && isApiKey(root, 'query', name))))
+  const keys = [...Object.keys(headers).filter((name) => isApiKey(root, 'header', name)).map((name) => headers[name]!), ...[...search].filter(([name]) => isApiKey(root, 'query', name)).map(([, value]) => value)]
+  if (keys.length) {
+    hide?.(keys)
+  }
   const pathname = target.path.replace(/\{([^}]+)\}/g, (_, name: string) => {
     if (path[name] === undefined || path[name] === null || path[name] === '') {
       throw new Error(`The path parameter “${name}” has no value`)
@@ -287,7 +302,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   }
   const missing = granted?.missing
   return {
-    ...(secrets.length || missing ? { auth: { schemes: secrets.length ? granted!.schemes : [], missing, secrets } } : {}),
+    ...(secrets.length || missing ? { auth: { schemes: added ? granted!.schemes : [], missing, secrets } } : {}),
     url,
     method,
     statusCode: response.status,

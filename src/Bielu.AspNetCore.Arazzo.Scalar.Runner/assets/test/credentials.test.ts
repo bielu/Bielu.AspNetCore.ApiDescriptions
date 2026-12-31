@@ -371,3 +371,30 @@ describe('the Authentication section', () => {
     wrapper.unmount()
   })
 })
+
+describe('API keys a step sets itself', () => {
+  it.each([
+    ['header', 'x-key'],
+    ['query', 'k'],
+  ])('are hidden like those that were entered (%s)', async (location, name) => {
+    // Arrange
+    const root = {
+      openapi: '3.1.0',
+      'x-scalar-original-source-url': 'http://shop.test/openapi.json',
+      components: { securitySchemes: { header: { type: 'apiKey', in: 'header', name: 'X-Key' }, query: { $ref: '#/components/securitySchemes/k' }, k: { type: 'apiKey', in: 'query', name: 'k' } } },
+    }
+    const target = { kind: 'operation', path: '/buy', method: 'post', operation: {} } as any
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'))
+    const hide = vi.fn()
+    vi.stubGlobal('fetch', request)
+
+    // Act
+    const exchange = await httpTransport(undefined, undefined, hide)({ target, root, parameters: [{ name, in: location, value: 's3cret' }, { name: 'page', in: location, value: '2' }], signal: new AbortController().signal })
+
+    // Assert
+    vi.unstubAllGlobals()
+    expect(exchange.auth).toEqual({ schemes: [], missing: undefined, secrets: [name] })
+    expect(hide.mock.calls).toEqual([[['s3cret']]])
+    expect(JSON.stringify(request.mock.calls[0])).toContain('s3cret')
+  })
+})
