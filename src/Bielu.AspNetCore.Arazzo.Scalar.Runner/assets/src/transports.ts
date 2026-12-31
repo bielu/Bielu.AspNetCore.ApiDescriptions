@@ -1,9 +1,10 @@
 import { restoreOriginalHeaders } from '@scalar/helpers/http/restore-original-headers'
 import { X_SCALAR_COOKIE, X_SCALAR_DATE, X_SCALAR_DNT, X_SCALAR_REFERER, X_SCALAR_USER_AGENT } from '@scalar/helpers/http/scalar-headers'
 import { redirectToProxy, shouldUseProxy } from '@scalar/helpers/url/redirect-to-proxy'
+import { getAsyncApiDocumentSecurityRequirements } from '@scalar/workspace-store/channel-example'
 import { deref, operationParameters, parseJsonPointer, type ChannelTarget, type OperationTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import { protocolBinding } from '@bielu/scalar-core'
-import type { CredentialsProvider } from './credentials'
+import type { Credentials, CredentialsProvider } from './credentials'
 import type { Exchange } from './evaluate'
 import { createInbox, type Inbox } from './inbox'
 import { untilStopped } from './until-stopped'
@@ -466,6 +467,17 @@ const channelServers = (target: ChannelTarget, root: AnyRecord): string[] | unde
 }
 
 /**
+ * What the bridge is asked with for a channel, in the form of an operation: what the servers it can be reached at ask for.
+ * The credentials of the document's other servers, a hub's say, are no business of the bridge.
+ */
+export const bridgeAccess = (target: ChannelTarget, root: AnyRecord): { security: Record<string, string[]>[] } => {
+  const protocol = brokerChannel(target, root)?.protocol
+  const names = (channelServers(target, root) ?? []).filter((name) => protocol !== undefined && protocolOf(root, root.servers?.[name]) === protocol)
+  const servers = Object.fromEntries(names.map((name) => [name, root.servers[name]]))
+  return { security: getAsyncApiDocumentSecurityRequirements({ ...root, servers } as any) as Record<string, string[]>[] }
+}
+
+/**
  * The bridge's connection to a broker the channel is on: the one named like its server for that protocol. Rather none
  * than another broker's; only a document without servers leaves nothing to compare, and gets the one connection there is.
  */
@@ -540,8 +552,11 @@ async function* events(response: Response): AsyncGenerator<Bridged> {
 /** The connections of the bridge, and what its clock said when the run began. */
 type Connections = { list: { name: string; protocol: string }[]; since: number }
 
-/** The one request for them, which every step that needs them waits for. */
+/** The one request for them on behalf of the same servers, which every step that needs them waits for. */
 type Discovery = { answer: Promise<Connections>; waiting: number; request: AbortController }
+
+/** What the bridge is called with to be let in. */
+type Access = Pick<Credentials, 'header' | 'query'>
 
 type Listener = { ready: Promise<void>; inbox: Inbox<ChannelMessage> }
 
@@ -559,18 +574,23 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   const listeners = new Map<string, Listener>()
   /** When the run began, by the browser's clock: the first channel may only be opened once an earlier step gave its address. */
   const began = Date.now()
-  let discovery: Discovery | undefined
+  /** By document and what the channel's servers ask for, not by what was entered: that may change while a tail is open. */
+  const discoveries = new Map<AnyRecord, Map<string, Discovery>>()
 
-  /** Calls the bridge as the broker console does: with the credentials entered for the AsyncAPI document. */
-  const call = (path: string, root: AnyRecord, init: RequestInit) => {
-    const { header = {}, query = {} } = credentials?.(root) ?? {}
+  /** The credentials entered for the servers of a channel. */
+  const accessTo = (target: ChannelTarget, root: AnyRecord): Access => {
+    const { header = {}, query = {} } = credentials?.(root, bridgeAccess(target, root)) ?? {}
+    return { header, query }
+  }
+
+  const call = (path: string, { header, query }: Access, init: RequestInit) => {
     const url = new URL(`${base}/${path}`)
     Object.entries(query).forEach(([name, value]) => url.searchParams.set(name, value))
     return send(url.href, Object.keys(header).length ? { ...init, headers: { ...header, ...init.headers } } : init, url.origin + url.pathname)
   }
 
-  const askConnections = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
-    const response = await call('connections', root, { signal })
+  const askConnections = async (access: Access, signal: AbortSignal): Promise<Connections> => {
+    const response = await call('connections', access, { signal })
     if (!response.ok) {
       throw new Error(`No broker bridge to reach its channel through (${await problem(response)}). The app needs AddScalarBrokerBridge and MapScalarBrokerAssets`)
     }
@@ -581,21 +601,25 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     return { list: (await response.json()) as Connections['list'], since: Number.isNaN(date) ? began - 1000 : date - (answered - began) }
   }
 
-  /** The bridge's connections, asked for once. Each step waits for no longer than its own `signal` lets it. */
-  const connect = async (root: AnyRecord, signal: AbortSignal): Promise<Connections> => {
-    if (!discovery) {
+  /** The bridge's connections, asked for once on behalf of the same servers. Each step waits for no longer than its own `signal` lets it. */
+  const connect = async (target: ChannelTarget, root: AnyRecord, access: Access, signal: AbortSignal): Promise<Connections> => {
+    const key = JSON.stringify(bridgeAccess(target, root).security)
+    const ofDocument = discoveries.get(root) ?? new Map<string, Discovery>()
+    discoveries.set(root, ofDocument)
+    let shared = ofDocument.get(key)
+    if (!shared) {
       const request = new AbortController()
-      discovery = { answer: askConnections(root, request.signal), waiting: 0, request }
+      shared = { answer: askConnections(access, request.signal), waiting: 0, request }
+      ofDocument.set(key, shared)
     }
-    const shared = discovery
     let settled = false
     shared.waiting++
     try {
       return await untilStopped(shared.answer.finally(() => (settled = true)), signal)
     } catch (error) {
       // Asked again the next time, rather than failing for good; but not while another step still waits for this one.
-      if (discovery === shared && (settled || shared.waiting === 1)) {
-        discovery = undefined
+      if (ofDocument.get(key) === shared && (settled || shared.waiting === 1)) {
+        ofDocument.delete(key)
       }
       throw error
     } finally {
@@ -614,26 +638,28 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     if (missing.length) {
       throw new Error(`The address of channel “${target.channelName ?? target.identifier}” has no value for ${missing.join(', ')}`)
     }
-    const { list, since } = await connect(root, signal)
-    return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since }
+    const access = accessTo(target, root)
+    const { list, since } = await connect(target, root, access, signal)
+    return { connection: connectionFor(target, root, channel.protocol, list).name, address: channel.address, since, access }
   }
 
-  /** Who each document reads as, from its first tail on. */
-  const readers = new Map<AnyRecord, string>()
+  /** Who each document reads as from servers that ask for the same, from the first tail on. */
+  const readers = new Map<AnyRecord, Map<string, string>>()
 
   /** Documents share the tail of a channel only when the bridge is asked for it with the same credentials: it may let one read it and not the other. */
-  const keyOf = (located: { connection: string; address: string }, root: AnyRecord) => {
-    if (!readers.has(root)) {
-      const { header = {}, query = {} } = credentials?.(root) ?? {}
-      readers.set(root, JSON.stringify([header, query]))
-    }
-    return `${located.connection}\n${located.address}\n${readers.get(root)}`
+  const keyOf = (located: { connection: string; address: string; access: Access }, target: ChannelTarget, root: AnyRecord) => {
+    const asked = JSON.stringify(bridgeAccess(target, root).security)
+    const ofDocument = readers.get(root) ?? new Map<string, string>()
+    readers.set(root, ofDocument)
+    const reader = ofDocument.get(asked) ?? JSON.stringify([located.access.header, located.access.query])
+    ofDocument.set(asked, reader)
+    return `${located.connection}\n${located.address}\n${reader}`
   }
 
   /** Starts the tail of a channel. Settles once the bridge has answered; what arrives after that is kept. */
-  const listen = async (listener: Listener, located: { connection: string; address: string; since: number }, root: AnyRecord, signal: AbortSignal): Promise<void> => {
+  const listen = async (listener: Listener, located: { connection: string; address: string; since: number; access: Access }, signal: AbortSignal): Promise<void> => {
     const query = new URLSearchParams({ connection: located.connection, channel: located.address })
-    const response = await call(`tail?${query}`, root, { signal })
+    const response = await call(`tail?${query}`, located.access, { signal })
     if (!response.ok || !response.body) {
       throw new Error(`Cannot listen on ${located.address}: ${await problem(response)}`)
     }
@@ -654,11 +680,11 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
   return {
     open: async (target, root, signal) => {
       const located = await locate(target, root, signal)
-      const key = keyOf(located, root)
+      const key = keyOf(located, target, root)
       let listener = listeners.get(key)
       if (!listener) {
         listener = { ready: Promise.resolve(), inbox: createInbox() }
-        listener.ready = listen(listener, located, root, signal)
+        listener.ready = listen(listener, located, signal)
         listeners.set(key, listener)
       }
       // Two steps on one channel share its tail, and both wait for it.
@@ -670,8 +696,8 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
       }
     },
     send: async (target, root, message, signal) => {
-      const { connection, address } = await locate(target, root, signal)
-      const response = await call('publish', root, {
+      const { connection, address, access } = await locate(target, root, signal)
+      const response = await call('publish', access, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ connection, channel: address, payload: JSON.stringify(message.payload ?? null), key: message.key, headers: message.header }),
@@ -683,7 +709,7 @@ export const brokerTransport = (basePath = DEFAULT_BROKER_PATH, credentials?: Cr
     },
     receive: async (target, root, correlation, signal, seen) => {
       const located = await locate(target, root, signal)
-      const listener = listeners.get(keyOf(located, root))
+      const listener = listeners.get(keyOf(located, target, root))
       if (!listener) {
         throw new Error(`Nothing listens on ${located.address}`)
       }

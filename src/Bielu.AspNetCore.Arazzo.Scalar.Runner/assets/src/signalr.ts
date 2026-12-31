@@ -1,7 +1,7 @@
 import { type HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { deref, parseJsonPointer, type ChannelTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import { resolveServerBaseUrl } from '@bielu/scalar-core'
-import { type Credentials, type CredentialsProvider, hubAccess } from './credentials'
+import { type Credentials, type CredentialsProvider, hubAccess, ONLY_BEARER } from './credentials'
 import { createInbox, type Inbox } from './inbox'
 import { addressOf, answers, callsClient, type ChannelMessage, type ChannelTransport, hubServer, isHub, missingParameters, signalrBinding } from './transports'
 import { untilStopped } from './until-stopped'
@@ -86,7 +86,7 @@ const accessOf = ({ header, query }: Pick<Credentials, 'header' | 'query'>): { t
     } else if (/^bearer /i.test(value)) {
       result.token = value.slice(7)
     } else {
-      result.refused = 'only a bearer token can be sent to a hub, not a user and password'
+      result.refused = ONLY_BEARER
     }
   }
   return result
@@ -117,14 +117,15 @@ export const signalrTransport = (credentials?: CredentialsProvider): ChannelTran
     const at = JSON.stringify([name, server?.host])
     const ofDocument = callers.get(root) ?? new Map<string, Credentials>()
     callers.set(root, ofDocument)
-    const caller = ofDocument.get(at) ?? credentials?.(root, hubAccess(target, root)) ?? { header: {}, query: {}, schemes: [] }
+    const access = hubAccess(target, root)
+    const caller = ofDocument.get(at) ?? credentials?.(root, access) ?? { header: {}, query: {}, schemes: [] }
     ofDocument.set(at, caller)
     const url = hubUrl(target, root)
-    return { url, caller, forget: () => ofDocument.delete(at), key: JSON.stringify([url, caller.header, caller.query]) }
+    return { url, caller, refused: access.refused, forget: () => ofDocument.delete(at), key: JSON.stringify([url, caller.header, caller.query]) }
   }
 
   const connect = (target: ChannelTarget, root: AnyRecord): Hub => {
-    const { url, caller, key, forget } = locate(target, root)
+    const { url, caller, key, forget, refused: unsupported } = locate(target, root)
     const known = hubs.get(key)
     if (known) {
       return known
@@ -142,7 +143,7 @@ export const signalrTransport = (credentials?: CredentialsProvider): ChannelTran
       // Tried again by the next step that needs it, with the credentials there are by then.
       hubs.delete(key)
       forget()
-      const reason = refused ?? (caller.missing ? `it asks for ${caller.missing.join(' or ')}` : undefined)
+      const reason = refused ?? unsupported ?? (caller.missing ? `it asks for ${caller.missing.join(' or ')}` : undefined)
       throw new Error(`Cannot connect to ${url}: ${withoutQueries(error instanceof Error ? error.message : String(error))}${reason ? ` (${reason})` : ''}`)
     })
     const hub: Hub = { connection, inbox, methods: new Set(), ready }

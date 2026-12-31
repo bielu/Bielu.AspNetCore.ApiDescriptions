@@ -100,6 +100,33 @@ describe('sourcesToSignIn', () => {
     expect(header).toEqual('key' in other ? { 'X-Key': 'k3y' } : {})
   })
 
+  it.each<[string, string, string[], number]>([
+    ['a hub for a token, not for the user and password that were entered', 'hub', ['basic', 'bearer'], 1],
+    ['nothing for a hub that takes no token', 'hub', ['basic'], 0],
+    ['nothing for a topic when only the hub asks for something', 'topic', ['bearer'], 0],
+  ])('asks %s', (_, channel, names, expected) => {
+    // Arrange
+    const state = createWorkflowAuth(() => undefined)
+    const events = {
+      asyncapi: '3.0.0',
+      'x-scalar-navigation': { name: 'events' },
+      servers: { live: { host: 'x', protocol: 'signalr', security: names.map((name) => ({ $ref: `#/components/securitySchemes/${name}` })) }, kafka: { host: 'y', protocol: 'kafka' } },
+      channels: { hub: { address: 'hub', servers: [{ $ref: '#/servers/live' }] }, topic: { address: 'topic', servers: [{ $ref: '#/servers/kafka' }] } },
+      operations: { call: { action: 'receive', channel: { $ref: `#/channels/${channel}` } } },
+      components: { securitySchemes: { basic: { type: 'http', scheme: 'basic' }, bearer: { type: 'http', scheme: 'bearer' } } },
+    }
+    const workflow = { workflowId: 'main', steps: [{ stepId: 'call', operationId: 'call' }] }
+    const arazzo = { arazzo: '1.1.0', sourceDescriptions: [{ name: 'events', url: 'https://app.test/events.json', type: 'asyncapi' }], workflows: [workflow] } as any
+    const documents = { events: { ...events, 'x-scalar-original-source-url': 'https://app.test/events.json' } }
+    enter(state, { document: documents.events }, 'basic', { type: 'http', 'x-scalar-secret-username': 'u', 'x-scalar-secret-password': 'p' })
+
+    // Act
+    const sources = sourcesToSignIn(sourcesToAuthorize(arazzo, workflow, documents), state.auth)
+
+    // Assert
+    expect(sources).toHaveLength(expected)
+  })
+
   it('goes by what the operation asks for, not the document', () => {
     // Arrange
     const shop = source('shop', { basic: { type: 'http', scheme: 'basic' } }, [{ basic: [] }])

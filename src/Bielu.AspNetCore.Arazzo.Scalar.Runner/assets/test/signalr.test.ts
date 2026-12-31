@@ -116,6 +116,45 @@ describe('credentials of hubs', () => {
   })
 })
 
+describe('hubs that take a user and password', () => {
+  const documentWith = (...names: string[]) =>
+    rootWith(
+      { call: { action: 'receive', channel: channelRef } },
+      {
+        'x-scalar-navigation': { name: 'hub' },
+        servers: { hub: { protocol: 'signalr', host: 'hub.test', security: names.map((name) => ({ $ref: `#/components/securitySchemes/${name}` })) } },
+        components: { securitySchemes: { basic: { type: 'http', scheme: 'Basic' }, bearer: { type: 'http', scheme: 'bearer' } } },
+      },
+    )
+  const secrets: AnyRecord = { basic: { type: 'http', 'x-scalar-secret-username': 'u', 'x-scalar-secret-password': 'p' }, bearer: { type: 'http', 'x-scalar-secret-token': 't0k' } }
+  const auth = { getAuthSecrets: (_: string, name: string) => secrets[name], getAuthSelectedSchemas: () => undefined }
+
+  it.each([[['basic', 'bearer']], [['bearer', 'basic']]])('get the token they take as well: %j', async (names) => {
+    // Arrange
+    const document = documentWith(...names)
+
+    // Act
+    await signalrTransport(scalarCredentials(auth)).send(operationOf(document, 'call'), document, { header: {}, payload: 1 }, signal())
+
+    // Assert
+    expect(connections[0]!.options.accessTokenFactory?.()).toBe('t0k')
+  })
+
+  it('say that it cannot be sent when they take nothing else', async () => {
+    // Arrange
+    const document = documentWith('basic')
+    starting = async () => {
+      throw new Error('401')
+    }
+
+    // Act
+    const act = signalrTransport(scalarCredentials(auth)).send(operationOf(document, 'call'), document, { header: {}, payload: 1 }, signal())
+
+    // Assert
+    await expect(act).rejects.toThrow('(only a bearer token can be sent to a hub, not a user and password)')
+  })
+})
+
 describe('isHub', () => {
   it('knows a hub by its binding, or by the server it is on', () => {
     const bare = rootWith({}, { channels: { chat: { address: 'chat' } } })

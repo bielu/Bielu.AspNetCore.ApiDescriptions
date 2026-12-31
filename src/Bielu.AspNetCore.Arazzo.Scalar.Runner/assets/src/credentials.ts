@@ -6,13 +6,13 @@ import { normalizeArazzoDocument } from '@bielu/scalar-arazzo/helpers/normalize'
 import { type ChannelTarget, type OperationTarget, resolveStepTarget, resolveWorkflow } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { ArazzoDocument, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 import { parametersOf } from './engine'
-import { type GivenParameter, givenParameters, hubServer, isHub, isProxied, type ParameterValue } from './transports'
+import { bridgeAccess, type GivenParameter, givenParameters, hubServer, isHub, isProxied, type ParameterValue } from './transports'
 
 type AnyRecord = Record<string, any>
 
 /** One call of a run, by what it has to be let in to. */
 export type SecuredCall = {
-  /** What asks for the credentials: the HTTP operation, or a hub's server. The document as a whole without one, as for the broker bridge. */
+  /** What asks for the credentials: the HTTP operation, or the servers of a channel. The document as a whole without one. */
   operation?: AnyRecord
   /** The HTTP operation as it was found, for the server it is called at. */
   target?: OperationTarget
@@ -96,10 +96,19 @@ export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements:
     ? { schemes: withFlowDefaults(getAsyncApiSecuritySchemes(root as any, { operations: {} }) as AnyRecord), requirements: getAsyncApiDocumentSecurityRequirements(root as any) as any }
     : { schemes: withFlowDefaults(root.components?.securitySchemes ?? {}), requirements: root.security ?? [] }
 
-/** What the server of a hub asks for, in the form of an operation: another server of the document may ask for something else, or nothing. */
-export const hubAccess = (target: ChannelTarget, root: AnyRecord): AnyRecord => {
+/** Why a hub can't be let in to with what its server asks for. */
+export const ONLY_BEARER = 'only a bearer token can be sent to a hub, not a user and password'
+
+/**
+ * What the server of a hub asks for, in the form of an operation: another server of the document may ask for something
+ * else, or nothing. Without the ways in SignalR has no place for, and `refused` when there is no other.
+ */
+export const hubAccess = (target: ChannelTarget, root: AnyRecord): { security: Record<string, string[]>[]; refused?: string } => {
   const { name, server } = hubServer(target, root) ?? {}
-  return { security: server ? getAsyncApiSecurityRequirements(root as any, null, server as any, { serverName: name }) : [] }
+  const asked = (server ? getAsyncApiSecurityRequirements(root as any, null, server as any, { serverName: name }) : []) as Record<string, string[]>[]
+  const { schemes } = securityOf(root)
+  const security = asked.filter((requirement) => !Object.keys(requirement).some((scheme) => schemes[scheme]?.type === 'http' && String(schemes[scheme].scheme).toLowerCase() !== 'bearer'))
+  return { security, ...(asked.length && !security.length ? { refused: ONLY_BEARER } : {}) }
 }
 
 /** Whether a call can carry cookies, as the call itself will decide. */
@@ -179,12 +188,11 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
       if (!target || !root) {
         continue
       }
-      // The bridge is called for the document as a whole.
       const call: SecuredCall =
         target.kind === 'operation'
           ? { operation: target.operation as AnyRecord | undefined, target, given: givenParameters(root, target, parametersOf(document, current, step, target) as ParameterValue[]) }
-          : target.kind === 'channel' && isHub(target, root)
-            ? { operation: hubAccess(target, root) }
+          : target.kind === 'channel'
+            ? { operation: isHub(target, root) ? hubAccess(target, root) : bridgeAccess(target, root) }
             : {}
       const { schemes } = securityOf(root)
       const asked = requirementsOf(root, schemes, { operation: call.operation })
