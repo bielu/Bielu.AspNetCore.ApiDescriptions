@@ -59,6 +59,17 @@ const declaredContentType = (root: AnyRecord, target: OperationTarget): string |
   return types.find((type) => /json/i.test(type)) ?? types[0]
 }
 
+/** Where a parameter goes: as the step says, else as the operation declares it. */
+const locationOf = (parameter: ParameterValue, declared: { name?: string; in?: string }[]): string =>
+  parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
+
+/** The content type a body is sent with: the step's, that of a header it sets, or else one the operation takes. */
+export const contentTypeOf = ({ target, root, parameters, contentType }: Pick<HttpCall, 'target' | 'root' | 'parameters' | 'contentType'>): string | undefined => {
+  const declared = operationParameters(root, target)
+  const header = parameters.find((parameter) => parameter.name.toLowerCase() === 'content-type' && parameter.value !== undefined && locationOf(parameter, declared) === 'header')
+  return contentType ?? (header && asSimple(header.value)) ?? declaredContentType(root, target)
+}
+
 /** Fetches. `shown` is the URL an error may show: without the query, which may hold an API key, or a value filled in. */
 const send = async (input: string, init: RequestInit, shown: string, proxied = false): Promise<Response> => {
   try {
@@ -165,7 +176,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   const cookies = new Map<string, string>()
   const search = new URLSearchParams()
   for (const parameter of parameters) {
-    const location = parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
+    const location = locationOf(parameter, declared)
     if (parameter.value === undefined) {
       continue
     }
@@ -230,7 +241,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
   const method = target.method.toUpperCase()
   // One content type, however a header parameter spells its name: fetch would join two into an invalid one.
   const given = Object.keys(headers).find((name) => name.toLowerCase() === 'content-type')
-  const type = body === undefined ? undefined : (contentType ?? (given && headers[given]) ?? declaredContentType(root, target) ?? 'application/json')
+  const type = body === undefined ? undefined : (contentTypeOf({ target, root, parameters, contentType }) ?? 'application/json')
   if (type && given) {
     delete headers[given]
   }

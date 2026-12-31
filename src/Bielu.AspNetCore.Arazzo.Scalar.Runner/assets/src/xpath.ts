@@ -5,11 +5,14 @@ import { evaluateXPath, evaluateXPathToBoolean, evaluateXPathToNodes } from 'fon
  * `document.evaluate` only knows 1.0. An older version a document names is read as 3.1 as well.
  */
 
+/** Where browsers put the `parsererror` they answer with: Chromium and WebKit, and Firefox. XML may have one of its own. */
+const ERROR_NAMESPACES = ['http://www.w3.org/1999/xhtml', 'http://www.mozilla.org/newlayout/xml/parsererror.xml']
+
 const parse = (value: unknown): Document => {
   const text = typeof value === 'string' ? value.trim() : ''
   const document = text ? new DOMParser().parseFromString(text, 'application/xml') : undefined
   // A browser answers with a document that says what is wrong, rather than throwing.
-  if (!document?.documentElement || document.getElementsByTagName('parsererror').length) {
+  if (!document?.documentElement || [...document.getElementsByTagName('parsererror')].some((element) => ERROR_NAMESPACES.includes(element.namespaceURI ?? ''))) {
     throw new Error('An XPath expression needs XML, which this is not')
   }
   return document
@@ -56,6 +59,10 @@ const DECLARATION = /^\s*<\?xml\s[^?]*\?>\s*/
 export const replaceXPath = (expression: string, value: unknown, text: string): string | undefined => {
   const document = parse(value)
   const nodes = evaluateXPathToNodes(expression, document, null, null, namespacesOf(document)) as Node[]
+  if (nodes.some((node) => node.nodeType === Node.DOCUMENT_NODE)) {
+    // Setting its text does nothing, and the payload would be sent as it was.
+    throw new Error(`The replacement ${expression} selects the whole document, which has no text to replace: name an element or attribute in it`)
+  }
   for (const node of nodes) {
     if (node.nodeType === Node.ATTRIBUTE_NODE) {
       ;(node as Attr).value = text
