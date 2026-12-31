@@ -175,6 +175,23 @@ Pick a channel on the left. **Publish** sends the payload, filled in from the me
 optional key. **Listen** shows messages as they arrive; open one for its key, partition, offset, headers
 and formatted payload.
 
+### Messages that aren't text
+
+Messages are read as UTF-8 text. For a topic that carries something else, such as Avro or Protobuf, `ReadPayload` turns the
+bytes into text. Return JSON, and the console formats it and [Arazzo workflows](arazzo/running-workflows.md) read its fields:
+
+```csharp
+broker.AddKafkaConnection("orders", "localhost:9092", connection =>
+    connection.ReadPayload = (payload, cancellationToken) => ValueTask.FromResult(
+        payload.Topic == "orders.placed"
+            ? JsonSerializer.Serialize(OrderPlaced.Parser.ParseFrom(payload.Value.Span))
+            : null));   // null: read as UTF-8
+```
+
+It gets the topic, the headers and the bytes as they are on the broker, so with a Schema Registry they start with its five-byte
+prefix. A message it throws for is shown as its length and the reason, and the ones after it still arrive. **Publish** always sends
+text.
+
 ### Tailing does not disturb your cluster
 
 Each tail uses a throwaway consumer group starting at the newest offset, and never commits. Opening a
