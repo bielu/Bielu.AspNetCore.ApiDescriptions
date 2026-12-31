@@ -449,6 +449,7 @@ new ServiceCollection().AddArazzo(o => o.AddWorkflow(""w"", w => w
     [Theory]
     [InlineData(@"s.Channel(""events"", ""orders"", ArazzoStepAction.Send).WithCorrelationId(""$message.header#/id"")")]
     [InlineData(@"s.Operation(""getOrder"").WithCorrelationId(""$message.header#/id"")")]
+    [InlineData(@"s.Workflow(""w"").WithCorrelationId(""$message.header#/id"").Observe()")]
     public async Task BARAZZO005_CorrelationIdWithoutReceive_ReportsWarning(string step)
     {
         // Arrange
@@ -474,6 +475,23 @@ var action = args[0];
 new ServiceCollection().AddArazzo(o => o.AddWorkflow(""w"", w => w
     .Step(""a"", s => s.Channel(""events"", ""orders"", ArazzoStepAction.Receive).WithCorrelationId(""$message.header#/id""))
     .Step(""b"", s => s.Channel(""events"", ""orders"", action).WithCorrelationId(""$message.header#/id""))));
+";
+
+        // Act
+        var diagnostics = await GetDiagnosticsAsync(source);
+
+        // Assert
+        diagnostics.Where(d => d.Id == "BARAZZO005").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(@"s.Channel(""events"", ""orders"", ArazzoStepAction.Send).WithCorrelationId(""$message.header#/id"").Observe()")]
+    [InlineData(@"s.Observe().Operation(""onOrder"").WithCorrelationId(""$message.header#/id"")")]
+    public async Task BARAZZO005_CorrelationIdOnObservedStep_NoWarning(string step)
+    {
+        // Arrange
+        var source = $@"
+new ServiceCollection().AddArazzo(o => o.AddWorkflow(""w"", w => w.Step(""a"", s => {step})));
 ";
 
         // Act

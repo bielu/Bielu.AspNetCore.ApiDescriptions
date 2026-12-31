@@ -335,6 +335,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
   const opening = new Map<string, Promise<void>>()
   /** Those of them that failed: the step that receives tries once more, as the credentials or the server may be right by then. */
   const failed = new Set<string>()
+  /** The messages each step that observes has seen, by its path: like one that receives, it gets another one when it runs again. */
+  const seen = new Map<string, Set<unknown>>()
   const rootOf = (target: StepTarget | undefined) => (target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined)
   // By its address too: with other parameters it is another one. A hub is listened to per operation, each being a method of its own.
   const channelKey = (target: ChannelTarget, root: AnyRecord) =>
@@ -745,7 +747,8 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         in: parameter.in,
         value: fillIn(parameter.value, scope, missing),
       }))
-      const body = step.requestBody
+      // Others send the message of an observed step, so what it would send need not have its values.
+      const body = observed ? undefined : step.requestBody
       // The one it is sent with, when the step leaves it to the operation.
       const root = rootOf(target)
       const contentType = target?.kind === 'operation' && root ? contentTypeOf({ target, root, parameters, contentType: body?.contentType }) : body?.contentType
@@ -785,7 +788,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
           awaited = 'No matching message'
           record.status = 'waiting'
           record.activity = `Waiting for a message${correlation === undefined ? '' : ` about ${correlation}`}, up to ${limit! / 1000} s`
-          const message = await channels.receive(channel, root, correlation, controller.signal, observed)
+          if (observed && !seen.has(record.path)) {
+            seen.set(record.path, new Set())
+          }
+          const message = await channels.receive(channel, root, correlation, controller.signal, seen.get(record.path))
           record.status = 'running'
           scope.exchange = { message }
         } else if (actionOf(step, target, root) === 'send') {

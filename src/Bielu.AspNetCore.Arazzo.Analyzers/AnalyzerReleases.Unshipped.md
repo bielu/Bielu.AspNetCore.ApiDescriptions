@@ -12,7 +12,7 @@ BARAZZO001 | Usage | Warning | AddOpenApi() is called after AddArazzo() in the s
 BARAZZO002 | Usage | Error | A literal workflow, step or source-description id, or a marker type's derived id, is not a valid Arazzo identifier.
 BARAZZO003 | Usage | Error | A step sets no target, or more than one, of Operation/OperationPath/Channel/Workflow.
 BARAZZO004 | Usage | Error | A Channel step's action is neither "send" nor "receive".
-BARAZZO005 | Usage | Warning | WithCorrelationId is set on a step whose action isn't "receive".
+BARAZZO005 | Usage | Warning | WithCorrelationId is set on a step whose action isn't "receive" and that isn't observed.
 BARAZZO006 | Usage | Warning | A step references a source description the document never declares.
 BARAZZO007 | Usage | Warning | DependsOn or Workflow references a step or workflow the document never defines.
 BARAZZO008 | Usage | Info | AddAsyncApiSource or AddOpenApiSource points at a document the project never registers.

@@ -190,6 +190,17 @@ public static class ArazzoValidator
         }
     }
 
+    /// <summary>
+    /// Whether <c>x-observe</c> has a runner wait for a step's message instead of sending it. Only a message can be: an
+    /// operationId may be one of an AsyncAPI document.
+    /// </summary>
+    private static bool IsObserved(ArazzoStep step) =>
+        (step.ChannelPath is not null || step.OperationId is not null)
+        && step.Extensions?.TryGetValue("x-observe", out var extension) == true
+        && extension is System.Text.Json.Nodes.JsonValue value
+        && value.TryGetValue(out bool observed)
+        && observed;
+
     private static void ValidateSelf(ArazzoDocument document, List<ArazzoError> errors)
     {
         if (document.Self is null)
@@ -519,7 +530,7 @@ public static class ArazzoValidator
                 errors.Add(new ArazzoError($"{stepPath}/action", $"Unknown step action '{step.Action}'; expected 'send' or 'receive'."));
             }
 
-            if (step.CorrelationId is not null && step.Action != ArazzoStepAction.Receive)
+            if (step.CorrelationId is not null && step.Action != ArazzoStepAction.Receive && !IsObserved(step))
             {
                 errors.Add(new ArazzoError($"{stepPath}/correlationId", "correlationId only applies to asyncapi steps with action 'receive'.", IsWarning: true));
             }
