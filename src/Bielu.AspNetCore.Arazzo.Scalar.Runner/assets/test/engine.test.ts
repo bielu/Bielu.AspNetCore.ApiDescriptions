@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, readonly, watch } from 'vue'
 import { DEFAULT_RECEIVE_TIMEOUT, OPENING_LIMIT, type RunOptions, type RunResult, runWorkflow, type StepRun } from '../src/engine'
 import type { Exchange } from '../src/evaluate'
-import type { ChannelMessage, ChannelTransport, HttpCall, HttpTransport } from '../src/transports'
+import { addressOf, type ChannelMessage, type ChannelTransport, type HttpCall, type HttpTransport } from '../src/transports'
 import type { ArazzoDocument, ArazzoStep, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 
 type AnyRecord = Record<string, any>
@@ -672,6 +672,56 @@ describe('runWorkflow: channels with parameters in their address', () => {
 
     // Assert
     expect(log).toEqual(['send jobs.x'])
+  })
+})
+
+describe('runWorkflow: hubs with parameters in their address', () => {
+  const hubWith = (channel: AnyRecord) => ({
+    ...documents,
+    hub: {
+      asyncapi: '3.0.0',
+      'x-scalar-original-source-url': 'https://docs.test/hub.json',
+      channels: { room: { parameters: { id: { default: 'lobby' } }, ...channel } },
+      operations: { said: { action: 'send', channel: { $ref: '#/channels/room' } } },
+    },
+  })
+  const wait = (value: string): ArazzoStep => ({ stepId: 'wait', operationId: 'said', parameters: [{ name: 'id', value }] })
+  const channelsAt = () =>
+    channelsWith({
+      open: async (target, root) => void log.push(`open ${addressOf(target, root)!.replace(/^\//, '')}`),
+      receive: async () => ({ header: {}, payload: 'hello' }),
+    }).channels
+
+  it.each([
+    ['address', { address: 'rooms/{id}', bindings: { 'x-signalr': {} } }],
+    ['binding', { address: 'chat', bindings: { 'x-signalr': { hub: '/rooms/{id}' } } }],
+  ])('waits for a value from an earlier step, rather than opening the placeholder or the default (%s)', async (_, channel) => {
+    // Arrange
+    const create: ArazzoStep = { stepId: 'create', operationId: 'placeOrder', outputs: { id: '$response.body#/id' } }
+
+    // Act
+    const { result } = await run([workflow([create, wait('$steps.create.outputs.id')])], { documents: hubWith(channel), channels: channelsAt(), answers: { placeOrder: answer(200, { id: 'Room 7' }) } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(['placeOrder', 'open rooms/Room%207'])
+  })
+
+  it.each([
+    ['its inputs say', '$inputs.room', ['open rooms/blue', 'a', 'b']],
+    ['one of them gave', '$workflows.first.outputs.room', ['a', 'open rooms/red', 'b']],
+  ])('opens the one %s before the workflows it depends on have the message sent', async (_, value, expected) => {
+    // Arrange
+    const main = workflow([wait(value)], { dependsOn: ['first', 'second'] })
+    const first: ArazzoWorkflow = { workflowId: 'first', steps: [{ stepId: 's', operationId: 'a', outputs: { room: '$response.body#/room' } }], outputs: { room: '$steps.s.outputs.room' } }
+    const second: ArazzoWorkflow = { workflowId: 'second', steps: [{ stepId: 's', operationId: 'b' }] }
+
+    // Act
+    const { result } = await run([main, first, second], { inputs: { room: 'blue' }, documents: hubWith({ address: 'rooms/{id}', bindings: { 'x-signalr': {} } }), channels: channelsAt(), answers: { a: answer(200, { room: 'red' }) } })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(log).toEqual(expected)
   })
 })
 
