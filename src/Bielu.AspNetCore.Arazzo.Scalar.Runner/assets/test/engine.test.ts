@@ -23,6 +23,7 @@ const documents: Record<string, unknown> = {
     operations: {
       say: { action: 'receive', channel: { $ref: '#/channels/chat' }, bindings: { 'x-signalr': { target: 'Say', direction: 'clientToServer' } } },
       said: { action: 'send', channel: { $ref: '#/channels/chat' }, bindings: { 'x-signalr': { target: 'Said', direction: 'serverToClient' } } },
+      left: { action: 'send', channel: { $ref: '#/channels/chat' }, bindings: { 'x-signalr': { target: 'Left', direction: 'serverToClient' } } },
     },
   },
   events: {
@@ -338,6 +339,44 @@ describe('runWorkflow: what stops it before it starts', () => {
     expect(log).toEqual(['a'])
     expect(statuses(steps)).toEqual({ call: 'succeeded', wait: 'failed', after: 'skipped' })
     expect(steps[1]!.error).toBe('No broker bridge')
+  })
+
+  it('listens to each operation of a hub before the first step, and to a channel of a broker once', async () => {
+    // Arrange
+    const { channels } = channelsWith({
+      open: async (target) => void log.push(`open ${target.operationName ?? target.channelName}`),
+      receive: async (target) => (log.push(`receive ${target.operationName}`), { header: {}, payload: {} }),
+    })
+    const receive = (operationId: string, stepId = operationId): ArazzoStep => ({ stepId, operationId })
+
+    // Act
+    await run([workflow([{ stepId: 'call', operationId: 'a' }, receive('said'), receive('left'), receive('said', 'again'), receive('onStock'), receive('onStock', 'more')])], { channels })
+
+    // Assert
+    expect(log).toEqual(['open said', 'open left', 'open onStock', 'a', 'receive said', 'receive left', 'receive said', 'receive onStock', 'receive onStock'])
+  })
+
+  it('opens a channel again for the step that receives from it, also when that is retried', async () => {
+    // Arrange: refused before the first step and the first time the step needs it, and let in after that.
+    let refusals = 2
+    const { channels } = channelsWith({
+      open: async () => {
+        log.push('open')
+        if (refusals-- > 0) {
+          throw new Error('Status code 401')
+        }
+      },
+      receive: async () => (log.push('receive'), { header: {}, payload: {} }),
+    })
+    const wait: ArazzoStep = { stepId: 'wait', operationId: 'said', onFailure: [{ name: 'again', type: 'retry', retryLimit: 1 }] as ArazzoStep['onFailure'] }
+
+    // Act
+    const { result, steps } = await run([workflow([{ stepId: 'call', operationId: 'a' }, wait, { ...wait, stepId: 'more' }])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(steps[1]!.attempt).toBe(2)
+    expect(log).toEqual(['open', 'a', 'open', 'open', 'receive', 'receive'])
   })
 
   it("does the opposite of the hub for a step that only names one of a hub's operations", async () => {

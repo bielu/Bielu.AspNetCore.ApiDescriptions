@@ -130,6 +130,23 @@ describe('hubUrl', () => {
   })
 })
 
+describe('withParameters', () => {
+  it.each([
+    ['its binding names', { address: 'chat', bindings: { 'x-signalr': { hub: '/rooms/{room}' } } }],
+    ['is its address', { address: 'rooms/{room}', bindings: { 'x-signalr': {} } }],
+  ])('encodes a value in the path of a hub that %s', (_, channel) => {
+    const document = rootWith({}, { channels: { chat: { ...channel, parameters: { room: {} } } } })
+
+    expect(hubUrl(withParameters(channelOf(document), document, [{ name: 'room', value: 'a?b#c/d' }]), document)).toBe('https://hub.test/rooms/a%3Fb%23c%2Fd')
+  })
+
+  it('leaves it as it is in the topic of a broker', () => {
+    const document = rootWith({}, { channels: { chat: { address: 'rooms.{room}', parameters: { room: {} }, bindings: { kafka: {} } } } })
+
+    expect(withParameters(channelOf(document), document, [{ name: 'room', value: 'a?b' }]).channel!.address).toBe('rooms.a?b')
+  })
+})
+
 describe('signalrTransport', () => {
   it('keeps what arrives until a step receives it, each message once', async () => {
     const transport = signalrTransport()
