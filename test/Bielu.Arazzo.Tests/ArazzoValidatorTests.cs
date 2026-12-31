@@ -207,6 +207,32 @@ public class ArazzoValidatorTests
         errors.ShouldContain(e => e.Message.Contains("correlationId only applies") && e.IsWarning);
     }
 
+    [Theory]
+    [InlineData("true", false, false)]
+    [InlineData("false", false, true)]
+    [InlineData("\"true\"", false, true)]
+    [InlineData("true", true, true)]
+    public void Validate_CorrelationIdOnObservedStep_WarnsOnlyWhenNothingIsObserved(string observe, bool invokesWorkflow, bool warns)
+    {
+        // Arrange
+        var document = MinimalValidDocument();
+        document.Workflows[0].Steps[0] = new ArazzoStep
+        {
+            StepId = "s1",
+            ChannelPath = invokesWorkflow ? null : "$sourceDescriptions.a.url#/channels/orders",
+            WorkflowId = invokesWorkflow ? "other" : null,
+            Action = ArazzoStepAction.Send,
+            CorrelationId = "corr",
+            Extensions = new Dictionary<string, System.Text.Json.Nodes.JsonNode?> { ["x-observe"] = System.Text.Json.Nodes.JsonNode.Parse(observe) },
+        };
+
+        // Act
+        var errors = ArazzoValidator.Validate(document);
+
+        // Assert
+        errors.Any(e => e.Message.Contains("correlationId only applies")).ShouldBe(warns);
+    }
+
     [Fact]
     public void Validate_ChannelPathWithoutAction_ReturnsWarning()
     {

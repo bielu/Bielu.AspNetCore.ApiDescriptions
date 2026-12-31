@@ -710,11 +710,28 @@ describe('brokerTransport', () => {
     write(frame({ id: 1 }))
 
     // Act
-    const seen = await transport.receive(target, root, undefined, signal(), true)
+    const seen = await transport.receive(target, root, undefined, signal(), new Set())
     const received = await transport.receive(target, root, undefined, signal())
 
     // Assert
     expect([seen.payload, received.payload]).toEqual([{ id: 1 }, { id: 1 }])
+  })
+
+  it('goes on to the next message for one who looks again, and leaves them all', async () => {
+    // Arrange
+    const { write, frame } = bridge()
+    const transport = brokerTransport()
+    await transport.open(target, root, signal())
+    write(frame({ id: 1 }) + frame({ id: 2 }))
+    const seen = new Set()
+
+    // Act
+    const looked = [await transport.receive(target, root, undefined, signal(), seen), await transport.receive(target, root, undefined, signal(), seen)]
+    const received = [await transport.receive(target, root, undefined, signal()), await transport.receive(target, root, undefined, signal())]
+
+    // Assert
+    expect(looked.map((message) => message.payload)).toEqual([{ id: 1 }, { id: 2 }])
+    expect(received).toEqual(looked)
   })
 
   it('delivers a message that arrives while waiting, and each one once', async () => {

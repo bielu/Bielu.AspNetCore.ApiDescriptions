@@ -124,7 +124,7 @@ public sealed class ArazzoStepBuilder
     public ArazzoStepBuilder Channel(string sourceName, string channelName, ArazzoStepAction action, bool dynamic) =>
         Channel(sourceName, channelName, action);
 
-    /// <summary>Links this step's channel action to a <c>correlationId</c> defined in the AsyncAPI document. Only applicable when the step's action is "receive".</summary>
+    /// <summary>Links this step's channel action to a <c>correlationId</c> defined in the AsyncAPI document. Only applicable when the step's action is "receive", or when it is observed (<see cref="Observe"/>).</summary>
     public ArazzoStepBuilder WithCorrelationId(string correlationId)
     {
         ArgumentException.ThrowIfNullOrEmpty(correlationId);

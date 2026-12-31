@@ -164,14 +164,14 @@ export const signalrTransport = (credentials?: CredentialsProvider): ChannelTran
       // Waits for the method to have run, and fails when it does.
       await untilStopped(connection.invoke(method, ...(message.payload === undefined ? [] : [message.payload])), signal)
     },
-    receive: async (target, root, correlation, signal, peek) => {
+    receive: async (target, root, correlation, signal, seen) => {
       const methods = received(target, root)
       const { url, key } = locate(target, root)
       const hub = hubs.get(key)
       if (!hub) {
         throw new Error(`Nothing listens on ${url}`)
       }
-      const { method: _method, ...message } = await hub.inbox.next((item) => methods.includes(item.method) && (correlation === undefined || answers(item, correlation)), signal, peek)
+      const { method: _method, ...message } = await hub.inbox.next((item) => methods.includes(item.method) && (correlation === undefined || answers(item, correlation)), signal, seen)
       return message
     },
     close: () => {
@@ -190,7 +190,7 @@ export const channelTransport = (broker: ChannelTransport, hubs: ChannelTranspor
   return {
     open: (target, root, signal) => of(target, root).open(target, root, signal),
     send: (target, root, message, signal) => of(target, root).send(target, root, message, signal),
-    receive: (target, root, correlation, signal, peek) => of(target, root).receive(target, root, correlation, signal, peek),
+    receive: (target, root, correlation, signal, seen) => of(target, root).receive(target, root, correlation, signal, seen),
     close: () => {
       broker.close?.()
       hubs.close?.()

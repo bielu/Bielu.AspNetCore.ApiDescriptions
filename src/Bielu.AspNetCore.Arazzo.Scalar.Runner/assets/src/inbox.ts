@@ -3,8 +3,11 @@ export type Inbox<T> = {
   push: (item: T) => void
   /** Nothing will arrive any more. What did can still be taken; after that, waiting fails with this. */
   fail: (error: Error) => void
-  /** The first item `wanted` accepts, once there is one. It is taken out, unless `peek` leaves it for another step. */
-  next: (wanted: (item: T) => boolean, signal: AbortSignal, peek?: boolean) => Promise<T>
+  /**
+   * The first item `wanted` accepts, once there is one. It is taken out. With `seen` it is left for another step, and added
+   * there: the next call with the same `seen` gives a later one.
+   */
+  next: (wanted: (item: T) => boolean, signal: AbortSignal, seen?: Set<unknown>) => Promise<T>
 }
 
 export const createInbox = <T>(): Inbox<T> => {
@@ -21,11 +24,15 @@ export const createInbox = <T>(): Inbox<T> => {
       failure ??= error
       notify()
     },
-    next: async (wanted, signal, peek = false) => {
+    next: async (wanted, signal, seen) => {
       for (;;) {
-        const index = items.findIndex(wanted)
+        const index = items.findIndex((item) => !seen?.has(item) && wanted(item))
         if (index >= 0) {
-          return peek ? items[index]! : items.splice(index, 1)[0]!
+          if (!seen) {
+            return items.splice(index, 1)[0]!
+          }
+          seen.add(items[index])
+          return items[index]!
         }
         signal.throwIfAborted()
         if (failure) {

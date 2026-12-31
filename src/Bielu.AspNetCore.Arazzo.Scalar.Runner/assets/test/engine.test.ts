@@ -404,8 +404,41 @@ describe('runWorkflow: what stops it before it starts', () => {
     // Assert
     expect(result.status).toBe('succeeded')
     expect(log).toEqual(['open stock'])
-    expect((receive.mock.calls as unknown[][]).map((call) => call[4])).toEqual([true, false])
+    expect((receive.mock.calls as unknown[][]).map((call) => call[4] instanceof Set)).toEqual([true, false])
     expect(steps[0]).toMatchObject({ label: 'observe stock', outputs: { sku: 'A' } })
+  })
+
+  it('sees another message when an observed step is retried, and the same one as another step', async () => {
+    // Arrange
+    const messages = ['pending', 'ready'].map((state) => ({ header: {}, payload: { state } }))
+    const receive: ChannelTransport['receive'] = async (_target, _root, _correlation, _signal, seen) => {
+      const message = messages.find((candidate) => !seen!.has(candidate))!
+      seen!.add(message)
+      return message
+    }
+    const { channels } = channelsWith({ receive })
+    const observe = (stepId: string, more: Partial<ArazzoStep> = {}) => ({ stepId, operationId: 'reserve', 'x-observe': true, outputs: { state: '$message.payload#/state' }, ...more }) as ArazzoStep
+    const ready = observe('ready', { successCriteria: [{ condition: "$message.payload#/state == 'ready'" }], onFailure: [{ name: 'again', type: 'retry', retryLimit: 1 }] as ArazzoStep['onFailure'] })
+
+    // Act
+    const { result, steps } = await run([workflow([ready, observe('other')])], { channels })
+
+    // Assert
+    expect(result.status).toBe('succeeded')
+    expect(steps.map((step) => [step.attempt, step.outputs])).toEqual([[2, { state: 'ready' }], [1, { state: 'pending' }]])
+  })
+
+  it('needs no values for the message of an observed step', async () => {
+    // Arrange
+    const { channels } = channelsWith({ receive: async () => ({ header: {}, payload: {} }) })
+    const observed = { stepId: 'seen', operationId: 'reserve', 'x-observe': true, requestBody: { payload: '$inputs.gone', replacements: [{ target: '/id', value: 1 }] } } as ArazzoStep
+
+    // Act
+    const { result, steps } = await run([workflow([observed])], { channels })
+
+    // Assert
+    expect(result.error).toBeUndefined()
+    expect(steps[0]!.missing).toEqual([])
   })
 
   it('fails an observed step that makes a call, without making it', async () => {

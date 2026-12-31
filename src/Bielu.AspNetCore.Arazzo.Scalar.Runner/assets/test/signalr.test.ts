@@ -176,7 +176,7 @@ describe('signalrTransport', () => {
     await transport.open(channelOf(root), root, signal())
     connections[0]!.push('ReceiveMessage', 'hello')
 
-    const seen = await transport.receive(channelOf(root), root, undefined, signal(), true)
+    const seen = await transport.receive(channelOf(root), root, undefined, signal(), new Set())
     const received = await transport.receive(channelOf(root), root, undefined, signal())
 
     expect([seen.payload, received.payload]).toEqual(['hello', 'hello'])

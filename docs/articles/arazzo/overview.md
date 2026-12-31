@@ -389,7 +389,7 @@ compile time. Most of these mistakes otherwise surface as an exception at startu
 | BARAZZO002 | Error | A literal workflow id, step id or source name, or a marker type's derived id, that doesn't match `^[A-Za-z0-9_-]+$`. |
 | BARAZZO003 | Error | A step that sets no target, or more than one, of `Operation`, `OperationPath`, `Channel` and `Workflow`. |
 | BARAZZO004 | Error | A `Channel` step action other than `"send"` or `"receive"` (case-sensitive). |
-| BARAZZO005 | Warning | `WithCorrelationId` on a step that doesn't receive: a `send` step, or an operation or workflow step. |
+| BARAZZO005 | Warning | `WithCorrelationId` on a step that doesn't receive: a `send` step, or an operation or workflow step. Not reported when `Observe` has the runner wait for the message. |
 | BARAZZO006 | Warning | A `Channel`, `OperationPath` or `Workflow(sourceName, workflowId)` step naming a source description the document never declares. |
 | BARAZZO007 | Warning | `DependsOn` or `Workflow` naming a workflow, or a step of the same workflow, that the document never defines. |
 | BARAZZO008 | Info | `AddAsyncApiSource`/`AddOpenApiSource` pointing at a document name the project never registers with `AddAsyncApi`/`AddOpenApi`. |
