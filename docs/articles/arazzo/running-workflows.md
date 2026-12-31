@@ -89,9 +89,16 @@ may mean something else: declare the shared step as a `workflowId` step to pass 
 A workflow can stop after a step and ask for a decision, such as approving a case once its details have arrived. See
 [Asking the reader](extensions-ask.md).
 
+## XML
+
+Success criteria, selectors and payload replacements of type `xpath` read XML that is text: a response, a message or a payload.
+They are evaluated as XPath 3.1, Arazzo's default, also when a document names an older version. A prefix stands for the
+namespace the XML itself declares for it. As in any XPath, a name without one means no namespace, so in XML with a default
+namespace write `*:order`. A replacement sets the text of the elements or attributes it selects.
+
 ## Limits
 
-Not supported yet: XPath conditions. There is no `.Aspire` package for the runner.
+There is no `.Aspire` package for the runner.
 
 When a `retry` action names a step or workflow to run first and that fails or isn't found, the run fails without trying the
 step again. It doesn't try again either when the named step now chooses another action than before: the run follows that one.

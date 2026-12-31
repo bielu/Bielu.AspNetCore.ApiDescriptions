@@ -264,12 +264,12 @@ describe('fillIn', () => {
     expect(results).toEqual([undefined, undefined])
   })
 
-  it('throws on an XPath selector, which it cannot evaluate', () => {
+  it('throws on an XPath selector over a value that is not XML', () => {
     // Act
     const act = () => fillIn({ context: '$response.body', selector: '/a/b', type: { type: 'xpath', version: 'xpath-30' } }, scopeWith())
 
     // Assert
-    expect(act).toThrow(/xpath/)
+    expect(act).toThrow('An XPath expression needs XML')
   })
 })
 
@@ -466,7 +466,7 @@ describe('checkCriterion: regex, jsonpath and other types', () => {
     ['an invalid regex', { context: '$statusCode', condition: '(', type: 'regex' }],
     ['an invalid JSONPath', { context: '$response.body', condition: '$[?', type: 'jsonpath' }],
     ['a missing context', { condition: '.*', type: 'regex' }],
-    ['XPath', { context: '$response.body', condition: '/a', type: 'xpath' }],
+    ['XPath over JSON', { context: '$response.body', condition: '/a', type: 'xpath' }],
     ['an unknown type', { context: '$response.body', condition: 'true', type: { type: 'cel', version: '1' } }],
   ])('never meets %s, and says why', (_, criterion) => {
     // Act
