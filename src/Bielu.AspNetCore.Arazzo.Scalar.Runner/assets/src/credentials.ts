@@ -34,6 +34,8 @@ export type Credentials = {
   schemes: string[]
   /** The schemes the operation asks for, when none of them was filled in. */
   missing?: string[]
+  /** The token used says itself that it is no longer valid, and there was nothing better. */
+  expired?: boolean
 }
 
 /**
@@ -46,6 +48,16 @@ const NONE: Credentials = { header: {}, query: {}, schemes: [] }
 
 /** UTF-8 first: `btoa` takes no character above U+00FF. */
 const base64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+
+/** Whether a bearer token says itself that it is no longer valid. One that can't be read says nothing. */
+const isExpired = (token: string) => {
+  try {
+    const { exp } = JSON.parse(atob(/^[\w-]+\.([\w-]+)\.[\w-]*$/.exec(token)![1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: unknown }
+    return typeof exp === 'number' && exp * 1000 <= Date.now()
+  } catch {
+    return false
+  }
+}
 
 /** The name Scalar keeps a document's credentials under. */
 export const authNameOf = (root: AnyRecord): string => root['x-scalar-navigation']?.name ?? ''
@@ -146,6 +158,7 @@ export const scalarCredentials =
     // The selected one when the operation takes it, then any other that was filled in.
     const candidates = [...requirements].sort((a, b) => Number(keyOf(b) === keyOf(chosen)) - Number(keyOf(a) === keyOf(chosen)))
     const needProxy = new Set<string>()
+    let expired: Credentials | undefined
     for (const requirement of candidates) {
       const names = Object.keys(requirement)
       const parts = names.map((name) => (schemes[name] ? (buildRequestSecurity([schemes[name] as any])[0] as { in: string; name: string; value: string; format?: string } | undefined) : undefined))
@@ -163,9 +176,15 @@ export const scalarCredentials =
             result[part.in === 'query' ? 'query' : 'header'][part.name] = value
           }
         }
-        return result
+        if (!parts.some((part) => part!.format === 'bearer' && isExpired(part!.value))) {
+          return result
+        }
+        expired ??= { ...result, expired: true }
       }
     }
     // One that may be left out is no reason to say something is missing.
-    return requirements.some((requirement) => !Object.keys(requirement).length) ? NONE : { ...NONE, missing: requirements.map((requirement) => Object.keys(requirement).join(' + ')).map((names) => (needProxy.has(names) ? `${names} (a cookie, which only Scalar's proxy can send)` : names)) }
+    if (requirements.some((requirement) => !Object.keys(requirement).length)) {
+      return NONE
+    }
+    return expired ?? { ...NONE, missing: requirements.map((requirement) => Object.keys(requirement).join(' + ')).map((names) => (needProxy.has(names) ? `${names} (a cookie, which only Scalar's proxy can send)` : names)) }
   }

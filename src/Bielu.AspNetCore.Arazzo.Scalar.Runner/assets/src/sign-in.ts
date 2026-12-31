@@ -3,7 +3,8 @@ import { fetchOpenIDConnectDiscovery } from 'scalar-oauth/fetch-openid-connect-d
 import { openIDDiscoveryToFlows } from 'scalar-oauth/openid-discovery-to-flows'
 import { getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
-import { authNameOf, type Credentials, scalarCredentials, securityOf, type SecuredSource } from './credentials'
+import { authNameOf, scalarCredentials, securityOf, type SecuredSource } from './credentials'
+import { serverOf } from './transports'
 import type { WorkflowAuth } from './workflow-auth'
 
 type AnyRecord = Record<string, any>
@@ -30,17 +31,6 @@ const securityState = (root: AnyRecord, auth: WorkflowAuth['auth'], options?: An
   return { schemes, chosen: (selected.selectedSchemes[selected.selectedIndex] ?? {}) as Record<string, string[]> }
 }
 
-/** Whether a bearer token says itself that it is no longer valid. One that can't be read says nothing. */
-const isExpired = ({ header }: Credentials) => {
-  const payload = /^Bearer [\w-]+\.([\w-]+)\.[\w-]*$/.exec(header.Authorization ?? '')?.[1]
-  try {
-    const { exp } = JSON.parse(atob(payload!.replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: unknown }
-    return typeof exp === 'number' && exp * 1000 <= Date.now()
-  } catch {
-    return false
-  }
-}
-
 /** The sources with a call nothing valid was entered for, though something could be. */
 export const sourcesToSignIn = (sources: SecuredSource[], auth: WorkflowAuth['auth'], options?: AnyRecord): SecuredSource[] => {
   const credentials = scalarCredentials(auth, options)
@@ -48,7 +38,7 @@ export const sourcesToSignIn = (sources: SecuredSource[], auth: WorkflowAuth['au
     const { schemes } = securityState(document, auth, options)
     return operations.some((operation) => {
       const entered = credentials(document, operation, true)
-      return (entered.missing || isExpired(entered)) && requirementsOf(document, operation).some((requirement) => Object.keys(requirement).every((name) => isEnterable(schemes[name])))
+      return (entered.missing || entered.expired) && requirementsOf(document, operation).some((requirement) => Object.keys(requirement).every((name) => isEnterable(schemes[name])))
     })
   })
 }
@@ -59,9 +49,23 @@ const singleSignOn = ({ document, operations = [undefined] }: SecuredSource, aut
   const [name, ...others] = Object.keys(chosen)
   const scheme = name === undefined ? undefined : schemes[name]
   // Signing in with a scheme no call takes would be for nothing.
-  const taken = operations.some((operation) => requirementsOf(document, operation).some((requirement) => Object.keys(requirement).join() === name))
-  return name !== undefined && !others.length && taken && ['oauth2', 'openIdConnect'].includes(scheme?.type) ? { name, scheme: scheme as AnyRecord, scopes: chosen[name] ?? [] } : undefined
+  const taking = operations.flatMap((operation) => requirementsOf(document, operation).filter((requirement) => Object.keys(requirement).join() === name))
+  return name !== undefined && !others.length && taking.length && ['oauth2', 'openIdConnect'].includes(scheme?.type) ? { name, scheme: scheme as AnyRecord, scopes: [...new Set([chosen, ...taking].flatMap((requirement) => requirement[name] ?? []))] } : undefined
 }
+
+const isAbsolute = (url: string) => /^[a-z][a-z\d+.-]*:/i.test(url)
+
+/** The server a document's calls go to, for the URLs that are relative to it. As Scalar has it, those extend a relative one. */
+const signInServerOf = (root: AnyRecord) => {
+  const servers = (Array.isArray(root.servers) ? root.servers : []) as AnyRecord[]
+  const declared = servers.find(({ url }) => url === root['x-scalar-selected-server']) ?? servers[0]
+  const url = declared && serverOf(root)
+  return url ? { url: isAbsolute(declared.url ?? '') ? url : url.replace(/\/*$/, '/') } : null
+}
+
+/** Whether a flow has a URL that is relative to the server of the API. */
+const isRelative = (flow: AnyRecord) =>
+  [flow['x-scalar-secret-auth-url'] ?? flow.authorizationUrl, flow['x-scalar-secret-token-url'] ?? flow.tokenUrl, flow['x-scalar-secret-redirect-uri']].some((url) => url && !isAbsolute(url))
 
 const popupFlow = (scheme: AnyRecord) => {
   const type = POPUP_FLOWS.find((candidate) => scheme.flows?.[candidate])
@@ -73,9 +77,10 @@ const popupFlow = (scheme: AnyRecord) => {
  * does. Sources of the same client at the same provider are signed in to once.
  *
  * Returns why it didn't get to all of them, or an empty string when the reader has to enter something first: the
- * selected scheme isn't single sign-on. `undefined` when all are signed in to.
+ * selected scheme isn't single sign-on. `undefined` when all are signed in to, or `isCurrent` says it was given up:
+ * then nothing more is opened or saved.
  */
-export const signInWithPopup = async (sources: SecuredSource[], { auth, eventBusFor }: WorkflowAuth, options?: AnyRecord): Promise<string | undefined> => {
+export const signInWithPopup = async (sources: SecuredSource[], { auth, eventBusFor }: WorkflowAuth, options?: AnyRecord, isCurrent: () => boolean = () => true): Promise<string | undefined> => {
   const proxyUrl = (options?.proxyUrl as string | undefined) ?? ''
   const customFetch = options?.customFetch as typeof fetch | undefined
   const tokens = new Map<string, { accessToken: string; refreshToken?: string }>()
@@ -85,6 +90,9 @@ export const signInWithPopup = async (sources: SecuredSource[], { auth, eventBus
     let selected = singleSignOn(source, auth, options)
     if (selected?.scheme.type === 'openIdConnect' && !popupFlow(selected.scheme) && selected.scheme.openIdConnectUrl) {
       const [error, discovery] = await fetchOpenIDConnectDiscovery(selected.scheme.openIdConnectUrl, proxyUrl, customFetch)
+      if (!isCurrent()) {
+        return undefined
+      }
       if (error) {
         return `${source.name}: ${error.message}`
       }
@@ -107,13 +115,16 @@ export const signInWithPopup = async (sources: SecuredSource[], { auth, eventBus
     const { type } = popup
     const flow: AnyRecord = { ...popup.flow, 'x-scalar-secret-redirect-uri': popup.flow['x-scalar-secret-redirect-uri'] || location.origin + location.pathname }
     const scopes = selected.scopes.filter((scope) => scope in (flow.scopes ?? {}))
-    const server = source.document.servers?.[0] ?? null
+    // The one calls go to. Only relative URLs are the server's, and then a token is for that server alone.
+    const server = isRelative(flow) ? signInServerOf(source.document) : null
     const { 'x-scalar-secret-token': _token, 'x-scalar-secret-refresh-token': _refresh, 'x-scalar-secret-defaults': _defaults, scopes: _scopes, ...provider } = flow
-    // Relative URLs are the server's, so then it has to be the same one too.
     const key = JSON.stringify([type, Object.entries(provider).sort(([a], [b]) => a.localeCompare(b)), [...scopes].sort(), server?.url])
     let token = tokens.get(key)
     if (!token) {
       const [error, issued] = await authorizeOauth2({ [type]: flow }, type, scopes, server, proxyUrl, {}, customFetch)
+      if (!isCurrent()) {
+        return undefined
+      }
       if (error) {
         return `${source.name}: ${error.message}`
       }

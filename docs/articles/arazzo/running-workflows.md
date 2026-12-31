@@ -114,12 +114,14 @@ workflow doesn't get itself, as from a sign-in step.
 - **Single sign-on** (an OAuth 2 scheme with the authorization code or implicit flow, or OpenID Connect): the provider's
   window opens, and the workflow runs once the reader has signed in. This needs the scheme to be the selected one, and a client
   ID: set both in Scalar's configuration (`AddPreferredSecuritySchemes`, `AddAuthorizationCodeFlow`) so that nobody has to
-  enter them. Sources of the same client at the same provider are signed in to once.
+  enter them. Sources of the same client at the same provider are signed in to once, if they
+  need the same scopes.
 - **Anything typed in** (a user name and password, a token, an API key): a prompt shows Scalar's fields, and runs the
   workflow from there. Another scheme can be selected in it as well. It is also what opens when single sign-on fails, or the
   browser blocks the window.
 
-A token that says it has expired, as a JWT does, counts as missing. For a workflow about calls that aren't authorized, choose
+A token that says it has expired, as a JWT does, counts as missing: a call is sent something else that was entered for it, or
+nothing if it may go without. For a workflow about calls that aren't authorized, choose
 **Run without signing in**; that isn't asked again until the page is reloaded or another document is shown.
 
 ![The prompt that opens when a workflow is run without credentials, with Scalar's fields for a user name and password](../../images/arazzo/scalar-run-workflow-sign-in.jpg)

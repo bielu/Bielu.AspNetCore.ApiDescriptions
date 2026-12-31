@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { scalarCredentials } from '../src/credentials'
 import { signInWithPopup, sourcesToSignIn } from '../src/sign-in'
 import { createWorkflowAuth } from '../src/workflow-auth'
 
@@ -81,6 +82,24 @@ describe('sourcesToSignIn', () => {
     expect(sourcesToSignIn([source('shop', schemes, security as Record<string, string[]>[])], createWorkflowAuth(() => undefined).auth)).toEqual([])
   })
 
+  it.each([
+    ['nothing', {}],
+    ['a key that was entered', { key: [] }],
+  ])('leaves out a source whose expired token can be replaced by %s, and calls it that way', (_, other) => {
+    // Arrange
+    const state = createWorkflowAuth(() => undefined)
+    const shop = source('shop', { bearer: { type: 'http', scheme: 'bearer' }, key: { type: 'apiKey', in: 'header', name: 'X-Key' } }, [{ bearer: [] }, other as Record<string, string[]>])
+    enter(state, shop, 'bearer', { type: 'http', 'x-scalar-secret-token': jwt(Date.now() / 1000 - 60) })
+    enter(state, shop, 'key', { type: 'apiKey', 'x-scalar-secret-token': 'k3y' })
+
+    // Act
+    const { header } = scalarCredentials(state.auth)(shop.document)
+
+    // Assert
+    expect(sourcesToSignIn([shop], state.auth)).toEqual([])
+    expect(header).toEqual('key' in other ? { 'X-Key': 'k3y' } : {})
+  })
+
   it('goes by what the operation asks for, not the document', () => {
     // Arrange
     const shop = source('shop', { basic: { type: 'http', scheme: 'basic' } }, [{ basic: [] }])
@@ -105,6 +124,79 @@ describe('signInWithPopup', () => {
     const url = new URL(openMock.mock.calls[0]![0])
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ client_id: 'scalar', scope: 'read', code_challenge_method: 'S256' })
     expect(sourcesToSignIn(sources, state.auth, configured)).toEqual([])
+  })
+
+  it('asks for the scopes the calls need as well', async () => {
+    // Arrange
+    const shop = { ...source('shop', { login: oauth2 }, [{ login: ['read'] }]), operations: [{ security: [{ login: ['write', 'unknown'] }] }] }
+
+    // Act
+    await signInWithPopup([shop], createWorkflowAuth(() => undefined), configured)
+
+    // Assert
+    expect(new URL(openMock.mock.calls[0]![0]).searchParams.get('scope')).toBe('read write')
+  })
+
+  it('shares a sign-in at one provider between servers, but not one at the servers themselves', async () => {
+    // Arrange
+    const relative = structuredClone(oauth2)
+    Object.assign(relative.flows.authorizationCode, { authorizationUrl: '/authorize', tokenUrl: '/token' })
+    const at = (tenant: string, scheme: object) => {
+      const { name, document } = source(tenant, { login: scheme }, [{ login: [] }])
+      return { name, document: { ...document, servers: [{ url: 'https://{tenant}.test', variables: { tenant: { default: tenant } } }] } }
+    }
+    await signInWithPopup([at('a', oauth2), at('b', oauth2)], createWorkflowAuth(() => undefined), configured)
+    const shared = openMock.mock.calls.length
+    openMock.mockClear()
+    fetchMock.mockClear()
+
+    // Act
+    await signInWithPopup([at('a', relative), at('b', relative)], createWorkflowAuth(() => undefined), configured)
+
+    // Assert
+    expect(shared).toBe(1)
+    expect(openMock.mock.calls.map(([url]) => new URL(url).origin + new URL(url).pathname)).toEqual(['https://a.test/authorize', 'https://b.test/authorize'])
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['https://a.test/token', 'https://b.test/token'])
+  })
+
+  it.each([
+    ['/api', 'http://localhost:3000/api/token'],
+    ['https://shop.test/api', 'https://shop.test/token'],
+  ])('resolves a relative URL against the server %s as Scalar does', async (url, expected) => {
+    // Arrange
+    const relative = structuredClone(oauth2)
+    relative.flows.authorizationCode.tokenUrl = 'token'
+    const { name, document } = source('shop', { login: relative }, [{ login: [] }])
+    const { authorizeOauth2 } = await import('scalar-oauth/oauth')
+    const flow = { ...relative.flows.authorizationCode, 'x-scalar-secret-client-id': 'scalar', 'x-scalar-secret-client-secret': '', 'x-scalar-secret-redirect-uri': 'http://page.test/' }
+    await authorizeOauth2({ authorizationCode: flow }, 'authorizationCode', [], { url }, '')
+
+    // Act
+    await signInWithPopup([{ name, document: { ...document, servers: [{ url }] } }], createWorkflowAuth(() => undefined), configured)
+
+    // Assert
+    expect(fetchMock.mock.calls.map(([called]) => String(called))).toEqual([expected, expected])
+  })
+
+  it('saves nothing and opens no other window once it was given up', async () => {
+    // Arrange
+    const state = createWorkflowAuth(() => undefined)
+    const other = structuredClone(oauth2)
+    other.flows.authorizationCode.tokenUrl = 'https://other.test/token'
+    const sources = [source('shop', { login: oauth2 }, [{ login: [] }]), source('other', { login: other }, [{ login: [] }])]
+    let current = true
+    fetchMock.mockImplementation(async () => {
+      current = false
+      return new Response(JSON.stringify({ access_token: 'late' }))
+    })
+
+    // Act
+    const result = await signInWithPopup(sources, state, configured, () => current)
+
+    // Assert
+    expect(result).toBeUndefined()
+    expect(openMock).toHaveBeenCalledTimes(1)
+    expect(sourcesToSignIn(sources, state.auth, configured)).toEqual(sources)
   })
 
   it('keeps the configured client ID for the hub of an AsyncAPI document', async () => {

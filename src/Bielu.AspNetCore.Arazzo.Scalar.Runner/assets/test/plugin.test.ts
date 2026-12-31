@@ -672,6 +672,7 @@ describe('the runner plugin', () => {
       const calls = fetchMock.mock.calls.length
       const shown = document.querySelector('.bar-sign-in')
       const focused = document.activeElement?.closest('.bar-sign-in')
+      const behind = ['.bar-run', '.bar-inputs', '.bar-sign-in'].map((selector) => !!document.querySelector(selector)!.closest('[inert]'))
       document.querySelector<HTMLButtonElement>('.bar-sign-in-run')!.click()
       await vi.waitFor(() => expect(document.querySelector('.bar-sign-in-error')?.textContent).toContain('Nothing valid was entered for shop'))
       workflowAuth.eventBusFor(shop).emit('auth:update:security-scheme-secrets', { name: 'login', payload: { type: 'http', 'x-scalar-secret-username': 'demo', 'x-scalar-secret-password': 'demo' } } as any)
@@ -683,6 +684,8 @@ describe('the runner plugin', () => {
       await vi.waitFor(() => expect(status()).toBe('succeeded'))
       expect(shown).not.toBeNull()
       expect(focused).toBe(shown)
+      expect(behind).toEqual([true, true, false])
+      expect(document.querySelector('.bar-run')!.closest('[inert]')).toBeNull()
       expect(calls).toBe(0)
       expect(document.querySelector('.bar-sign-in')).toBeNull()
       expect(new Headers(fetchMock.mock.calls[0]![1].headers).get('authorization')).toBe(`Basic ${btoa('demo:demo')}`)

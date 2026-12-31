@@ -377,7 +377,12 @@ const start = async () => {
     signIn.value = { sources, busy: true }
     let message: string | undefined
     try {
-      message = await signInWithPopup(sources, workflowAuth, props.options)
+      message = await signInWithPopup(
+        sources,
+        workflowAuth,
+        props.options,
+        () => current === attempt,
+      )
     } catch (error) {
       message = (error as Error).message
     }
@@ -477,7 +482,8 @@ const available = computed(
         class="bar-panel relative flex h-full flex-col text-c-1"
         :data-run-status="running ? 'running' : (result?.status ?? 'idle')">
         <header
-          class="flex items-center gap-3 border-b border-b-border px-4 py-3">
+          class="flex items-center gap-3 border-b border-b-border px-4 py-3"
+          :inert="!!signIn">
           <div class="min-w-0 flex-1">
             <div class="text-base font-bold">{{ title }}</div>
             <code class="font-code text-xs text-c-3">{{
@@ -530,7 +536,8 @@ const available = computed(
         <!-- On a narrow screen the two sides are below each other and scroll as one. Lists open in here: at the end of the page, where they go otherwise, they are behind the dialog. -->
         <ScalarTeleportRoot id="bielu-arazzo-runner-popups">
           <div
-            class="bar-columns scalar-app scalar-client flex min-h-0 flex-1 flex-col overflow-y-auto leading-normal md:flex-row md:overflow-hidden">
+            class="bar-columns scalar-app scalar-client flex min-h-0 flex-1 flex-col overflow-y-auto leading-normal md:flex-row md:overflow-hidden"
+            :inert="!!signIn">
             <!-- Laid out as Scalar's Test Request: what goes in on the left, what comes out on the right. -->
             <div
               class="bar-request custom-scroll min-w-0 shrink-0 border-b md:w-1/2 md:overflow-y-auto md:border-r md:border-b-0">
