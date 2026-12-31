@@ -38,6 +38,11 @@ describe('an XPath criterion', () => {
     expect(check(condition, soap)).toEqual({ condition, met: expected })
   })
 
+  it('reads XML with a `parsererror` of its own', () => {
+    // Act + Assert
+    expect(check("/root/ok = 'yes'", '<root><parsererror>none</parsererror><ok>yes</ok></root>')).toEqual({ condition: "/root/ok = 'yes'", met: true })
+  })
+
   it('takes an older version it names', () => {
     // Act + Assert
     expect(check('/root/pets', pets, { type: 'xpath', version: 'xpath-10' }).met).toBe(true)
@@ -106,6 +111,29 @@ describe('an XPath replacement', () => {
     // Assert
     expect(attribute).toBe('<?xml version="1.0" encoding="utf-8"?>\n<root total="2"><pets><pet id="9">&lt;Max&gt;</pet><pet id="9">Tom &amp; Co</pet></pets><none/></root>')
     expect(replaceXPath('//cat', pets, 'x')).toBeUndefined()
+  })
+
+  it.each(['/', '/ | /root/@total'])('of the whole document (%s) is refused, as it would change nothing', (expression) => {
+    // Act + Assert
+    expect(() => replaceXPath(expression, pets, 'x')).toThrow(`The replacement ${expression} selects the whole document`)
+  })
+
+  it.each([
+    ['the only one its operation takes', { requestBody: { content: { 'application/xml': {} } } }, []],
+    ['the one a header of the step gives', { requestBody: { content: { 'application/json': {} } } }, [{ name: 'content-type', in: 'header', value: 'text/xml' }]],
+  ])('is what a replacement is when the content type is %s', async (_, operation, parameters) => {
+    // Arrange
+    const http = vi.fn<HttpTransport>(async () => ({ statusCode: 200 }))
+    const step = { stepId: 'send', operationId: 'send', parameters, requestBody: { payload: '<order><id>7</id></order>', replacements: [{ target: '/order/id', value: '$inputs.id' }] } }
+    const document = { arazzo: '1.1.0', sourceDescriptions: [{ name: 'api', url: 'https://docs.test/api.json', type: 'openapi' }], workflows: [{ workflowId: 'main', steps: [step] }] }
+    const documents = { api: { openapi: '3.1.0', 'x-scalar-original-source-url': 'https://docs.test/api.json', paths: { '/send': { post: { operationId: 'send', ...operation } } } } }
+
+    // Act
+    const result = await runWorkflow({ document, documents, workflowId: 'main', inputs: { id: 42 }, http, channels: {} as never, steps: [], signal: new AbortController().signal })
+
+    // Assert
+    expect(result.error).toBeUndefined()
+    expect(http.mock.calls[0]![0].body).toBe('<order><id>42</id></order>')
   })
 
   it('is what a replacement in an XML payload is, unless it says otherwise', async () => {

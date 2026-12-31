@@ -8,7 +8,7 @@ import { targetDisplayName } from '@bielu/scalar-arazzo/helpers/target-link'
 import type { ArazzoDocument, ArazzoFailureAction, ArazzoParameter, ArazzoRequestBody, ArazzoStep, ArazzoSuccessAction, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
 import { askedInputs, askOf, type Ask, type Question, inputsSchema, pickInputs } from './ask'
 import { asText, checkCriterion, evaluateExpression, fillIn, own, typeName, type CriterionResult, type Exchange, type RunScope } from './evaluate'
-import { brokerChannel, type ChannelTransport, type HttpTransport, missingParameters, type ParameterValue, withParameters } from './transports'
+import { brokerChannel, type ChannelTransport, contentTypeOf, type HttpTransport, missingParameters, type ParameterValue, withParameters } from './transports'
 import { untilStopped } from './until-stopped'
 import { replaceXPath } from './xpath'
 
@@ -152,7 +152,7 @@ const labelOf = (step: ArazzoStep, target: StepTarget | undefined): string => {
 }
 
 /** Sets the values a request body's `replacements` name in a copy of its payload. */
-const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: RunScope, missing: string[]): unknown => {
+const applyReplacements = (payload: unknown, body: ArazzoRequestBody, contentType: string | undefined, scope: RunScope, missing: string[]): unknown => {
   let result = clone(payload)
   for (const replacement of body.replacements ?? []) {
     // A copy: a later replacement may change something inside it.
@@ -160,7 +160,7 @@ const applyReplacements = (payload: unknown, body: ArazzoRequestBody, scope: Run
     if (value === undefined) {
       continue
     }
-    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : /\bxml\b/i.test(body.contentType ?? '') ? 'xpath' : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
+    const type = replacement.targetSelectorType ? typeName(replacement.targetSelectorType) : /\bxml\b/i.test(contentType ?? '') ? 'xpath' : replacement.target.startsWith('$') ? 'jsonpath' : 'jsonpointer'
     if (type === 'xpath') {
       result = replaceXPath(replacement.target, result, asText(value))
       if (result === undefined) {
@@ -723,7 +723,10 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         value: fillIn(parameter.value, scope, missing),
       }))
       const body = step.requestBody
-      const payload = body?.payload === undefined ? undefined : applyReplacements(parseTemplate(fillIn(clone(body.payload), scope, missing), body.contentType), body, scope, missing)
+      // The one it is sent with, when the step leaves it to the operation.
+      const root = rootOf(target)
+      const contentType = target?.kind === 'operation' && root ? contentTypeOf({ target, root, parameters, contentType: body?.contentType }) : body?.contentType
+      const payload = body?.payload === undefined ? undefined : applyReplacements(parseTemplate(fillIn(clone(body.payload), scope, missing), body.contentType), body, contentType, scope, missing)
 
       if (target?.kind === 'workflow') {
         const next = resolveWorkflow(document, step.workflowId, documents)
@@ -739,7 +742,6 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
         // Also when it went on to another workflow, which gave its outcome.
         completed.set(next.workflow, result)
       } else {
-        const root = rootOf(target)
         if (!target || !root) {
           throw new Error(target ? `${target.identifier} was not found in the loaded documents` : 'The step has no target')
         }
