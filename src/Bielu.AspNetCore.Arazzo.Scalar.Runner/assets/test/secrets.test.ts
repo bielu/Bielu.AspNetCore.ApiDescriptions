@@ -67,6 +67,27 @@ describe('maskText', () => {
   })
 })
 
+describe('maskText in XML', () => {
+  const secret = `a&b<c>"d'\te`
+
+  it.each([
+    ['as text', `<pin>a&amp;b&lt;c&gt;"d'\te</pin>`, '<pin>••••••</pin>'],
+    ['as an attribute', '<x pin="a&amp;b&lt;c>&quot;d&apos;&#9;e"/>', '<x pin="••••••"/>'],
+    ['with numbers for the characters', '<pin>a&#38;b&#x3C;c&#x3e;&#034;d&#39;&#x09;e</pin>', '<pin>••••••</pin>'],
+    ['as it is, in CDATA', `<![CDATA[${secret}]]>`, '<![CDATA[••••••]]>'],
+    ['and nothing else', '<pin>a&amp;b&lt;c</pin>', '<pin>a&amp;b&lt;c</pin>'],
+  ])('hides a password %s', (_, text, expected) => {
+    // Act + Assert
+    expect(maskText(text, [secret])).toBe(expected)
+  })
+
+  it('hides a whole escape at the end of a password, and a short password only by itself', () => {
+    // Act + Assert
+    expect(maskText('<pin>hunter&amp;</pin>', ['hunter&'])).toBe('<pin>••••••</pin>')
+    expect(maskText('<a>x&amp;y</a><b>&amp;</b>', ['&'])).toBe('<a>x&amp;y</a><b>••••••</b>')
+  })
+})
+
 describe('maskValue', () => {
   it('hides the cookies of a request', () => {
     // Act + Assert

@@ -33,7 +33,7 @@ export const passwordsIn = (document: unknown, schema: unknown, value: unknown, 
   ]
 }
 
-/** A password as it is, and as it is written inside JSON and in a URL. */
+/** A password as it is, and as it is written inside JSON and in a URL. For XML see `patternOf`. */
 const formsOf = (secret: string): string[] => {
   const forms = [secret, JSON.stringify(secret).slice(1, -1)]
   try {
@@ -44,6 +44,19 @@ const formsOf = (secret: string): string[] => {
   }
 }
 
+/** The characters XML may have an escape for, and its name. */
+const XML_ESCAPES: Record<string, string | undefined> = { '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": 'apos', '\t': undefined, '\n': undefined, '\r': undefined }
+
+/** A pattern for a text as it is, and as it may be written inside XML: which characters are escaped there, and how, is up to the writer. */
+const patternOf = (text: string): string =>
+  text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/[&<>"'\t\n\r]/g, (character) => {
+    const code = character.charCodeAt(0)
+    const hex = code.toString(16).replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`)
+    const name = XML_ESCAPES[character]
+    // The escapes first: one starts with the character itself.
+    return `(?:${name ? `&${name};|` : ''}&#0*${code};|&#[xX]0*${hex};|${character})`
+  })
+
 /** One that is shorter is only hidden where it stands by itself: hiding every `1` would garble the text, and give it away. */
 const HIDDEN_ANYWHERE = 4
 
@@ -53,7 +66,7 @@ export const maskText = (text: string, secrets: string[]): string => {
     // One may be the beginning of another.
     .sort((a, b) => b.length - a.length)
     .map((form) => {
-      const literal = form.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+      const literal = patternOf(form)
       return form.length < HIDDEN_ANYWHERE ? `(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])` : literal
     })
   return forms.length ? text.replace(new RegExp(forms.join('|'), 'gu'), HIDDEN) : text
