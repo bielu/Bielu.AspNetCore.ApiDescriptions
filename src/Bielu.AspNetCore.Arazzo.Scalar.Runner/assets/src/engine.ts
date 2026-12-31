@@ -388,7 +388,17 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
    * reach, with the inputs they will get: `within` are the ones leading here, and `visited` the inputs each was looked at with.
    */
   const addressed = (document: ArazzoDocument, workflow: ArazzoWorkflow, scope: RunScope, within: ArazzoWorkflow[] = [], visited = new Map<ArazzoWorkflow, Set<string>>()): ChannelTarget[] => {
-    const known = { ...scope, exchange: undefined }
+    // With what the workflows it depends on gave, where they ran already, as it will have when it starts. What it has read before stays.
+    const known: RunScope = { ...scope, workflows: Object.assign(Object.create(null), scope.workflows), exchange: undefined }
+    for (const workflowId of workflow.dependsOn ?? []) {
+      const needed = resolveWorkflow(document, workflowId, documents)
+      const result = needed && completed.get(needed.workflow)
+      const read = scope.workflows[workflowId]
+      // What is there may be another document's of the same id, which gives way to its own.
+      if (result && (!read || (needed.document === document && !local.has(read)))) {
+        remember(known, workflowId, needed, result)
+      }
+    }
     const follow = (workflowId: string | undefined, given: ArazzoParameter[]): ChannelTarget[] => {
       const next = resolveWorkflow(document, workflowId, documents)
       if (!next || next.workflow === workflow || within.includes(next.workflow)) {
