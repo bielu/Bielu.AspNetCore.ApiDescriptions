@@ -51,9 +51,43 @@ bielu-arazzo-runner {
   padding: 0;
 }
 
-/* ScalarModal's scoped styles, copied from @scalar/components 0.35.1 (as the document view's scalar-components.css does). */
+/*
+ * ScalarModal's scoped styles, copied from @scalar/components 0.35.1's vue-styles.css (as the document view's
+ * scalar-components.css does). The modal is transparent until these animations have run, and the page's own only match
+ * when its Scalar has the same version of the component. The data-v hash belongs to the version bundled here: update
+ * them together with the package.
+ */
+.bielu-arazzo-runner-modal .scalar-modal-layout[data-v-b002945c] {
+  animation: 0.3s ease-in-out forwards fadein-layout-b002945c;
+}
 .bielu-arazzo-runner-modal .scalar-modal[data-v-b002945c] {
   box-shadow: var(--scalar-shadow-2);
+  animation: 0.3s ease-in-out 0.1s forwards fadein-modal-b002945c;
+  transform: translate3d(0, 10px, 0);
+}
+@media (max-width: 720px) and (max-height: 480px) {
+  .bielu-arazzo-runner-modal .scalar-modal-layout .scalar-modal[data-v-b002945c] {
+    max-height: 90svh;
+    margin-top: 5svh;
+  }
+}
+@keyframes fadein-layout-b002945c {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes fadein-modal-b002945c {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 /* A step's mark: an outline while it is pending, a turning ring while it runs, a pulse while it waits. */
