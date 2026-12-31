@@ -6,7 +6,12 @@ import {
 } from '@scalar/workspace-store/request-example'
 import { computed } from 'vue'
 
-import { authNameOf, securityOf, type SecuredSource } from './credentials'
+import {
+  authNameOf,
+  requirementsToOffer,
+  securityOf,
+  type SecuredSource,
+} from './credentials'
 import { workflowAuth } from './workflow-auth'
 
 /**
@@ -28,13 +33,15 @@ const documentType = (source: Record<string, any>) =>
 
 /** Set up once per source, not with every key typed: the section reports to the bus. */
 const secured = computed(() =>
-  props.sources.flatMap(({ name, document }) => {
+  props.sources.flatMap((source) => {
+    const { name, document } = source
     const { schemes, requirements } = securityOf(document)
     return Object.keys(schemes).length
       ? [
           {
             name,
             document,
+            source,
             schemes,
             requirements,
             eventBus: workflowAuth.eventBusFor(document),
@@ -45,7 +52,7 @@ const secured = computed(() =>
 )
 
 const sections = computed(() =>
-  secured.value.map((source) => {
+  secured.value.map(({ source: called, ...source }) => {
     const documentName = authNameOf(source.document)
     const { auth } = workflowAuth
     const securitySchemes = mergeSecurity(
@@ -61,7 +68,7 @@ const sections = computed(() =>
       selected: getSelectedSecurity(
         auth.getAuthSelectedSchemas({ type: 'document', documentName }),
         undefined,
-        source.requirements,
+        requirementsToOffer(called, securitySchemes),
         securitySchemes,
         authentication.value?.preferredSecurityScheme,
       ),

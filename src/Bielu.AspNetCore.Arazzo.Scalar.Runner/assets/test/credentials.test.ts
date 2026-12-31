@@ -2,6 +2,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ArazzoAuthentication from '../src/ArazzoAuthentication.vue'
+import { sourcesToSignIn } from '../src/sign-in'
 import { createWorkflowAuth, workflowAuth } from '../src/workflow-auth'
 import { scalarCredentials, sourcesToAuthorize, type AuthState } from '../src/credentials'
 import { brokerTransport, httpTransport } from '../src/transports'
@@ -228,6 +229,106 @@ describe('the transports', () => {
     // Assert
     expect(fetchMock.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(['Bearer t0k', 'Bearer t0k'])
     expect(fetchMock.mock.calls[1]![1].headers['Content-Type']).toBe('application/json')
+  })
+})
+
+describe('the calls of a workflow', () => {
+  const api = {
+    openapi: '3.1.0',
+    'x-scalar-navigation': { name: 'shop' },
+    'x-scalar-original-source-url': 'http://shop.test/openapi.json',
+    servers: [{ url: 'https://api.test' }],
+    components: {
+      securitySchemes: {
+        bearer: { type: 'http', scheme: 'bearer' },
+        session: { type: 'apiKey', in: 'cookie', name: 'sid' },
+        key: { type: 'apiKey', in: 'header', name: 'X-Key' },
+        query: { type: 'apiKey', in: 'query', name: 'k' },
+      },
+    },
+  }
+  /** What a run would ask for, for one step that calls an operation. */
+  const askedFor = (security: Record<string, string[]>[], { step = {}, workflow = {}, more = {}, secrets = {}, proxyUrl = '/proxy', ignoreProxy = false, components = {} }: Record<string, any> = {}) => {
+    const document = { ...api, paths: { '/buy': { post: { operationId: 'buy', security, ...more } } } }
+    const current = { workflowId: 'main', ...workflow, steps: [{ stepId: 'buy', operationId: 'buy', ...step }] }
+    const arazzo = { arazzo: '1.1.0', sourceDescriptions: [{ name: 'shop', url: 'http://shop.test/openapi.json', type: 'openapi' }], components, workflows: [current] } as any
+    const sources = sourcesToAuthorize(arazzo, current as any, { shop: document })
+    return sourcesToSignIn(sources, createWorkflowAuth(() => stateOf(secrets)).auth, { proxyUrl }, ignoreProxy).map(({ name }) => name)
+  }
+  const value = '$steps.login.outputs.value'
+  const entered = { type: 'apiKey', 'x-scalar-secret-token': 's3' }
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['a token', 'bearer', { step: { parameters: [{ name: 'authorization', in: 'header', value }] } }],
+    ['a cookie', 'session', { step: { parameters: [{ name: 'sid', in: 'cookie', value }] } }],
+    ['a cookie in a header', 'session', { step: { parameters: [{ name: 'Cookie', in: 'header', value: 'lang=en; sid={$steps.login.outputs.value}' }] } }],
+    ['a whole cookie header', 'session', { step: { parameters: [{ name: 'Cookie', in: 'header', value }] } }],
+    ['a whole cookie header as an embedded expression', 'session', { step: { parameters: [{ name: 'Cookie', in: 'header', value: '{$steps.login.outputs.value}' }] } }],
+    ['a header', 'key', { step: { parameters: [{ name: 'x-key', in: 'header', value }] } }],
+    ['a query parameter without a location', 'query', { step: { parameters: [{ name: 'k', value }] } }],
+    ['a parameter of the workflow', 'key', { workflow: { parameters: [{ name: 'X-Key', in: 'header', value }] } }],
+    ['a reusable parameter', 'key', { step: { parameters: [{ reference: '$components.parameters.key' }] }, components: { parameters: { key: { name: 'X-Key', in: 'header', value } } } }],
+  ])('are not asked for what the step sets itself: %s', (_, scheme, options) => {
+    // Act + Assert
+    expect(askedFor([{ [scheme]: [] }], options)).toEqual([])
+  })
+
+  it.each<[string, string, unknown[]]>([
+    ['of another name', 'key', [{ name: 'X-Other', in: 'header', value }]],
+    ['in another place', 'key', [{ name: 'X-Key', in: 'query', value }]],
+    ['of another cookie', 'session', [{ name: 'Cookie', in: 'header', value: 'lang=en' }]],
+  ])('are asked for it when the step only sets something %s', (_, scheme, parameters) => {
+    // Act + Assert
+    expect(askedFor([{ [scheme]: [] }], { step: { parameters } })).toEqual(['shop'])
+  })
+
+  it('are asked for the rest when the step sets only one of two schemes, which are sent together', async () => {
+    // Arrange
+    const both = [{ bearer: [], key: [] }]
+    const parameters = [{ name: 'X-Key', in: 'header', value: 'own' }]
+    const target = { kind: 'operation', path: '/buy', method: 'post', operation: { security: both } } as any
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'))
+    vi.stubGlobal('fetch', request)
+
+    // Act
+    const exchange = await httpTransport(scalarCredentials(stateOf({ bearer })))({ target, root: api, parameters, signal: new AbortController().signal })
+
+    // Assert
+    expect(askedFor(both, { step: { parameters } })).toEqual(['shop'])
+    expect(askedFor(both, { step: { parameters }, secrets: { bearer } })).toEqual([])
+    vi.unstubAllGlobals()
+    expect(request.mock.calls[0]![1].headers).toEqual({ 'X-Key': 'own', Authorization: 'Bearer t0k' })
+    expect(exchange.auth?.missing).toBeUndefined()
+  })
+
+  it('are sent nothing of one way in when the step takes another itself', async () => {
+    // Arrange
+    const target = { kind: 'operation', path: '/buy', method: 'post', operation: { security: [{ bearer: [] }, { key: [] }] } } as any
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'))
+    vi.stubGlobal('fetch', request)
+
+    // Act
+    await httpTransport(scalarCredentials(stateOf({ bearer, key: entered })))({ target, root: api, parameters: [{ name: 'Authorization', in: 'header', value: 'Bearer own' }], signal: new AbortController().signal })
+
+    // Assert
+    vi.unstubAllGlobals()
+    expect(request.mock.calls[0]![1].headers).toEqual({ Authorization: 'Bearer own' })
+  })
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ['goes through the proxy', {}, []],
+    ['ignores the proxy', { ignoreProxy: true }, ['shop']],
+    ['has no proxy', { proxyUrl: '' }, ['shop']],
+    ['goes to a local server of its own', { proxyUrl: 'https://proxy.example.com', more: { servers: [{ url: 'http://localhost:5000' }] } }, ['shop']],
+  ])('count a cookie that was entered only when the call can carry it: it %s', (_, options, expected) => {
+    // Act + Assert
+    expect(askedFor([{ session: [] }, { bearer: [] }], { secrets: { session: entered }, ...options })).toEqual(expected)
+  })
+
+  it('are not asked for a cookie they cannot carry when there is nothing else', () => {
+    // Act + Assert
+    expect(askedFor([{ session: [] }], { ignoreProxy: true })).toEqual([])
+    expect(askedFor([{ session: [] }])).toEqual(['shop'])
   })
 })
 

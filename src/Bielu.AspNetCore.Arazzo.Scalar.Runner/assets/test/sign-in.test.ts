@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { scalarCredentials } from '../src/credentials'
+import { scalarCredentials, sourcesToAuthorize } from '../src/credentials'
 import { signInWithPopup, sourcesToSignIn } from '../src/sign-in'
 import { createWorkflowAuth } from '../src/workflow-auth'
 
@@ -57,7 +57,7 @@ describe('sourcesToSignIn', () => {
     enter(state, shop, 'basic', { type: 'http', 'x-scalar-secret-username': 'demo', 'x-scalar-secret-password': 'demo' })
 
     // Assert
-    expect(before).toEqual([shop])
+    expect(before).toMatchObject([shop])
     expect(sourcesToSignIn([shop], state.auth)).toEqual([])
   })
 
@@ -105,7 +105,7 @@ describe('sourcesToSignIn', () => {
     const shop = source('shop', { basic: { type: 'http', scheme: 'basic' } }, [{ basic: [] }])
 
     // Act + Assert
-    expect(sourcesToSignIn([{ ...shop, operations: [{ security: [] }] }], createWorkflowAuth(() => undefined).auth)).toEqual([])
+    expect(sourcesToSignIn([{ ...shop, calls: [{ operation: { security: [] } }] }], createWorkflowAuth(() => undefined).auth)).toEqual([])
   })
 })
 
@@ -128,13 +128,45 @@ describe('signInWithPopup', () => {
 
   it('asks for the scopes the calls need as well', async () => {
     // Arrange
-    const shop = { ...source('shop', { login: oauth2 }, [{ login: ['read'] }]), operations: [{ security: [{ login: ['write', 'unknown'] }] }] }
+    const shop = { ...source('shop', { login: oauth2 }, [{ login: ['read'] }]), calls: [{ operation: { security: [{ login: ['write', 'unknown'] }] } }] }
 
     // Act
     await signInWithPopup([shop], createWorkflowAuth(() => undefined), configured)
 
     // Assert
     expect(new URL(openMock.mock.calls[0]![0]).searchParams.get('scope')).toBe('read write')
+  })
+
+  it('asks for the scopes of every call, also of those that would do without', async () => {
+    // Arrange
+    const state = createWorkflowAuth(() => undefined)
+    const shop = {
+      ...source('shop', { login: oauth2, key: { type: 'apiKey', in: 'header', name: 'X-Key' } }, []),
+      calls: [{ operation: { security: [{ login: ['read'] }] } }, { operation: { security: [{ login: ['write'] }, { key: [] }] } }],
+    }
+    enter(state, shop, 'key', { type: 'apiKey', 'x-scalar-secret-token': 'k3y' })
+
+    // Act
+    const result = await signInWithPopup(sourcesToSignIn([shop], state.auth, configured), state, configured)
+
+    // Assert
+    expect(result).toBeUndefined()
+    expect(new URL(openMock.mock.calls[0]![0]).searchParams.get('scope')).toBe('read write')
+  })
+
+  it('signs in with what the call can carry, not with a cookie it cannot', async () => {
+    // Arrange
+    const state = createWorkflowAuth(() => undefined)
+    const security = [{ session: [] }, { login: [] }]
+    const shop = { ...source('shop', { session: { type: 'apiKey', in: 'cookie', name: 'sid' }, login: oauth2 }, security), calls: [{ operation: { security } }] }
+    enter(state, shop, 'session', { type: 'apiKey', 'x-scalar-secret-token': 's3' })
+
+    // Act
+    const result = await signInWithPopup(sourcesToSignIn([shop], state.auth, configured, true), state, configured)
+
+    // Assert
+    expect(result).toBeUndefined()
+    expect(openMock).toHaveBeenCalledTimes(1)
   })
 
   it('shares a sign-in at one provider between servers, but not one at the servers themselves', async () => {
@@ -196,7 +228,7 @@ describe('signInWithPopup', () => {
     // Assert
     expect(result).toBeUndefined()
     expect(openMock).toHaveBeenCalledTimes(1)
-    expect(sourcesToSignIn(sources, state.auth, configured)).toEqual(sources)
+    expect(sourcesToSignIn(sources, state.auth, configured)).toMatchObject(sources)
   })
 
   it('keeps the configured client ID for the hub of an AsyncAPI document', async () => {
@@ -218,10 +250,40 @@ describe('signInWithPopup', () => {
     const result = await signInWithPopup([hub], state, configured)
 
     // Assert
-    expect(before).toEqual([hub])
+    expect(before).toMatchObject([hub])
     expect(result).toBeUndefined()
     expect(new URL(openMock.mock.calls[0]![0]).searchParams.get('client_id')).toBe('scalar')
     expect(sourcesToSignIn([hub], state.auth, configured)).toEqual([])
+  })
+
+  it.each([
+    ['private', 1],
+    ['public', 0],
+  ])('goes by the server of the hub that is called, not the others of the document: %s', async (channel, expected) => {
+    // Arrange
+    const state = createWorkflowAuth(() => undefined)
+    const { scopes, ...flow } = oauth2.flows.authorizationCode
+    const hub = {
+      asyncapi: '3.0.0',
+      'x-scalar-navigation': { name: 'hub' },
+      'x-scalar-original-source-url': 'https://app.test/asyncapi.json',
+      servers: { inside: { host: 'in.test', protocol: 'signalr', security: [{ $ref: '#/components/securitySchemes/login' }] }, outside: { host: 'out.test', protocol: 'signalr' } },
+      channels: { private: { address: 'private', servers: [{ $ref: '#/servers/inside' }] }, public: { address: 'public', servers: [{ $ref: '#/servers/outside' }] } },
+      operations: { call: { action: 'receive', channel: { $ref: `#/channels/${channel}` } } },
+      components: { securitySchemes: { login: { type: 'oauth2', flows: { authorizationCode: { ...flow, availableScopes: scopes } } } } },
+    }
+    const workflow = { workflowId: 'main', steps: [{ stepId: 'call', operationId: 'call' }] }
+    const arazzo = { arazzo: '1.1.0', sourceDescriptions: [{ name: 'hub', url: 'https://app.test/asyncapi.json', type: 'asyncapi' }], workflows: [workflow] } as any
+    const sources = sourcesToSignIn(sourcesToAuthorize(arazzo, workflow, { hub }), state.auth, configured)
+
+    // Act
+    const result = await signInWithPopup(sources, state, configured)
+
+    // Assert
+    expect(sources).toHaveLength(expected)
+    expect(result).toBeUndefined()
+    expect(openMock).toHaveBeenCalledTimes(expected)
+    expect(sourcesToSignIn(sources, state.auth, configured)).toEqual([])
   })
 
   it('does not pass a token on to a source with another provider', async () => {

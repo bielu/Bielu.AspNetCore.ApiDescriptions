@@ -208,7 +208,8 @@ const applyReplacements = (payload: unknown, body: ArazzoRequestBody, contentTyp
   return result
 }
 
-const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep, target: StepTarget | undefined): ArazzoParameter[] => {
+/** The parameters of a step, with those of its workflow. */
+export const parametersOf = (document: ArazzoDocument, workflow: ArazzoWorkflow, step: ArazzoStep, target: StepTarget | undefined): ArazzoParameter[] => {
   // A step's parameter replaces its workflow's of the same name and location. For a channel, none means its address, as `path` does.
   const unsaid = target?.kind === 'channel' ? 'path' : ''
   const merged = new Map<string, ArazzoParameter>()

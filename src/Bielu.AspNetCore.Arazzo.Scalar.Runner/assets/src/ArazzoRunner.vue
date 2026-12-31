@@ -369,7 +369,12 @@ const start = async () => {
     return
   }
   const missing = () =>
-    sourcesToSignIn(toAuthorize.value, workflowAuth.auth, props.options)
+    sourcesToSignIn(
+      toAuthorize.value,
+      workflowAuth.auth,
+      props.options,
+      props.ignoreProxy,
+    )
   const sources = anonymous ? [] : missing()
   if (sources.length) {
     const asked = !!signIn.value

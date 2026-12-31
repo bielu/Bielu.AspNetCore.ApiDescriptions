@@ -1,9 +1,9 @@
 import { type HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { deref, parseJsonPointer, type ChannelTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import { resolveServerBaseUrl } from '@bielu/scalar-core'
-import type { Credentials, CredentialsProvider } from './credentials'
+import { type Credentials, type CredentialsProvider, hubAccess } from './credentials'
 import { createInbox, type Inbox } from './inbox'
-import { addressOf, answers, callsClient, type ChannelMessage, type ChannelTransport, isHub, missingParameters, signalrBinding, signalrServers } from './transports'
+import { addressOf, answers, callsClient, type ChannelMessage, type ChannelTransport, hubServer, isHub, missingParameters, signalrBinding } from './transports'
 import { untilStopped } from './until-stopped'
 
 type AnyRecord = Record<string, any>
@@ -12,7 +12,7 @@ const nameOf = (target: ChannelTarget) => `channel “${target.channelName ?? ta
 
 /** The URL of a hub: on the SignalR server the channel is on, else where the document came from. */
 export const hubUrl = (target: ChannelTarget, root: AnyRecord): string => {
-  const server = signalrServers(target, root)[0]
+  const server = hubServer(target, root)?.server
   const base = server?.host ? resolveServerBaseUrl(server.host) : new URL(root['x-scalar-original-source-url'] ?? '', location.href).origin
   return `${base}/${String(addressOf(target, root)).replace(/^\/+/, '')}`
 }
@@ -105,22 +105,26 @@ type Hub = { connection: HubConnection; ready: Promise<void>; inbox: Inbox<Chann
 export const signalrTransport = (credentials?: CredentialsProvider): ChannelTransport => {
   const hubs = new Map<string, Hub>()
 
-  /** Who each document connects as: for the whole run, or until it is turned down. */
-  const callers = new Map<AnyRecord, Credentials>()
+  /** Who the run connects as, by document and server: until the end, or until it is turned down. A server only gets what it asks for itself. */
+  const callers = new Map<AnyRecord, Map<string, Credentials>>()
 
   const locate = (target: ChannelTarget, root: AnyRecord) => {
     const missing = missingParameters(target, root)
     if (missing.length) {
       throw new Error(`The address of ${nameOf(target)} has no value for ${missing.join(', ')}`)
     }
-    const caller = callers.get(root) ?? credentials?.(root) ?? { header: {}, query: {}, schemes: [] }
-    callers.set(root, caller)
+    const { name, server } = hubServer(target, root) ?? {}
+    const at = JSON.stringify([name, server?.host])
+    const ofDocument = callers.get(root) ?? new Map<string, Credentials>()
+    callers.set(root, ofDocument)
+    const caller = ofDocument.get(at) ?? credentials?.(root, hubAccess(target, root)) ?? { header: {}, query: {}, schemes: [] }
+    ofDocument.set(at, caller)
     const url = hubUrl(target, root)
-    return { url, caller, key: JSON.stringify([url, caller.header, caller.query]) }
+    return { url, caller, forget: () => ofDocument.delete(at), key: JSON.stringify([url, caller.header, caller.query]) }
   }
 
   const connect = (target: ChannelTarget, root: AnyRecord): Hub => {
-    const { url, caller, key } = locate(target, root)
+    const { url, caller, key, forget } = locate(target, root)
     const known = hubs.get(key)
     if (known) {
       return known
@@ -137,7 +141,7 @@ export const signalrTransport = (credentials?: CredentialsProvider): ChannelTran
     const ready = connection.start().catch((error: unknown) => {
       // Tried again by the next step that needs it, with the credentials there are by then.
       hubs.delete(key)
-      callers.delete(root)
+      forget()
       const reason = refused ?? (caller.missing ? `it asks for ${caller.missing.join(' or ')}` : undefined)
       throw new Error(`Cannot connect to ${url}: ${withoutQueries(error instanceof Error ? error.message : String(error))}${reason ? ` (${reason})` : ''}`)
     })

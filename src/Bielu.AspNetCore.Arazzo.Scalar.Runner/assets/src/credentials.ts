@@ -1,19 +1,33 @@
 import { effectiveFailureActions, effectiveSuccessActions } from '@bielu/scalar-arazzo/helpers/actions'
-import { getAsyncApiDocumentSecurityRequirements, getAsyncApiSecuritySchemes } from '@scalar/workspace-store/channel-example'
+import { getAsyncApiDocumentSecurityRequirements, getAsyncApiSecurityRequirements, getAsyncApiSecuritySchemes } from '@scalar/workspace-store/channel-example'
 import { buildRequestSecurity, getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
 import { normalizeArazzoDocument } from '@bielu/scalar-arazzo/helpers/normalize'
-import { resolveStepTarget, resolveWorkflow } from '@bielu/scalar-arazzo/helpers/resolve-target'
+import { type ChannelTarget, type OperationTarget, resolveStepTarget, resolveWorkflow } from '@bielu/scalar-arazzo/helpers/resolve-target'
 import type { ArazzoDocument, ArazzoWorkflow } from '@bielu/scalar-arazzo/types'
+import { parametersOf } from './engine'
+import { type GivenParameter, givenParameters, hubServer, isHub, type ParameterValue } from './transports'
 
 type AnyRecord = Record<string, any>
+
+/** One call of a run, by what it has to be let in to. */
+export type SecuredCall = {
+  /** What asks for the credentials: the HTTP operation, or a hub's server. The document as a whole without one, as for the broker bridge. */
+  operation?: AnyRecord
+  /** The HTTP operation as it was found, for the server it is called at. */
+  target?: OperationTarget
+  /** What the step sets itself. */
+  given?: GivenParameter[]
+}
 
 /** A source description and the document loaded for it. */
 export type SecuredSource = {
   name: string
   document: AnyRecord
-  /** What is called of it: HTTP operations, or `undefined` for the document as a whole. */
-  operations?: (AnyRecord | undefined)[]
+  /** What is called of it. */
+  calls?: SecuredCall[]
+  /** The ways in that would do for the calls nothing valid was entered for. */
+  needed?: Record<string, string[]>[]
 }
 
 /**
@@ -40,9 +54,9 @@ export type Credentials = {
 
 /**
  * Finds the credentials for an operation of `root`, or for the document as a whole without one. `cookies` says whether
- * the call can carry any: a page cannot set them, only Scalar's proxy can.
+ * the call can carry any: a page cannot set them, only Scalar's proxy can. What is `given` with the call isn't looked for.
  */
-export type CredentialsProvider = (root: AnyRecord, operation?: AnyRecord, cookies?: boolean) => Credentials
+export type CredentialsProvider = (root: AnyRecord, operation?: AnyRecord, cookies?: boolean, given?: GivenParameter[]) => Credentials
 
 const NONE: Credentials = { header: {}, query: {}, schemes: [] }
 
@@ -82,16 +96,48 @@ export const securityOf = (root: AnyRecord): { schemes: AnyRecord; requirements:
     ? { schemes: withFlowDefaults(getAsyncApiSecuritySchemes(root as any, { operations: {} }) as AnyRecord), requirements: getAsyncApiDocumentSecurityRequirements(root as any) as any }
     : { schemes: withFlowDefaults(root.components?.securitySchemes ?? {}), requirements: root.security ?? [] }
 
+/** What the server of a hub asks for, in the form of an operation: another server of the document may ask for something else, or nothing. */
+export const hubAccess = (target: ChannelTarget, root: AnyRecord): AnyRecord => {
+  const { name, server } = hubServer(target, root) ?? {}
+  return { security: server ? getAsyncApiSecurityRequirements(root as any, null, server as any, { serverName: name }) : [] }
+}
+
+/** Whether a call already has what a scheme is for. */
+const isGiven = (scheme: AnyRecord | undefined, given: GivenParameter[]): boolean => {
+  const [location, name] = scheme?.type === 'apiKey' ? [scheme.in, String(scheme.name)] : ['http', 'oauth2', 'openIdConnect'].includes(scheme?.type) ? ['header', 'Authorization'] : []
+  return given.some((parameter) => parameter.in === location && (parameter.name === undefined || parameter.name === name || (location === 'header' && parameter.name.toLowerCase() === name!.toLowerCase())))
+}
+
+/** The ways in to a call, each without the schemes the call already has the credentials of: `{}` when nothing is left to enter for it. */
+export const requirementsOf = (root: AnyRecord, schemes: AnyRecord, { operation, given = [] }: SecuredCall = {}): Record<string, string[]>[] => {
+  const { requirements } = securityOf(root)
+  const asked = (operation ? getSecurityRequirements(requirements, operation.security) : requirements) as Record<string, string[]>[]
+  const left = asked.map((requirement) => Object.fromEntries(Object.entries(requirement).filter(([name]) => !isGiven(schemes[name], given))))
+  // An Authorization no scheme is about is a way in the document doesn't tell of.
+  const undescribed = isGiven({ type: 'http' }, given) && !asked.some((requirement) => Object.keys(requirement).some((name) => isGiven(schemes[name], [{ in: 'header', name: 'Authorization' }])))
+  return undescribed ? [...left, {}] : left
+}
+
+const waysWithout = (requirements: Record<string, string[]>[]) => requirements.filter((requirement) => !Object.keys(requirement).length).length
+
+const isOptional = (requirements: Record<string, string[]>[]) => !requirements.length || waysWithout(requirements) > 0
+
+/** What to offer first for a source: what the document says, unless its calls can't do without something else. */
+export const requirementsToOffer = ({ document, calls = [], needed: unmet }: SecuredSource, schemes: AnyRecord): Record<string, string[]>[] => {
+  const { requirements } = securityOf(document)
+  const needed = unmet ?? calls.map((call) => requirementsOf(document, schemes, call)).filter((asked) => !isOptional(asked)).flat()
+  const first = isOptional(requirements) ? undefined : Object.keys(requirements[0]!).sort().join('\n')
+  return !needed.length || needed.some((requirement) => Object.keys(requirement).sort().join('\n') === first) ? requirements : needed
+}
+
 /**
  * The sources a run of `workflow` needs credentials for: those with an operation or channel that asks for some,
- * also in the workflows it invokes, goes to or depends on. A step that sets the `Authorization` header itself, say with the token of a
+ * also in the workflows it invokes, goes to or depends on. A step that sets them itself, say with the token of a
  * sign-in step, needs none.
  */
 export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkflow, documents: AnyRecord): SecuredSource[] => {
   const found = new Map<string, SecuredSource>()
   const visited = new Set<unknown>()
-  const setsAuthorization = (parameters: unknown) =>
-    Array.isArray(parameters) && parameters.some((parameter) => parameter?.in === 'header' && String(parameter.name).toLowerCase() === 'authorization')
   const visit = (document: ArazzoDocument, current: ArazzoWorkflow) => {
     if (visited.has(current)) {
       return
@@ -117,18 +163,23 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
         continue
       }
       const root = target?.documentName ? (documents[target.documentName] as AnyRecord | undefined) : undefined
-      if (!root) {
+      if (!target || !root) {
         continue
       }
-      const { requirements } = securityOf(root)
-      // The bridge is called for the document as a whole, an HTTP operation for itself.
-      const operation = target!.kind === 'operation' && !root.asyncapi ? ((target as AnyRecord).operation as AnyRecord | undefined) : undefined
-      const needed = (operation ? getSecurityRequirements(requirements, operation.security) : requirements) as AnyRecord[]
-      const own = target!.kind === 'operation' && (setsAuthorization(step.parameters) || setsAuthorization((current as AnyRecord).parameters))
-      if (!own && needed.some((requirement) => Object.keys(requirement).length)) {
-        const source = found.get(target!.documentName!) ?? { name: target!.sourceName ?? target!.documentName!, document: root, operations: [] }
-        source.operations!.push(operation)
-        found.set(target!.documentName!, source)
+      // The bridge is called for the document as a whole.
+      const call: SecuredCall =
+        target.kind === 'operation'
+          ? { operation: target.operation as AnyRecord | undefined, target, given: givenParameters(root, target, parametersOf(document, current, step, target) as ParameterValue[]) }
+          : target.kind === 'channel' && isHub(target, root)
+            ? { operation: hubAccess(target, root) }
+            : {}
+      const { schemes } = securityOf(root)
+      const asked = requirementsOf(root, schemes, { operation: call.operation })
+      const own = waysWithout(requirementsOf(root, schemes, call)) > waysWithout(asked)
+      if (!own && asked.some((requirement) => Object.keys(requirement).length)) {
+        const source = found.get(target.documentName!) ?? { name: target.sourceName ?? target.documentName!, document: root, calls: [] }
+        source.calls!.push(call)
+        found.set(target.documentName!, source)
       }
     }
   }
@@ -143,15 +194,19 @@ export const sourcesToAuthorize = (arazzo: ArazzoDocument, workflow: ArazzoWorkf
  */
 export const scalarCredentials =
   (auth: AuthState | undefined, options?: AnyRecord): CredentialsProvider =>
-  (root, operation, cookies = false) => {
-    const { schemes: declared, requirements: ofDocument } = securityOf(root)
-    const requirements = (operation ? getSecurityRequirements(ofDocument, operation.security) : ofDocument) as Record<string, string[]>[]
-    if (!auth || !requirements.some((requirement) => Object.keys(requirement).length)) {
+  (root, operation, cookies = false, given = []) => {
+    if (!auth) {
       return NONE
     }
     const documentName = authNameOf(root)
     const authentication = options?.authentication as AnyRecord | undefined
-    const schemes = mergeSecurity(declared, authentication?.securitySchemes, auth as any, documentName)
+    const schemes = mergeSecurity(securityOf(root).schemes, authentication?.securitySchemes, auth as any, documentName)
+    const asked = requirementsOf(root, schemes, { operation })
+    const requirements = requirementsOf(root, schemes, { operation, given })
+    // The call may have got in to one of the ways itself: nothing of another is sent along then.
+    if (!requirements.some((requirement) => Object.keys(requirement).length) || asked.some((requirement, index) => Object.keys(requirement).length && !Object.keys(requirements[index]!).length)) {
+      return NONE
+    }
     const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName }), undefined, requirements, schemes, authentication?.preferredSecurityScheme)
     const chosen = (selected.selectedSchemes[selected.selectedIndex] ?? {}) as Record<string, string[]>
     const keyOf = (requirement: Record<string, string[]>) => Object.keys(requirement).sort().join('\n')
@@ -183,7 +238,7 @@ export const scalarCredentials =
       }
     }
     // One that may be left out is no reason to say something is missing.
-    if (requirements.some((requirement) => !Object.keys(requirement).length)) {
+    if (isOptional(requirements)) {
       return NONE
     }
     return expired ?? { ...NONE, missing: requirements.map((requirement) => Object.keys(requirement).join(' + ')).map((names) => (needProxy.has(names) ? `${names} (a cookie, which only Scalar's proxy can send)` : names)) }

@@ -651,8 +651,8 @@ describe('the runner plugin', () => {
   describe('asks to sign in before a run', () => {
     const current = { workflowId: 'needs', steps: [{ stepId: 'open', operationId: 'openPage' }] }
     /** Opens the dialog of a workflow that calls the shop, whose credentials are kept under `name`, and clicks Run. */
-    const clickRun = async (name: string, scheme: object, options: object = {}) => {
-      const shop = { ...documents.shop, 'x-scalar-navigation': { name }, security: [{ login: [] }], components: { securitySchemes: { login: scheme } } }
+    const clickRun = async (name: string, scheme: object, options: object = {}, more: object = {}) => {
+      const shop = { ...documents.shop, 'x-scalar-navigation': { name }, security: [{ login: [] }], components: { securitySchemes: { login: scheme } }, ...more }
       document.body.append(Object.assign(document.createElement('bielu-arazzo-runner'), context, { workflow: current, documents: { shop }, document: { ...arazzo, workflows: [current] }, options }))
       await flushPromises()
       document.querySelector<HTMLButtonElement>('.bar-open')!.click()
@@ -665,6 +665,20 @@ describe('the runner plugin', () => {
     const basic = { type: 'http', scheme: 'basic' }
     const oauth2 = { type: 'oauth2', flows: { authorizationCode: { authorizationUrl: 'https://login.test/authorize', tokenUrl: 'https://login.test/token', scopes: {} } } }
     const client = { authentication: { securitySchemes: { login: { flows: { authorizationCode: { 'x-scalar-client-id': 'scalar' } } } } } }
+
+    it('with the fields of what can be sent, not of a cookie that cannot', async () => {
+      // Act
+      await clickRun('uncarried', {}, {}, {
+        security: [{ session: [] }, { login: [] }],
+        components: { securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: 'sid' }, login: basic } },
+      })
+
+      // Assert
+      const prompt = document.querySelector('.bar-sign-in')!
+      expect(prompt.textContent).toContain('Username')
+      expect(prompt.textContent).not.toContain('sid')
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
 
     it('with a user name and password, and runs once they are entered', async () => {
       // Arrange

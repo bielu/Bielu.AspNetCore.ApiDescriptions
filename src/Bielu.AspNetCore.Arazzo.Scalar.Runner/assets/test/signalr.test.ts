@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChannelTarget } from '@bielu/scalar-arazzo/helpers/resolve-target'
-import type { Credentials } from '../src/credentials'
+import { type Credentials, scalarCredentials } from '../src/credentials'
 import { channelTransport, hubUrl, signalrTransport } from '../src/signalr'
 import { type ChannelTransport, isHub, missingParameters, withParameters } from '../src/transports'
 
@@ -88,6 +88,32 @@ beforeEach(() => {
   const location = new URL('https://page.test/scalar')
   vi.stubGlobal('location', location)
   vi.stubGlobal('window', { location })
+})
+
+describe('credentials of hubs', () => {
+  it.each([[['private', 'public']], [['public', 'private']], [['public']]])('go only to the server that asks for them: %j', async (order) => {
+    // Arrange
+    const document = rootWith(
+      {},
+      {
+        'x-scalar-navigation': { name: 'hub' },
+        servers: { inside: { protocol: 'signalr', host: 'private.test', security: [{ $ref: '#/components/securitySchemes/login' }] }, outside: { protocol: 'signalr', host: 'public.test' } },
+        channels: { private: { address: 'a', servers: [{ $ref: '#/servers/inside' }] }, public: { address: 'b', servers: [{ $ref: '#/servers/outside' }] } },
+        operations: Object.fromEntries(['private', 'public'].map((name) => [name, { action: 'receive', channel: { $ref: `#/channels/${name}` } }])),
+        components: { securitySchemes: { login: { type: 'http', scheme: 'bearer' } } },
+      },
+    )
+    const auth = { getAuthSecrets: () => ({ type: 'http', 'x-scalar-secret-token': 't0k' }), getAuthSelectedSchemas: () => undefined }
+    const transport = signalrTransport(scalarCredentials(auth))
+
+    // Act
+    for (const name of order) {
+      await transport.send({ ...operationOf(document, name), channelName: name, channel: document.channels[name] }, document, { header: {}, payload: 1 }, signal())
+    }
+
+    // Assert
+    expect(connections.map(({ url, options }) => [new URL(url).host, options.accessTokenFactory?.()])).toEqual(order.map((name) => [`${name}.test`, name === 'private' ? 't0k' : undefined]))
+  })
 })
 
 describe('isHub', () => {

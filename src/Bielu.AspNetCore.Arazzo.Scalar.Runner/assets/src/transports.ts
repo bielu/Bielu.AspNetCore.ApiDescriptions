@@ -57,6 +57,9 @@ const serverOfOperation = (root: AnyRecord, target: OperationTarget): string => 
   return serverOf(servers ? { ...root, servers } : root)
 }
 
+/** Whether calls to an operation go through the proxy, by its server alone. Only those can carry cookies. */
+export const isProxied = (root: AnyRecord, target: OperationTarget, proxyUrl?: string): boolean => shouldUseProxy(proxyUrl, serverOfOperation(root, target).replace(/\/+$/, ''))
+
 /** The content type an operation declares for its body: JSON when that is one of them. */
 const declaredContentType = (root: AnyRecord, target: OperationTarget): string | undefined => {
   const types = Object.keys((deref(root, target.operation?.requestBody) as AnyRecord | undefined)?.content ?? {}).filter((type) => !type.includes('*'))
@@ -66,6 +69,23 @@ const declaredContentType = (root: AnyRecord, target: OperationTarget): string |
 /** Where a parameter goes: as the step says, else as the operation declares it. */
 const locationOf = (parameter: ParameterValue, declared: { name?: string; in?: string }[]): string =>
   parameter.in ?? declared.find((candidate) => candidate.name === parameter.name)?.in ?? 'query'
+
+/** A header, query parameter or cookie a step sets itself. Without a name it may be any: in a `Cookie` header that is only known during the run. */
+export type GivenParameter = { in: string; name?: string }
+
+/** What a step sets itself, by where that goes. */
+export const givenParameters = (root: AnyRecord, target: OperationTarget, parameters: ParameterValue[]): GivenParameter[] => {
+  const declared = operationParameters(root, target)
+  return parameters
+    .filter((parameter) => parameter.value !== undefined)
+    .flatMap((parameter): GivenParameter[] => {
+      const location = locationOf(parameter, declared)
+      if (location !== 'header' || parameter.name.toLowerCase() !== 'cookie') {
+        return [{ in: location, name: parameter.name }]
+      }
+      return typeof parameter.value === 'string' ? cookiesOf(parameter.value).map(([name]) => ({ in: 'cookie', name: /^\$|\{\$/.test(name) ? undefined : name })) : [{ in: 'cookie' }]
+    })
+}
 
 /** The content type a body is sent with: the step's, that of a header it sets, or else one the operation takes. */
 export const contentTypeOf = ({ target, root, parameters, contentType }: Pick<HttpCall, 'target' | 'root' | 'parameters' | 'contentType'>): string | undefined => {
@@ -171,8 +191,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
     throw new Error('Only operations under paths can be called')
   }
   const server = serverOfOperation(root, target).replace(/\/+$/, '')
-  // By its server alone, which is known before the parameters are: only a call through the proxy can carry cookies.
-  const proxied = shouldUseProxy(proxyUrl, server)
+  const proxied = isProxied(root, target, proxyUrl)
   const declared = operationParameters(root, target)
   const headers: Record<string, string> = {}
   const path: Record<string, unknown> = {}
@@ -199,7 +218,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
       throw new Error(`A browser cannot set the ${location} parameter “${parameter.name}”${location === 'cookie' ? ", only Scalar's proxy can, and this call does not go through one" : ''}`)
     }
   }
-  const granted = credentials?.(root, target.operation as AnyRecord, proxied)
+  const granted = credentials?.(root, target.operation as AnyRecord, proxied, givenParameters(root, target, parameters))
   const secrets: string[] = []
   const ownCookies = Object.keys(headers).find((name) => name.toLowerCase() === 'cookie')
   const own = ownCookies ? cookiesOf(headers[ownCookies]!) : []
@@ -266,8 +285,7 @@ export const httpTransport = (credentials?: CredentialsProvider, proxyUrl?: stri
     // Not the API's answer, so nothing for the success criteria to judge.
     throw new Error(`Scalar's proxy got no response for ${shown}: ${failure} (${response.status})`)
   }
-  // An Authorization the step sets is its own way in, and leaves nothing missing.
-  const missing = Object.keys(headers).some((name) => name.toLowerCase() === 'authorization') ? undefined : granted?.missing
+  const missing = granted?.missing
   return {
     ...(secrets.length || missing ? { auth: { schemes: secrets.length ? granted!.schemes : [], missing, secrets } } : {}),
     url,
@@ -324,6 +342,16 @@ export const signalrServers = (target: ChannelTarget, root: AnyRecord): AnyRecor
   ((target.channel?.servers?.length ? target.channel.servers : Object.values(root.servers ?? {})) as unknown[])
     .map((server) => deref(root, server) as AnyRecord | undefined)
     .filter((server): server is AnyRecord => protocolOf(root, server) === SIGNALR || signalrBinding(root, server?.bindings) !== undefined)
+
+/** The server a hub is connected to at, and its name among the document's. */
+export const hubServer = (target: ChannelTarget, root: AnyRecord): { name?: string; server: AnyRecord } | undefined => {
+  const server = signalrServers(target, root)[0]
+  if (!server) {
+    return undefined
+  }
+  const content = JSON.stringify(contentOf(root, server))
+  return { server, name: channelServers(target, root)?.find((name) => JSON.stringify(contentOf(root, root.servers?.[name])) === content) }
+}
 
 /** Whether a channel is a SignalR hub. One that is on a broker as well is reached there. */
 export const isHub = (target: ChannelTarget, root: AnyRecord): boolean =>
