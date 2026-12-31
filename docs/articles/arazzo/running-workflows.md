@@ -93,7 +93,8 @@ the steps, and the workflow overview colors them.
     method's return value isn't shown.
   - **Receiving** takes the next message of any method the hub calls on its clients, or of the operation's when the step
     names one. JSON sent as text is read as JSON. Hubs send all kinds of messages, so give the step a `correlationId`.
-  - **Credentials** are those of the AsyncAPI document, whose server has to declare its security. A bearer token is sent the way SignalR does;
+  - **Credentials** are those the hub's own server asks for in the AsyncAPI document, so it has to declare its security; a
+    server that declares none is sent none. A bearer token is sent the way SignalR does;
     an API key goes into the URL, as browsers send no headers with a WebSocket. Basic authentication isn't possible.
 
 ## Messages between others
@@ -107,7 +108,8 @@ The page gets Scalar's own Authentication section, once for every source that de
 security, and uses what is entered there, or on the source's own page, for all workflows. OAuth 2 and
 OpenID Connect work too: register the Scalar page as a redirect URL at the provider. What you enter on
 the workflows page is lost on reload. The dialog shows the same section when a step needs credentials that the
-workflow doesn't get itself, as from a sign-in step.
+workflow doesn't get itself, as from a sign-in step: a step gets them itself when its parameters set the token, the cookie or
+the API key the operation asks for.
 
 **Run** asks for what is still missing before the first call:
 

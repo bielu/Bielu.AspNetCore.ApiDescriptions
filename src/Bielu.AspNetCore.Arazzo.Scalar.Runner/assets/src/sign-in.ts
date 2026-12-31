@@ -1,10 +1,10 @@
 import { authorizeOauth2 } from 'scalar-oauth/oauth'
 import { fetchOpenIDConnectDiscovery } from 'scalar-oauth/fetch-openid-connect-discovery'
 import { openIDDiscoveryToFlows } from 'scalar-oauth/openid-discovery-to-flows'
-import { getSecurityRequirements, getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
+import { getSelectedSecurity, mergeSecurity } from '@scalar/workspace-store/request-example'
 
-import { authNameOf, scalarCredentials, securityOf, type SecuredSource } from './credentials'
-import { serverOf } from './transports'
+import { authNameOf, requirementsOf, requirementsToOffer, scalarCredentials, type SecuredCall, type SecuredSource, securityOf } from './credentials'
+import { isProxied, serverOf } from './transports'
 import type { WorkflowAuth } from './workflow-auth'
 
 type AnyRecord = Record<string, any>
@@ -12,44 +12,51 @@ type AnyRecord = Record<string, any>
 /** The flows that take the reader to the provider's page, the one to prefer first. */
 const POPUP_FLOWS = ['authorizationCode', 'implicit'] as const
 
-/** What can be filled in for a call from the page: not a broker's own credentials, or a client certificate. */
-const isEnterable = (scheme?: AnyRecord) =>
-  ['http', 'oauth2', 'openIdConnect'].includes(scheme?.type) || (scheme?.type === 'apiKey' && ['header', 'query', 'cookie'].includes(scheme.in))
+/** What can be filled in for a call from the page: not a broker's own credentials, or a client certificate, nor a cookie the call can't carry. */
+const isEnterable = (scheme: AnyRecord | undefined, cookies: boolean) =>
+  ['http', 'oauth2', 'openIdConnect'].includes(scheme?.type) || (scheme?.type === 'apiKey' && ['header', 'query', ...(cookies ? ['cookie'] : [])].includes(scheme.in))
 
-const requirementsOf = (root: AnyRecord, operation?: AnyRecord) => {
-  const { requirements } = securityOf(root)
-  return (operation ? getSecurityRequirements(requirements, operation.security) : requirements) as Record<string, string[]>[]
+/** Whether a call can carry cookies, as the call itself will decide. */
+const carriesCookies = (root: AnyRecord, { target }: SecuredCall, proxyUrl?: string) => {
+  try {
+    return !!target && isProxied(root, target, proxyUrl)
+  } catch {
+    // A server without a valid URL, which the step will say.
+    return false
+  }
 }
 
-/** A document's schemes with what was entered for them, and the ones selected in its Authentication section. */
-const securityState = (root: AnyRecord, auth: WorkflowAuth['auth'], options?: AnyRecord) => {
+/** A source's schemes with what was entered for them, and the ones selected in its Authentication section. */
+const securityState = (source: SecuredSource, auth: WorkflowAuth['auth'], options?: AnyRecord) => {
   const authentication = options?.authentication as AnyRecord | undefined
-  const documentName = authNameOf(root)
-  const { schemes: declared, requirements } = securityOf(root)
-  const schemes = mergeSecurity(declared, authentication?.securitySchemes, auth, documentName, options?.oauth2RedirectUri) as AnyRecord
-  const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName }), undefined, requirements, schemes, authentication?.preferredSecurityScheme)
+  const documentName = authNameOf(source.document)
+  const schemes = mergeSecurity(securityOf(source.document).schemes, authentication?.securitySchemes, auth, documentName, options?.oauth2RedirectUri) as AnyRecord
+  const selected = getSelectedSecurity(auth.getAuthSelectedSchemas({ type: 'document', documentName }), undefined, requirementsToOffer(source, schemes), schemes, authentication?.preferredSecurityScheme)
   return { schemes, chosen: (selected.selectedSchemes[selected.selectedIndex] ?? {}) as Record<string, string[]> }
 }
 
-/** The sources with a call nothing valid was entered for, though something could be. */
-export const sourcesToSignIn = (sources: SecuredSource[], auth: WorkflowAuth['auth'], options?: AnyRecord): SecuredSource[] => {
+/** The sources with a call nothing valid was entered for, though something could be, and what. With `ignoreProxy` the calls don't go through the proxy of the options. */
+export const sourcesToSignIn = (sources: SecuredSource[], auth: WorkflowAuth['auth'], options?: AnyRecord, ignoreProxy = false): SecuredSource[] => {
   const credentials = scalarCredentials(auth, options)
-  return sources.filter(({ document, operations = [undefined] }) => {
-    const { schemes } = securityState(document, auth, options)
-    return operations.some((operation) => {
-      const entered = credentials(document, operation, true)
-      return (entered.missing || entered.expired) && requirementsOf(document, operation).some((requirement) => Object.keys(requirement).every((name) => isEnterable(schemes[name])))
+  return sources.flatMap((source) => {
+    const { document } = source
+    const { schemes } = securityState(source, auth, options)
+    const needed = (source.calls ?? [{}]).flatMap((call) => {
+      const cookies = carriesCookies(document, call, ignoreProxy ? undefined : options?.proxyUrl)
+      const entered = credentials(document, call.operation, cookies, call.given)
+      return entered.missing || entered.expired ? requirementsOf(document, schemes, call).filter((requirement) => Object.keys(requirement).every((name) => isEnterable(schemes[name], cookies))) : []
     })
+    return needed.length ? [{ ...source, needed }] : []
   })
 }
 
 /** The single sign-on scheme selected for a source, if it is the only one it needs. */
-const singleSignOn = ({ document, operations = [undefined] }: SecuredSource, auth: WorkflowAuth['auth'], options?: AnyRecord) => {
-  const { schemes, chosen } = securityState(document, auth, options)
+const singleSignOn = (source: SecuredSource, auth: WorkflowAuth['auth'], options?: AnyRecord) => {
+  const { schemes, chosen } = securityState(source, auth, options)
   const [name, ...others] = Object.keys(chosen)
   const scheme = name === undefined ? undefined : schemes[name]
   // Signing in with a scheme no call takes would be for nothing.
-  const taking = operations.flatMap((operation) => requirementsOf(document, operation).filter((requirement) => Object.keys(requirement).join() === name))
+  const taking = (source.calls ?? [{}]).flatMap((call) => requirementsOf(source.document, schemes, call).filter((requirement) => Object.keys(requirement).join() === name))
   return name !== undefined && !others.length && taking.length && ['oauth2', 'openIdConnect'].includes(scheme?.type) ? { name, scheme: scheme as AnyRecord, scopes: [...new Set([chosen, ...taking].flatMap((requirement) => requirement[name] ?? []))] } : undefined
 }
 
