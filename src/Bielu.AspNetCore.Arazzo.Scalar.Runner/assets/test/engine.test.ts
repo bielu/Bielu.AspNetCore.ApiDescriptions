@@ -765,6 +765,32 @@ describe('runWorkflow: hubs with parameters in their address', () => {
         expect(log.filter((entry) => entry !== 'c')).toEqual(['a', 'open rooms/blue', 'placeOrder'])
       })
 
+      describe('when another document has one of the same id', () => {
+        const foreign = '$sourceDescriptions.other.setup'
+        const url = 'https://docs.test/other.json'
+        const other = { arazzo: '1.1.0', 'x-scalar-original-source-url': url, sourceDescriptions: [{ name: 'api', url: 'https://docs.test/openapi.json', type: 'openapi' }], workflows: [{ ...setup, steps: [{ ...setup.steps![0]!, operationId: 'b' }] }] }
+        const early: ArazzoWorkflow = { workflowId: 'early', dependsOn: ['setup'], steps: [{ stepId: 'x', operationId: 'c' }] }
+
+        it.each<[string, ArazzoWorkflow[]]>([
+          ['run later, the other first', [workflow([create, invoke()], { dependsOn: [foreign, 'setup'] }), { ...read, dependsOn: [foreign, 'setup'] }]],
+          ['run later, its own first', [workflow([create, invoke()], { dependsOn: [foreign, 'setup'] }), { ...read, dependsOn: ['setup', foreign] }]],
+          ['under way, the other first', [{ ...read, workflowId: 'main', dependsOn: [foreign, 'early', 'submit', 'setup'] }, early, submit]],
+          ['under way, its own first', [{ ...read, workflowId: 'main', dependsOn: ['early', 'setup', foreign, 'submit'] }, early, submit]],
+        ])('are opened with what that of its own document gave: %s', async (_, workflows) => {
+          // Arrange
+          const document = documentOf([...workflows, setup])
+          document.sourceDescriptions!.push({ name: 'other', url, type: 'arazzo' })
+
+          // Act
+          const { result } = await run([...workflows, setup], { document, documents: { ...hub.documents, other }, channels: channelsAt(), answers: { a: answer(200, { room: 'blue' }), b: answer(200, { room: 'red' }) } })
+
+          // Assert
+          expect(result.status).toBe('succeeded')
+          expect(log.filter((entry) => entry.startsWith('open') || entry === 'placeOrder').at(-1)).toBe('placeOrder')
+          expect(log).toContain('open rooms/blue')
+        })
+      })
+
       it('are not opened with what it gives when it runs again elsewhere', async () => {
         // Arrange
         const main = workflow([{ stepId: 'other', workflowId: 'child' }, create, wait('$workflows.setup.outputs.room')], { dependsOn: ['setup'] })

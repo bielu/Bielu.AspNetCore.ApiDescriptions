@@ -393,7 +393,9 @@ export const runWorkflow = async (options: RunOptions): Promise<RunResult> => {
     for (const workflowId of workflow.dependsOn ?? []) {
       const needed = resolveWorkflow(document, workflowId, documents)
       const result = needed && completed.get(needed.workflow)
-      if (result && !known.workflows[workflowId]) {
+      const read = scope.workflows[workflowId]
+      // What is there may be another document's of the same id, which gives way to its own.
+      if (result && (!read || (needed.document === document && !local.has(read)))) {
         remember(known, workflowId, needed, result)
       }
     }
