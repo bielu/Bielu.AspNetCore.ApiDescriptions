@@ -1,5 +1,4 @@
 ﻿using Bielu.Arazzo.Models;
-using Json.Schema;
 
 namespace Bielu.Arazzo.Validation;
 
@@ -672,13 +671,9 @@ public static class ArazzoValidator
 
     private static void ValidateSchemaShape(string path, System.Text.Json.Nodes.JsonNode schemaNode, List<ArazzoError> errors)
     {
-        try
+        if (JsonSchemaShapeValidator.FindProblem(schemaNode) is { } problem)
         {
-            JsonSchema.FromText(schemaNode.ToJsonString());
-        }
-        catch (Exception ex)
-        {
-            errors.Add(new ArazzoError(path, $"Not a syntactically valid JSON Schema: {ex.Message}"));
+            errors.Add(new ArazzoError(path, $"Not a syntactically valid JSON Schema: {problem}"));
         }
     }
 }
