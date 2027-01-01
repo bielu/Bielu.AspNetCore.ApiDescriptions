@@ -3,7 +3,9 @@
 
 using Bielu.Cli.Shared;
 using Bielu.Cli.Shared.Diff;
+using Bielu.Spec.Shared;
 using ByteBard.AsyncAPI.Readers;
+using YamlDotNet.Core;
 
 namespace Bielu.AspNetCore.AsyncApi.Cli.Commands;
 
@@ -53,6 +55,17 @@ internal sealed class DiffCommandWorker
             headContent = File.ReadAllText(_context.HeadPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Error($"Failed to read input: {ex.Message}");
+            return CliExitCode.Failure;
+        }
+
+        try
+        {
+            YamlAliasGuard.ThrowIfUnsafe(baseContent);
+            YamlAliasGuard.ThrowIfUnsafe(headContent);
+        }
+        catch (YamlException ex)
         {
             _logger.Error($"Failed to read input: {ex.Message}");
             return CliExitCode.Failure;

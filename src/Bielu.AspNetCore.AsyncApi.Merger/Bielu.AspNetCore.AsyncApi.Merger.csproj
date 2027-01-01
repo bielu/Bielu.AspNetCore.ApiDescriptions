@@ -22,6 +22,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Bielu.AspNetCore.AsyncApi\Bielu.AspNetCore.AsyncApi.csproj" />
+        <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
     </ItemGroup>
 
 </Project>

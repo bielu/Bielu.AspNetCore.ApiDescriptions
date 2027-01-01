@@ -262,6 +262,37 @@ public class AsyncApiDocumentMergerTests
         Should.Throw<ArgumentException>(() => AsyncApiDocumentMerger.MergeDocuments(input));
     }
 
+    /// <summary>A regression overflows the stack, so it shows up as a crashed test host, not a failed assertion.</summary>
+    [Theory]
+    [InlineData("x-a: &x [*x]\\n")]
+    [InlineData("x-a: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[")]
+    public async Task MergeAsync_SourceWithUnsafeYaml_SkipsThatSource(string extension)
+    {
+        // Arrange
+        var directory = Directory.CreateTempSubdirectory("asyncapi_merger_alias_");
+        try
+        {
+            var bad = Path.Combine(directory.FullName, "bad.yaml");
+            var good = Path.Combine(directory.FullName, "good.yaml");
+            await File.WriteAllTextAsync(bad, "asyncapi: 3.0.0\ninfo: { title: Bad, version: 1.0.0 }\n" + extension);
+            await File.WriteAllTextAsync(good, "asyncapi: 3.0.0\ninfo: { title: Good, version: 1.0.0 }\n");
+            var options = new AsyncApiMergeOptions();
+            options.Sources.Add(new AsyncApiDocumentSource { Uri = bad });
+            options.Sources.Add(new AsyncApiDocumentSource { Uri = good });
+            using var httpClient = new HttpClient();
+
+            // Act
+            var merged = await new AsyncApiDocumentMerger(httpClient).MergeAsync(options);
+
+            // Assert
+            merged.Info.Title.ShouldBe("Good");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void ParseDocument_ValidV3Json_ParsesSuccessfully()
     {

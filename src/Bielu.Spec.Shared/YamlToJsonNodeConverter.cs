@@ -23,13 +23,16 @@ public static partial class YamlToJsonNodeConverter
     /// <summary>Reads a YAML document from <paramref name="reader"/> and converts it into a <see cref="JsonNode"/> tree.</summary>
     /// <param name="reader">The reader positioned at the start of a YAML document.</param>
     /// <returns>The converted tree, or <see langword="null"/> if the input contained no document.</returns>
-    /// <exception cref="YamlException">The input is not valid YAML, or an alias refers to a node that contains it.</exception>
+    /// <exception cref="YamlException">The input is not valid YAML, or <see cref="YamlAliasGuard"/> refuses its aliases.</exception>
     public static JsonNode? Convert(TextReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
+        var content = reader.ReadToEnd();
+        YamlAliasGuard.ThrowIfUnsafe(content);
+
         var yamlStream = new YamlStream();
-        yamlStream.Load(reader);
+        yamlStream.Load(new StringReader(content));
         return yamlStream.Documents.Count == 0 ? null : ConvertNode(yamlStream.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance));
     }
 

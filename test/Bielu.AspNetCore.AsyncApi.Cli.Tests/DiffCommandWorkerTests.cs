@@ -67,6 +67,20 @@ public class DiffCommandWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Process_WithCyclicYamlAlias_ReturnsOne()
+    {
+        var path = Path.Combine(_tempDir, "cyclic.yaml");
+        File.WriteAllText(path, "asyncapi: 3.0.0\ninfo: { title: Bad, version: 1.0.0 }\nx-a: &x [*x]\n");
+        var errors = new List<string>();
+        var context = new DiffCommandContext { BasePath = _baseDocPath, HeadPath = path };
+
+        var worker = new DiffCommandWorker(context, _ => { }, _ => { }, errors.Add);
+
+        worker.Process().ShouldBe(1);
+        errors.ShouldContain(error => error.Contains("alias"));
+    }
+
+    [Fact]
     public void Process_WithBreakingChanges_ReturnsZeroByDefault()
     {
         var context = new DiffCommandContext
