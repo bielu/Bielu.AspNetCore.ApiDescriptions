@@ -27,7 +27,7 @@
          and transitive pinning is disabled repo-wide, so the projects that pull those in reference YamlDotNet
          directly. Drop those references once Aspire ships a patched YamlDotNet as well. -->
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
-    <PackageVersion Include="JsonPath.Net" Version="3.0.2" />
+    <PackageVersion Include="Meziantou.Framework.JsonPath" Version="3.0.20" />
     <PackageVersion Include="JsonSchema.Net" Version="9.4.0" />
     <!-- Microsoft Extensions -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />

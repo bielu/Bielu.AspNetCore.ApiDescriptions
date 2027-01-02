@@ -52,7 +52,7 @@ dotnet add package Bielu.Overlay.NET
 dotnet add package Bielu.Overlay.NET.Readers
 ```
 
-`Bielu.Overlay.NET` depends only on `JsonPath.Net` (RFC 9535 JSONPath). `YamlDotNet` is confined to
+`Bielu.Overlay.NET` depends only on `Meziantou.Framework.JsonPath` (RFC 9535 JSONPath). `YamlDotNet` is confined to
 `Bielu.Overlay.NET.Readers`, so consumers that only build and apply overlays in memory never pull in a
 YAML parser.
 
