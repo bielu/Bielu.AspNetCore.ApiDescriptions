@@ -12,7 +12,6 @@
 
     <ItemGroup>
         <PackageReference Include="JsonPointer.Net" />
-        <PackageReference Include="JsonSchema.Net" />
     </ItemGroup>
 
     <ItemGroup>
