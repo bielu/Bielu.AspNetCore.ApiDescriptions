@@ -1,3 +1,1 @@
 ﻿#nullable enable
-Bielu.Spec.Shared.YamlAliasGuard
-static Bielu.Spec.Shared.YamlAliasGuard.ThrowIfUnsafe(string! content) -> void

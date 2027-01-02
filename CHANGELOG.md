@@ -19,6 +19,16 @@ This project is a fork/evolution of [Saunter](https://github.com/asyncapi/saunte
 
 _Nothing yet._
 
+## [3.9.1] - 2027-01-02
+
+### Patch Changes
+
+- [#535](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/535) [`336e3f5`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/336e3f5f9bc6dc456f241accd05a93d5f0bcc608) Thanks [@bielu](https://github.com/bielu)! - `Bielu.Arazzo.NET` no longer depends on `JsonSchema.Net`. Workflow inputs are still checked to be a well-formed JSON Schema, and the error now says where the problem is. Validating a document twice no longer fails on inputs with an `$id`, and inputs can have keywords JSON Schema doesn't define, such as `x-` extensions.
+
+- [#537](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/537) [`4972ca0`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/4972ca07ac14239a808dc3b4f94348d0c7e02745) Thanks [@bielu](https://github.com/bielu)! - Security: the Scalar `.Aspire` packages now require MessagePack 2.5.315, which refuses malformed LZ4 blocks that could expose pooled memory. Microsoft.OpenApi is updated to 2.13.1 on .NET 10 and 3.11.1 on .NET 11.
+
+- [`24ce9a5`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/24ce9a5844691e8c93712a67b49a8922b12e122c) Thanks [@bielu](https://github.com/bielu)! - Security: YAML documents whose aliases form a cycle, or expand to an excessive size or depth, are now refused before they are read, by the Arazzo, Overlay and OpenRPC readers, the AsyncAPI merger and the command-line tools. The merger skips such a source, as it does one that is unavailable. An alias placed before its anchor, which YAML does not allow, is refused as well. `Bielu.Spec.Shared` exposes the check as `YamlAliasGuard.ThrowIfUnsafe`. ByteBard.AsyncAPI.NET is updated to 4.0.2, which fixes the same problem in its reader.
+
 ## [3.9.0] - 2026-12-31
 
 ### Minor Changes
