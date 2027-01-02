@@ -11,10 +11,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="YamlDotNet" />
-    </ItemGroup>
-
-    <ItemGroup>
         <ProjectReference Include="..\Bielu.Arazzo\Bielu.Arazzo.csproj" />
         <ProjectReference Include="..\Bielu.Spec.Shared\Bielu.Spec.Shared.csproj" />
     </ItemGroup>

@@ -49,8 +49,7 @@
          client differs between majors (Confluent.Kafka in 6, Dekaf in 7). -->
     <PackageReference Include="Confluent.Kafka" />
     <PackageReference Include="Aspire.Hosting.Testing" />
-    <!-- Lifts the MessagePack Aspire.Hosting pulls in past GHSA-qhrr-8q5h-9q3h; see Directory.Packages.props. -->
-    <PackageReference Include="MessagePack" />
+    <!-- Lifts the YamlDotNet Aspire.Hosting pulls in past GHSA-r5w3-c3gf-w53h; see Directory.Packages.props. -->
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 

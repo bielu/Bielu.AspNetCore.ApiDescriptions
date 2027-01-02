@@ -24,8 +24,8 @@
     <!-- Arazzo spec library -->
     <!-- 18.1.2 is the first release patched for GHSA-r5w3-c3gf-w53h (a small document can crash the process).
          ByteBard.AsyncAPI.NET.Readers depends on it since 4.0.2, but Aspire.Hosting 13.6.5 still depends on 18.1.0,
-         and transitive pinning is disabled repo-wide, so the projects that pull those in reference YamlDotNet
-         directly. Drop those references once Aspire ships a patched YamlDotNet as well. -->
+         and transitive pinning is disabled repo-wide, so the projects that pull in Aspire.Hosting reference
+         YamlDotNet directly. Drop those references once Aspire ships a patched YamlDotNet as well. -->
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Meziantou.Framework.JsonPath" Version="3.0.20" />
     <PackageVersion Include="JsonSchema.Net" Version="9.4.0" />
@@ -86,14 +86,8 @@
          (it ships 1.81.0; 0.15.0 shipped 1.78.1), so the Arazzo plugin renders in the Aspire Scalar resource. -->
     <PackageVersion Include="Scalar.AspNetCore" Version="3.0.1" />
     <PackageVersion Include="Scalar.Aspire" Version="1.0.2" />
-    <!-- Referenced directly by the projects that pull in Aspire.Hosting, to lift the MessagePack that
-         StreamJsonRpc drags in (2.5.301/2.5.302) past GHSA-qhrr-8q5h-9q3h, patched in 2.5.303. Even the
-         latest stable StreamJsonRpc (2.25.29) still depends on 2.5.302, and transitive pinning is
-         disabled repo-wide, so a PackageVersion alone would not move it. Held on 2.x, the major
-         StreamJsonRpc is built against. Drop once Aspire.Hosting ships a patched StreamJsonRpc. -->
-    <PackageVersion Include="MessagePack" Version="2.5.315" />
-    <!-- JSON-RPC library the OpenRPC adapter reads target conventions from. 2.26.150 depends on the patched
-         MessagePack 2.5.307, so the adapter needs no MessagePack override of its own. -->
+    <!-- JSON-RPC library the OpenRPC adapter reads target conventions from. 2.26.150 depends on
+         MessagePack 2.5.307, which is patched for GHSA-qhrr-8q5h-9q3h. -->
     <PackageVersion Include="StreamJsonRpc" Version="2.26.150" />
     <!-- API Versioning -->
     <PackageVersion Include="Asp.Versioning.Mvc.ApiExplorer" Version="10.0.0" />

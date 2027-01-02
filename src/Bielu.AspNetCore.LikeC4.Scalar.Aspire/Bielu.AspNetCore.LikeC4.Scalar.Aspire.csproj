@@ -10,7 +10,6 @@
 
     <ItemGroup>
         <PackageReference Include="Scalar.Aspire" />
-        <PackageReference Include="MessagePack" />
         <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
