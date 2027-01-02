@@ -11,7 +11,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="JsonPath.Net" />
+        <PackageReference Include="Meziantou.Framework.JsonPath" />
     </ItemGroup>
 
     <ItemGroup>

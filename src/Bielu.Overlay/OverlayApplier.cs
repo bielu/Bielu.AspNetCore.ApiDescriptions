@@ -1,6 +1,6 @@
 ﻿using System.Text.Json.Nodes;
 using Bielu.Overlay.Models;
-using Json.Path;
+using Meziantou.Framework.Json;
 
 namespace Bielu.Overlay;
 
@@ -85,7 +85,7 @@ public static class OverlayApplier
 
         // Materialize before mutating: the match list must not be re-evaluated against a tree we are
         // in the middle of editing.
-        var rawMatches = target.Evaluate(root).Matches;
+        var rawMatches = target.Evaluate(root);
 
         // A JSON null has no JsonNode instance in System.Text.Json's model — the match's Value is a CLR
         // null — so it survives selection but cannot be reached through Parent to update or remove.
@@ -173,7 +173,7 @@ public static class OverlayApplier
 
         // Count raw matches, not non-null ones: a path selecting a single JSON null has selected exactly
         // one node, and reporting it as zero would send the author looking for the wrong problem.
-        var sourceMatches = copyPath.Evaluate(root).Matches;
+        var sourceMatches = copyPath.Evaluate(root);
         if (sourceMatches.Count != 1)
         {
             // The spec defines `copy` as "selecting a single node"; anything else is ambiguous.

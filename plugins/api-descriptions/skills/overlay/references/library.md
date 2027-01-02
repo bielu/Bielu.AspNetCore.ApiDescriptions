@@ -1,7 +1,7 @@
 # Overlay library
 
 ```bash
-dotnet add package Bielu.Overlay.NET          # model, validator, apply engine (depends on JsonPath.Net)
+dotnet add package Bielu.Overlay.NET          # model, validator, apply engine (depends on Meziantou.Framework.JsonPath)
 dotnet add package Bielu.Overlay.NET.Readers  # JSON and YAML readers (the only package with YamlDotNet)
 ```
 

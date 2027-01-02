@@ -31,6 +31,31 @@ public class OverlayApplierTests
         return result.Document!;
     }
 
+    // ---------------------------------------------------------------- target
+
+    [Theory]
+    [InlineData("$.tags[?match(@, 'a|b')]", "abc,cab")]
+    [InlineData("$.tags[?search(@, 'a|b')]", "")]
+    [InlineData("$.tags[?length(@) == 3]", "a,b")]
+    [InlineData("$.tags[?search(@, '^a')]", "a,b,abc,cab")]
+    public void Target_FilterFunctions_SelectAsRfc9535Defines(string target, string expectedRemaining)
+    {
+        // Arrange
+        var doc = Doc("""{"tags":["a","b","abc","cab"]}""");
+
+        // Act
+        var result = ApplyOk(doc, $$"""
+        overlay: 1.1.0
+        info: { title: t, version: 1.0.0 }
+        actions:
+          - target: "{{target}}"
+            remove: true
+        """);
+
+        // Assert
+        string.Join(',', result["tags"]!.AsArray().Select(tag => tag!.GetValue<string>())).ShouldBe(expectedRemaining);
+    }
+
     // ---------------------------------------------------------------- update
 
     [Fact]

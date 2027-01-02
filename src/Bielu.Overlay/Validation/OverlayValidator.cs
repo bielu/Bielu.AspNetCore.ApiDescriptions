@@ -1,7 +1,7 @@
 ﻿using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Bielu.Overlay.Models;
-using Json.Path;
+using Meziantou.Framework.Json;
 
 namespace Bielu.Overlay.Validation;
 
