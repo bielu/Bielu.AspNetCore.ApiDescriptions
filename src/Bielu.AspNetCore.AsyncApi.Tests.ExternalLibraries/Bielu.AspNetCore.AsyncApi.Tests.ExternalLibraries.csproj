@@ -10,8 +10,6 @@
         <PackageReference Include="ByteBard.AsyncAPI.NET" />
         <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
         <PackageReference Include="Microsoft.NET.Test.Sdk" />
-        <PackageReference Include="Microsoft.Playwright" />
-        <PackageReference Include="NSubstitute" />
         <PackageReference Include="Shouldly" />
         <PackageReference Include="xunit" />
         <PackageReference Include="xunit.runner.visualstudio">
@@ -23,8 +21,6 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="ByteBard.AsyncAPI.NET.Readers" />
-        <PackageReference Include="ByteBard.AsyncAPI.NET.Bindings" />
-        <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
     <ItemGroup>
