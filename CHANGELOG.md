@@ -19,6 +19,20 @@ This project is a fork/evolution of [Saunter](https://github.com/asyncapi/saunte
 
 _Nothing yet._
 
+## [3.9.2] - 2027-01-02
+
+### Patch Changes
+
+- [#538](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/538) [`c5a0b47`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/c5a0b471074dff618cb8cccd5735f617c4a067d9) Thanks [@bielu](https://github.com/bielu)! - `Bielu.Arazzo.NET` no longer depends on `JsonPointer.Net`, whose NuGet packages carry an Open Source Maintenance Fee agreement. JSON Pointers in runtime expressions now follow RFC 6901 more closely: `-` no longer resolves to the last element of an array, and a pointer that starts with a second `#` is reported as malformed.
+
+- [#541](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/541) [`d02c401`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/d02c4019ac0a27753e090ff785438cd4a07f9a5a) Thanks [@bielu](https://github.com/bielu)! - Drop direct dependencies that are no longer needed. The Scalar `.Aspire` packages no longer reference `MessagePack`, because `Aspire.Hosting` now brings in a patched version itself. The gRPC, SignalR, SSE and WebRTC protocol packages and `Bielu.Arazzo.NET.Readers` no longer reference `YamlDotNet`, which they still get through their other dependencies.
+
+- [#539](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/pull/539) [`c71f2e8`](https://github.com/bielu/Bielu.AspNetCore.ApiDescriptions/commit/c71f2e83f1240e7f08ee82af1609f28ff786d635) Thanks [@bielu](https://github.com/bielu)! - `Bielu.Overlay.NET` evaluates JSONPath with `Meziantou.Framework.JsonPath` (MIT) instead of `JsonPath.Net`, whose NuGet packages carry an Open Source Maintenance Fee agreement. It follows RFC 9535 more strictly, so check overlay targets that use these:
+
+  - `^` and `$` in a `match()` or `search()` pattern are ordinary characters, not anchors. `match()` always covers the whole value, so use `match(@.name, 'x-.*')` instead of `search(@.name, '^x-')`.
+  - `match()` covers the whole value for patterns with alternatives too: `match(@.name, 'a|b')` no longer selects `abc`.
+  - A few malformed paths are now errors, such as spaces inside the brackets of a name or index compared in a filter (`@[ 0 ] == 1`).
+
 ## [3.9.1] - 2027-01-02
 
 ### Patch Changes
