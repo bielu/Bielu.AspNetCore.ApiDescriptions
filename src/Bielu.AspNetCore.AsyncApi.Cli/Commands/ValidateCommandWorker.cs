@@ -3,7 +3,9 @@
 
 using Bielu.Cli.Shared;
 using Bielu.Cli.Shared.Diagnostics;
+using Bielu.Spec.Shared;
 using ByteBard.AsyncAPI.Readers;
+using YamlDotNet.Core;
 
 namespace Bielu.AspNetCore.AsyncApi.Cli.Commands;
 
@@ -69,6 +71,20 @@ internal sealed class ValidateCommandWorker
                 {
                     FilePath = file,
                     Errors = [new DiagnosticItem($"Could not read file: {ex.Message}", null)],
+                });
+                continue;
+            }
+
+            try
+            {
+                YamlAliasGuard.ThrowIfUnsafe(content);
+            }
+            catch (YamlException ex)
+            {
+                reports.Add(new FileDiagnosticReport
+                {
+                    FilePath = file,
+                    Errors = [new DiagnosticItem(ex.Message, null)],
                 });
                 continue;
             }

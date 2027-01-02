@@ -74,6 +74,19 @@ public class ValidateCommandWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Process_WithCyclicYamlAlias_ReturnsOne()
+    {
+        var path = Path.Combine(_tempDir, "cyclic.yaml");
+        File.WriteAllText(path, "asyncapi: 3.0.0\ninfo: { title: Bad, version: 1.0.0 }\nx-a: &x [*x]\n");
+        var context = new ValidateCommandContext();
+        context.Files.Add(path);
+
+        var worker = new ValidateCommandWorker(context, _ => { }, _ => { }, _ => { });
+
+        worker.Process().ShouldBe(1);
+    }
+
+    [Fact]
     public void Process_WithInvalidFile_ReturnsOne()
     {
         var context = new ValidateCommandContext();

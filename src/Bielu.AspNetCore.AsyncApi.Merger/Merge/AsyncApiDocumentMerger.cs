@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using Bielu.Spec.Shared;
 using ByteBard.AsyncAPI.Models;
 using ByteBard.AsyncAPI.Models.Interfaces;
 using ByteBard.AsyncAPI.Readers;
@@ -100,6 +101,18 @@ public sealed class AsyncApiDocumentMerger
         var content = await LoadContentAsync(source.Uri, httpTimeout, cancellationToken).ConfigureAwait(false);
         if (content is null)
         {
+            return null;
+        }
+
+        try
+        {
+            // The AsyncAPI reader follows aliases without a limit, and a stack overflow cannot be caught: one bad
+            // source would take the whole app down. Such a source is skipped like one that cannot be read.
+            YamlAliasGuard.ThrowIfUnsafe(content);
+        }
+        catch (YamlDotNet.Core.YamlException ex)
+        {
+            Debug.WriteLine($"[AsyncApiDocumentMerger] Skipped '{source.Uri}': {ex.Message}");
             return null;
         }
 
