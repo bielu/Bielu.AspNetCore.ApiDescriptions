@@ -16,8 +16,12 @@ internal static class JsonSchemaShapeValidator
     {
         Draft202012,
 
-        /// <summary>A published draft before 2020-12, where a few keywords take other values.</summary>
-        Earlier,
+        Draft201909,
+
+        /// <summary>Draft 6 or 7, which take the same values for every keyword checked here.</summary>
+        Draft6Or7,
+
+        Draft4,
 
         /// <summary>A dialect of someone's own, whose keywords can mean anything.</summary>
         Custom,
@@ -30,8 +34,10 @@ internal static class JsonSchemaShapeValidator
 
     private static readonly Regex AnchorPattern = new("^[A-Za-z_][-A-Za-z0-9._]*$", RegexOptions.CultureInvariant);
 
+    private static readonly Regex AnchorPattern201909 = new("^[A-Za-z][-A-Za-z0-9.:_]*$", RegexOptions.CultureInvariant);
+
     /// <summary>Finds the first problem of a schema.</summary>
-    /// <param name="schema">The schema to check.</param>
+    /// <param name="schema">The schema to check, as parsed from JSON: a node built in code can hold values of any .NET type.</param>
     /// <returns>A description of the problem, or <see langword="null"/> when the schema is well-formed.</returns>
     public static string? FindProblem(JsonNode? schema) => FindProblem(schema, string.Empty, Dialect.Draft202012);
 
@@ -92,9 +98,14 @@ internal static class JsonSchemaShapeValidator
                             ? Problem(path, "must not have a fragment")
                             : null);
 
+            // Drafts that don't define these treat them as any other unknown keyword.
+            case "$anchor" when dialect is Dialect.Draft6Or7 or Dialect.Draft4:
+            case "$dynamicAnchor" when dialect != Dialect.Draft202012:
+                return null;
+
             case "$anchor" or "$dynamicAnchor":
                 return Expect(value, path, JsonValueKind.String, "a string")
-                    ?? (AnchorPattern.IsMatch(value!.GetValue<string>())
+                    ?? ((dialect == Dialect.Draft201909 ? AnchorPattern201909 : AnchorPattern).IsMatch(value!.GetValue<string>())
                         ? null
                         : Problem(path, $"'{value.GetValue<string>()}' is not a valid anchor name"));
 
@@ -106,8 +117,8 @@ internal static class JsonSchemaShapeValidator
                 return IsBoolean(value) ? null : Problem(path, $"must be a boolean, found {KindOf(value)}");
 
             // Draft 4 writes these two as booleans next to minimum and maximum.
-            case "exclusiveMinimum" or "exclusiveMaximum" when dialect == Dialect.Earlier && IsBoolean(value):
-                return null;
+            case "exclusiveMinimum" or "exclusiveMaximum" when dialect == Dialect.Draft4:
+                return IsBoolean(value) ? null : Problem(path, $"must be a boolean in draft 4, found {KindOf(value)}");
 
             case "minimum" or "maximum" or "exclusiveMinimum" or "exclusiveMaximum" or "multipleOf":
                 return Expect(value, path, JsonValueKind.Number, "a number");
@@ -132,7 +143,7 @@ internal static class JsonSchemaShapeValidator
                 return FindSchemaArrayProblem(value, path, dialect);
 
             // Before 2020-12, an array of schemas here is what prefixItems is now.
-            case "items" when dialect == Dialect.Earlier && value is JsonArray:
+            case "items" when dialect != Dialect.Draft202012 && value is JsonArray:
                 return FindSchemaArrayProblem(value, path, dialect);
 
             case "items" or "additionalItems" or "contains" or "not" or "if" or "then" or "else"
@@ -216,20 +227,14 @@ internal static class JsonSchemaShapeValidator
             && Math.Floor(number) == number;
 
     private static Dialect DialectOf(string schemaUri)
-    {
-        var uri = schemaUri.TrimEnd('#');
-        if (uri == "https://json-schema.org/draft/2020-12/schema")
+        => schemaUri.TrimEnd('#') switch
         {
-            return Dialect.Draft202012;
-        }
-
-        return uri is "https://json-schema.org/draft/2019-09/schema"
-            or "http://json-schema.org/draft-07/schema"
-            or "http://json-schema.org/draft-06/schema"
-            or "http://json-schema.org/draft-04/schema"
-                ? Dialect.Earlier
-                : Dialect.Custom;
-    }
+            "https://json-schema.org/draft/2020-12/schema" => Dialect.Draft202012,
+            "https://json-schema.org/draft/2019-09/schema" => Dialect.Draft201909,
+            "http://json-schema.org/draft-07/schema" or "http://json-schema.org/draft-06/schema" => Dialect.Draft6Or7,
+            "http://json-schema.org/draft-04/schema" => Dialect.Draft4,
+            _ => Dialect.Custom,
+        };
 
     private static JsonValueKind KindOf(JsonNode? node) => node?.GetValueKind() ?? JsonValueKind.Null;
 

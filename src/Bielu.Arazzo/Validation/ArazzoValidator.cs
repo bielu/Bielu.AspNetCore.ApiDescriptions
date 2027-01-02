@@ -671,7 +671,19 @@ public static class ArazzoValidator
 
     private static void ValidateSchemaShape(string path, System.Text.Json.Nodes.JsonNode schemaNode, List<ArazzoError> errors)
     {
-        if (JsonSchemaShapeValidator.FindProblem(schemaNode) is { } problem)
+        string? problem;
+        try
+        {
+            // A schema built in code can hold any .NET value, so check the JSON it is written as.
+            problem = JsonSchemaShapeValidator.FindProblem(System.Text.Json.Nodes.JsonNode.Parse(schemaNode.ToJsonString()));
+        }
+        catch (Exception ex)
+        {
+            // Writing a caller's values can fail in any way; validation reports that rather than throwing.
+            problem = ex.Message;
+        }
+
+        if (problem is not null)
         {
             errors.Add(new ArazzoError(path, $"Not a syntactically valid JSON Schema: {problem}"));
         }
