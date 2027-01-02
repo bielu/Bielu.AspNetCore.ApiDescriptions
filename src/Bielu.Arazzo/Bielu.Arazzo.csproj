@@ -11,10 +11,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="JsonPointer.Net" />
-    </ItemGroup>
-
-    <ItemGroup>
         <InternalsVisibleTo Include="Bielu.Arazzo.Readers" />
         <InternalsVisibleTo Include="Bielu.Arazzo.Tests" />
         <InternalsVisibleTo Include="Bielu.Arazzo.Cli" />

@@ -1,5 +1,4 @@
 ﻿using System.Text.RegularExpressions;
-using Json.Pointer;
 
 namespace Bielu.Arazzo.Expressions;
 
@@ -332,15 +331,12 @@ public static partial class RuntimeExpressionParser
             return true;
         }
 
-        try
+        if (ArazzoJsonPointerHelper.TryParse(pointer, out _))
         {
-            JsonPointer.Parse(pointer);
             return true;
         }
-        catch (Exception)
-        {
-            error = $"'{raw}' has a malformed JSON Pointer after '#'.";
-            return false;
-        }
+
+        error = $"'{raw}' has a malformed JSON Pointer after '#'.";
+        return false;
     }
 }
